@@ -1,63 +1,99 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "noteflare",
-  "main": "worker/index.ts",
-  "compatibility_date": "2026-10-30",
-  "compatibility_flags": ["nodejs_compat"],
-
-  // Served only at notes.mallownetwork.com (the deploy creates its DNS record). The
-  // workers.dev address and per-version preview URLs are off: they would be extra
-  // hostnames the Access application doesn't cover.
-  "routes": [{ "pattern": "notes.mallownetwork.com", "custom_domain": true }],
-  "workers_dev": false,
-  "preview_urls": false,
-
-  // The React SPA builds into ./dist; the Worker runs first only for /api/*
-  "assets": {
-    "directory": "./dist",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/s/*"]
-  },
-
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "noteflare",
-      // No database_id needed: the first `wrangler deploy` creates the database
-      // and writes its id here (Wrangler ≥ 4.45, automatic resource provisioning).
-      "migrations_dir": "migrations"
-    }
-  ],
-
-  // Optional: encrypted attachments. Uncomment to let notes carry images and files; the
-  // first deploy creates the bucket. R2 must be enabled on your Cloudflare account
-  // (free for the first 10 GB, but it asks for a payment method), which is why it is off by default.
-  // "r2_buckets": [{ "binding": "ATTACHMENTS", "bucket_name": "noteflare-attachments" }],
-
-  // Live sync: tells your other open devices to pull right after a change (only note ids and versions).
-  "durable_objects": { "bindings": [{ "name": "LIVE", "class_name": "LiveSync" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LiveSync"] }],
-
-  // Per-IP limits against guessing: requests with an API token (60 a minute) and the
-  // first-run setup (10 a minute). Free; remove a block to turn that limit off.
-  "ratelimits": [
-    { "name": "TOKEN_LIMITER", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } },
-    { "name": "SETUP_LIMITER", "namespace_id": "1002", "simple": { "limit": 10, "period": 60 } }
-  ],
-
-  "vars": {
-    // Set by hand from the Access application in Zero Trust, so the in-app setup (which
-    // asks for a broad Cloudflare API token) never turns on.
-    "ACCESS_TEAM_DOMAIN": "https://mallownetwork.cloudflareaccess.com",
-    "ACCESS_AUD": "aa64721dcc4f02199513008695ecb4bb3cae3f2cb932b1058c5c09109788497b",
-    // Optional second lock on top of the Access policy: emails or "@domain", comma-separated.
-    "ALLOWED_EMAILS": "you@example.com",
-    // Where to look for new releases ("owner/repo"). Use your fork, or "off" to disable.
-    "UPDATE_CHECK_REPO": "homielab/noteflare"
-  },
-
-  // Empty the trash: permanently delete notes trashed more than 30 days ago
-  "triggers": { "crons": ["17 3 * * *"] },
-
-  "observability": { "enabled": true }
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "noteflare",
+	"main": "worker/index.ts",
+	"compatibility_date": "2026-10-30",
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	// Served only at notes.mallownetwork.com (the deploy creates its DNS record). The
+	// workers.dev address and per-version preview URLs are off: they would be extra
+	// hostnames the Access application doesn't cover.
+	"routes": [
+		{
+			"pattern": "notes.mallownetwork.com",
+			"custom_domain": true
+		}
+	],
+	"workers_dev": false,
+	"preview_urls": false,
+	// The React SPA builds into ./dist; the Worker runs first only for /api/*
+	"assets": {
+		"directory": "./dist",
+		"not_found_handling": "single-page-application",
+		"run_worker_first": [
+			"/api/*",
+			"/s/*"
+		]
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "noteflare",
+			// No database_id needed: the first `wrangler deploy` creates the database
+			// and writes its id here (Wrangler ≥ 4.45, automatic resource provisioning).
+			"migrations_dir": "migrations",
+			"database_id": "be1dce14-d977-40b2-bde3-00e0ab7e1265"
+		}
+	],
+	// Optional: encrypted attachments. Uncomment to let notes carry images and files; the
+	// first deploy creates the bucket. R2 must be enabled on your Cloudflare account
+	// (free for the first 10 GB, but it asks for a payment method), which is why it is off by default.
+	// "r2_buckets": [{ "binding": "ATTACHMENTS", "bucket_name": "noteflare-attachments" }],
+	// Live sync: tells your other open devices to pull right after a change (only note ids and versions).
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "LIVE",
+				"class_name": "LiveSync"
+			}
+		]
+	},
+	"migrations": [
+		{
+			"tag": "v1",
+			"new_sqlite_classes": [
+				"LiveSync"
+			]
+		}
+	],
+	// Per-IP limits against guessing: requests with an API token (60 a minute) and the
+	// first-run setup (10 a minute). Free; remove a block to turn that limit off.
+	"ratelimits": [
+		{
+			"name": "TOKEN_LIMITER",
+			"namespace_id": "1001",
+			"simple": {
+				"limit": 60,
+				"period": 60
+			}
+		},
+		{
+			"name": "SETUP_LIMITER",
+			"namespace_id": "1002",
+			"simple": {
+				"limit": 10,
+				"period": 60
+			}
+		}
+	],
+	"vars": {
+		// Set by hand from the Access application in Zero Trust, so the in-app setup (which
+		// asks for a broad Cloudflare API token) never turns on.
+		"ACCESS_TEAM_DOMAIN": "https://mallownetwork.cloudflareaccess.com",
+		"ACCESS_AUD": "aa64721dcc4f02199513008695ecb4bb3cae3f2cb932b1058c5c09109788497b",
+		// Optional second lock on top of the Access policy: emails or "@domain", comma-separated.
+		"ALLOWED_EMAILS": "you@example.com",
+		// Where to look for new releases ("owner/repo"). Use your fork, or "off" to disable.
+		"UPDATE_CHECK_REPO": "homielab/noteflare"
+	},
+	// Empty the trash: permanently delete notes trashed more than 30 days ago
+	"triggers": {
+		"crons": [
+			"17 3 * * *"
+		]
+	},
+	"observability": {
+		"enabled": true
+	}
 }
