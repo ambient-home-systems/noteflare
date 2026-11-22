@@ -5,9 +5,11 @@
   "compatibility_date": "2026-10-30",
   "compatibility_flags": ["nodejs_compat"],
 
-  // Served at noteflare.<your-subdomain>.workers.dev. Per-version preview URLs are off:
-  // they are extra hostnames your Access application would not cover.
-  "workers_dev": true,
+  // Served only at notes.mallownetwork.com (the deploy creates its DNS record). The
+  // workers.dev address and per-version preview URLs are off: they would be extra
+  // hostnames the Access application doesn't cover.
+  "routes": [{ "pattern": "notes.mallownetwork.com", "custom_domain": true }],
+  "workers_dev": false,
   "preview_urls": false,
 
   // The React SPA builds into ./dist; the Worker runs first only for /api/*
@@ -44,13 +46,12 @@
   ],
 
   "vars": {
-    // Leave both as "todo": NoteFlare sets up Cloudflare Access itself on first open and keeps
-    // the values in D1. To set them by hand instead: your team address
-    // (https://your-team.cloudflareaccess.com) and the Access application's AUD tag.
-    "ACCESS_TEAM_DOMAIN": "todo",
-    "ACCESS_AUD": "todo",
+    // Set by hand from the Access application in Zero Trust, so the in-app setup (which
+    // asks for a broad Cloudflare API token) never turns on.
+    "ACCESS_TEAM_DOMAIN": "https://mallownetwork.cloudflareaccess.com",
+    "ACCESS_AUD": "aa64721dcc4f02199513008695ecb4bb3cae3f2cb932b1058c5c09109788497b",
     // Optional second lock on top of the Access policy: emails or "@domain", comma-separated.
-    "ALLOWED_EMAILS": "",
+    "ALLOWED_EMAILS": "you@example.com",
     // Where to look for new releases ("owner/repo"). Use your fork, or "off" to disable.
     "UPDATE_CHECK_REPO": "homielab/noteflare"
   },
