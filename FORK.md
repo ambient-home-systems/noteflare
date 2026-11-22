@@ -2,7 +2,13 @@
 
 This is a private fork of [homielab/noteflare](https://github.com/homielab/noteflare) that keeps the original project's full history, so updates come in with a normal `git merge`.
 
-It started from **v0.10.0**. The original project is the `upstream` remote.
+It started from **v0.10.0**. The original project is the `upstream` remote. A fresh clone doesn't have that remote yet, so set it up once:
+
+```bash
+git remote add upstream https://github.com/homielab/noteflare.git
+git remote set-url --push upstream DISABLED   # never push to the original by accident
+git fetch upstream --tags                     # release tags (v0.10.0, …) used below
+```
 
 ## What's different from upstream
 
