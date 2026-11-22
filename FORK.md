@@ -15,6 +15,7 @@ git fetch upstream --tags                     # release tags (v0.10.0, …) used
 - `.github/workflows/` was removed. Those jobs were the original project's CI, release and auto-update workflows. The update workflow ran a script from upstream's `main` branch and deployed the result without anyone reviewing it.
 - `.github/dependabot.yml` was removed. Dependency updates come in with upstream releases instead, so `bun.lock` doesn't drift and cause a conflict on every merge.
 - `wrangler.jsonc` serves the app only at `notes.mallownetwork.com`, with workers.dev turned off. Its Access values were set by hand from the Zero Trust application, so the in-app setup screen never turns on.
+- Encrypted attachments and daily encrypted backups are on: `wrangler.jsonc` binds the R2 bucket `noteflare-attachments`.
 - Don't set `GITHUB_UPDATE_TOKEN` or `GITHUB_UPDATE_REPO`. They only exist to power the auto-updater.
 
 Add a line here for each feature or change you make, so you know what to check when you merge an upstream release.
