@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- F. Decrypting page: a folded page whose last line is still ciphertext blocks,
+       the same move the app makes on unlock. Ink tile; orange only on the fold and blocks. -->
+  <rect width="512" height="512" rx="112" fill="#1C1B1A"/>
+  <rect x="4" y="4" width="504" height="504" rx="108" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="8"/>
+  <path d="M146 96h160l88 88v196a36 36 0 0 1-36 36H146a36 36 0 0 1-36-36V132a36 36 0 0 1 36-36z" fill="#FFFFFF"/>
+  <path d="M306 96v52a36 36 0 0 0 36 36h52z" fill="#F6821F"/>
+  <g fill="#1C1B1A">
+    <rect x="154" y="148" width="112" height="34" rx="17"/>
+    <rect x="154" y="230" width="204" height="24" rx="12"/>
+    <rect x="154" y="284" width="150" height="24" rx="12"/>
+  </g>
+  <g fill="#F6821F">
+    <rect x="154" y="338" width="24" height="24" rx="6"/>
+    <rect x="190" y="338" width="24" height="24" rx="6"/>
+    <rect x="226" y="338" width="24" height="24" rx="6"/>
+    <rect x="262" y="338" width="24" height="24" rx="6" opacity="0.6"/>
+    <rect x="298" y="338" width="24" height="24" rx="6" opacity="0.3"/>
+  </g>
+</svg>

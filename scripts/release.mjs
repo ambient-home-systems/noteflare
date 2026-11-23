@@ -9,13 +9,12 @@
  *
  * It moves the Unreleased notes under a dated heading, updates the compare
  * links, and bumps the version in every package. Tagging and pushing stay
- * manual, so you can review the diff first; the Release workflow publishes
- * the GitHub release when the tag arrives.
+ * manual, so you can review the diff first.
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { parseChangelog, parseVersion, isNewer } from '../shared/release.ts'
 
-const REPO = 'https://github.com/homielab/noteflare'
+const REPO = 'https://github.com/ambient-home-systems/noteflare'
 const PACKAGES = ['package.json', 'packages/client/package.json', 'packages/cli/package.json']
 
 const args = process.argv.slice(2)
@@ -60,7 +59,7 @@ Next:
   bun run typecheck && bun run test && bun run build
   git commit -am "chore: release v${next}"
   git tag v${next}
-  git push && git push origin v${next}       # the Release workflow publishes it on GitHub
+  git push && git push origin v${next}
 `)
 
 function nextVersion(cur, how) {

@@ -1,3 +1,6 @@
 # Local development only: cp dev.vars.sample .dev.vars
 # Do NOT rename this to .dev.vars.example — the Deploy to Cloudflare button treats that file as production secrets.
 DEV_USER_EMAIL=you@example.com
+# wrangler.jsonc carries the production Access values. Empty them here so the local login works.
+ACCESS_TEAM_DOMAIN=
+ACCESS_AUD=

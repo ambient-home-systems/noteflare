@@ -10,6 +10,7 @@ import { cipherNoise } from '@/lib/motion'
 import { PasskeyCancelledError } from '@/lib/passkeys'
 import { api, ApiError, type SetupInfo } from '@/lib/api'
 import { preloadAfterLockScreen } from '@/lib/lazy'
+import { DEPLOY_GUIDE_URL } from '@/lib/links'
 import { t as translate, useI18n } from '@/i18n'
 import type { MessageKey } from '@/i18n/en'
 
@@ -181,7 +182,7 @@ export function AccessSetupScreen() {
         </Button>
       </form>
       <p className="mt-6 text-sm text-muted-foreground">
-        <a className="text-link underline" href={t('gate.accessGuideUrl')} target="_blank" rel="noopener">
+        <a className="text-link underline" href={DEPLOY_GUIDE_URL} target="_blank" rel="noopener">
           {t('access.manual')}
         </a>
       </p>

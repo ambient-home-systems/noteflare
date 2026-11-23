@@ -86,7 +86,7 @@ export function createDemoServer(name = DEMO_SERVER_DB, lang: () => string = () 
     const d = await db()
     if (path === '/setup' && method === 'GET') return { needed: false }
     if (path === '/version') {
-      const info: VersionInfo = { version: APP_VERSION, checkEnabled: false, latest: null, updateAvailable: false, checkedAt: null, canUpdate: false }
+      const info: VersionInfo = { version: APP_VERSION, checkEnabled: false, latest: null, updateAvailable: false, checkedAt: null }
       return info
     }
     await ensureSeeded()

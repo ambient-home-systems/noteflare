@@ -12,7 +12,7 @@
   "files": ["dist", "README.md"],
   "sideEffects": false,
   "engines": { "node": ">=20" },
-  "repository": { "type": "git", "url": "https://github.com/homielab/noteflare", "directory": "packages/client" },
+  "repository": { "type": "git", "url": "https://github.com/ambient-home-systems/noteflare", "directory": "packages/client" },
   "keywords": ["noteflare", "notes", "end-to-end-encryption", "cloudflare", "sdk"],
   "scripts": {
     "build": "tsc -p tsconfig.json"

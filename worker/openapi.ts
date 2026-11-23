@@ -115,9 +115,9 @@ export function openApiSpec(origin: string) {
       },
       '/version': {
         get: {
-          summary: "This deployment's version and the newest NoteFlare release",
+          summary: "This deployment's version and the newest release of UPDATE_CHECK_REPO",
           description:
-            'The server asks GitHub for the latest release at most every 6 hours. `refresh=1` skips that cache (at most once a minute). When the deployment sets UPDATE_CHECK_REPO to "off", `checkEnabled` is false and `latest` is null.',
+            'When the deployment sets UPDATE_CHECK_REPO, the server asks GitHub for its latest release at most every 6 hours. `refresh=1` skips that cache (at most once a minute). Without it (the default) or with "off", `checkEnabled` is false and `latest` is null.',
           parameters: [{ name: 'refresh', in: 'query', required: false, schema: { type: 'string', enum: ['1'] } }],
           responses: {
             200: {
@@ -132,7 +132,6 @@ export function openApiSpec(origin: string) {
                       checkEnabled: { type: 'boolean' },
                       updateAvailable: { type: 'boolean' },
                       checkedAt: { type: ['integer', 'null'], description: 'ms since epoch' },
-                      canUpdate: { type: 'boolean', description: 'The web app can start the update; always false for tokens' },
                       latest: {
                         type: ['object', 'null'],
                         properties: {

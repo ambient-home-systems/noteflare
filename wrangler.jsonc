@@ -84,8 +84,9 @@
 		"ACCESS_AUD": "aa64721dcc4f02199513008695ecb4bb3cae3f2cb932b1058c5c09109788497b",
 		// Optional second lock on top of the Access policy: emails or "@domain", comma-separated.
 		"ALLOWED_EMAILS": "you@example.com",
-		// Where to look for new releases ("owner/repo"). Use your fork, or "off" to disable.
-		"UPDATE_CHECK_REPO": "homielab/noteflare"
+		// A public GitHub repository ("owner/repo") to check for new releases. "off" (or unset)
+		// means the Worker never contacts GitHub.
+		"UPDATE_CHECK_REPO": "off"
 	},
 	// Empty the trash: permanently delete notes trashed more than 30 days ago
 	"triggers": {

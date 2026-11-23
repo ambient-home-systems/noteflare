@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- F, animated: the cipher blocks resolve into a line of text, then the page re-encrypts.
+       For the lock screen and the unlock moment, not the favicon. Still under reduced motion. -->
+  <style>
+    .blk { animation: blk 3.2s ease-in-out infinite }
+    .b2 { animation-delay: .08s } .b3 { animation-delay: .16s } .b4 { animation-delay: .24s } .b5 { animation-delay: .32s }
+    .txt { transform-origin: 154px 350px; animation: txt 3.2s ease-in-out infinite }
+    @keyframes blk { 0%, 12% { opacity: 1; transform: none } 38%, 80% { opacity: 0; transform: translateY(-10px) } 100% { opacity: 1; transform: none } }
+    @keyframes txt { 0%, 22% { transform: scaleX(0) } 46%, 78% { transform: scaleX(1) } 96%, 100% { transform: scaleX(0) } }
+    @media (prefers-reduced-motion: reduce) { .blk, .txt { animation: none } .txt { transform: scaleX(0) } }
+  </style>
+  <rect width="512" height="512" rx="112" fill="#1C1B1A"/>
+  <rect x="4" y="4" width="504" height="504" rx="108" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="8"/>
+  <path d="M146 96h160l88 88v196a36 36 0 0 1-36 36H146a36 36 0 0 1-36-36V132a36 36 0 0 1 36-36z" fill="#FFFFFF"/>
+  <path d="M306 96v52a36 36 0 0 0 36 36h52z" fill="#F6821F"/>
+  <g fill="#1C1B1A">
+    <rect x="154" y="148" width="112" height="34" rx="17"/>
+    <rect x="154" y="230" width="204" height="24" rx="12"/>
+    <rect x="154" y="284" width="150" height="24" rx="12"/>
+    <rect class="txt" x="154" y="338" width="176" height="24" rx="12"/>
+  </g>
+  <g fill="#F6821F">
+    <rect class="blk" x="154" y="338" width="24" height="24" rx="6"/>
+    <rect class="blk b2" x="190" y="338" width="24" height="24" rx="6"/>
+    <rect class="blk b3" x="226" y="338" width="24" height="24" rx="6"/>
+    <rect class="blk b4" x="262" y="338" width="24" height="24" rx="6" fill-opacity="0.6"/>
+    <rect class="blk b5" x="298" y="338" width="24" height="24" rx="6" fill-opacity="0.3"/>
+  </g>
+</svg>

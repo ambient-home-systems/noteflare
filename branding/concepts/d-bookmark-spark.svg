@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- D. Bookmark spark: a ribbon bookmark with a four-point flare. Points at notes + saved links. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FBAD41"/>
+      <stop offset="0.55" stop-color="#F6821F"/>
+      <stop offset="1" stop-color="#EE6A12"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#tile)"/>
+  <path d="M182 96h148a36 36 0 0 1 36 36v274a14 14 0 0 1-23 11l-87-72-87 72a14 14 0 0 1-23-11V132a36 36 0 0 1 36-36z" fill="#FFFFFF"/>
+  <path d="M256 150c8 40 22 54 62 62-40 8-54 22-62 62-8-40-22-54-62-62 40-8 54-22 62-62z" fill="#F6821F"/>
+</svg>

@@ -3,7 +3,6 @@ import type { NoteColor } from '../crypto'
 
 export const DEMO_PASSPHRASE = 'try noteflare'
 export const DEMO_EMAIL = 'demo@noteflare.app'
-export const DEPLOY_GUIDE_URL = 'https://noteflare.homielab.com/start/deploy/'
 
 export interface SampleNote {
   title: string

@@ -1,6 +1,6 @@
 # @noteflare/client
 
-TypeScript SDK for [NoteFlare](https://github.com/homielab/noteflare), the end-to-end
+TypeScript SDK for NoteFlare, the end-to-end
 encrypted notes app that runs on Cloudflare. Notes are decrypted and encrypted here,
 on the client; the server only ever sees ciphertext.
 
@@ -23,7 +23,7 @@ await nf.append(n.id, '- [ ] eggs')
 - Behind Cloudflare Access, allow `/api/v1` for API clients, or pass a service token:
   `new NoteFlareClient({ url, token, headers: { 'CF-Access-Client-Id': '…', 'CF-Access-Client-Secret': '…' } })`.
 
-Full guide, endpoints and the encryption format: [docs/API.md](https://github.com/homielab/noteflare/blob/main/docs/API.md).
+Full guide, endpoints and the encryption format: [docs/API.md](../../docs/API.md).
 
 ## Develop
 

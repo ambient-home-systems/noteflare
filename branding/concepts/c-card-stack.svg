@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- C. Card stack: notes, links and files as three fanned paper cards in the app's note tints. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FDF1DC"/>
+      <stop offset="1" stop-color="#F9D9A6"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#tile)"/>
+  <g transform="rotate(-16 256 300)">
+    <rect x="150" y="124" width="212" height="264" rx="36" fill="#9EC3E0"/>
+  </g>
+  <g transform="rotate(12 256 300)">
+    <rect x="150" y="124" width="212" height="264" rx="36" fill="#A9CC94"/>
+  </g>
+  <rect x="150" y="118" width="212" height="264" rx="36" fill="#F6821F"/>
+  <rect x="186" y="164" width="140" height="24" rx="12" fill="#FFFFFF"/>
+  <rect x="186" y="214" width="104" height="22" rx="11" fill="#FFFFFF" opacity="0.8"/>
+  <rect x="186" y="260" width="122" height="22" rx="11" fill="#FFFFFF" opacity="0.8"/>
+  <rect x="186" y="306" width="76" height="22" rx="11" fill="#FFFFFF" opacity="0.8"/>
+</svg>

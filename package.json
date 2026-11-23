@@ -6,9 +6,8 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/homielab/noteflare"
+    "url": "https://github.com/ambient-home-systems/noteflare"
   },
-  "homepage": "https://github.com/homielab/noteflare",
   "keywords": [
     "notes",
     "google-keep",
@@ -31,7 +30,7 @@
     "dev:demo": "VITE_DEMO=1 vite",
     "typecheck": "tsc -b && tsc -p packages/client/tsconfig.json --noEmit",
     "test": "vitest run",
-    "test:critical": "vitest run tests/crypto.test.ts tests/sync.test.ts tests/merge.test.ts tests/auth.test.ts tests/setup.test.ts tests/tokens.test.ts tests/passkeys.test.ts tests/shares.test.ts tests/backups.test.ts tests/export.test.ts tests/attachments.test.ts tests/selfUpdate.test.ts tests/sdkUnknownFields.test.ts",
+    "test:critical": "vitest run tests/crypto.test.ts tests/sync.test.ts tests/merge.test.ts tests/auth.test.ts tests/setup.test.ts tests/tokens.test.ts tests/passkeys.test.ts tests/shares.test.ts tests/backups.test.ts tests/export.test.ts tests/attachments.test.ts tests/sdkUnknownFields.test.ts",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "deploy": "bun run build && wrangler deploy && bun run db:migrate:remote",
@@ -52,7 +51,7 @@
         "description": "Your email address. Only these emails (or @domain, comma-separated) may use NoteFlare; the first-run setup also allows them in the Cloudflare login."
       },
       "UPDATE_CHECK_REPO": {
-        "description": "GitHub repository checked for new NoteFlare releases (owner/repo). Set it to your fork, or to off to disable the check."
+        "description": "Public GitHub repository checked for new releases (owner/repo). Unset or off: the check is off."
       },
       "ACCESS_AUD": {
         "description": "Keep todo. NoteFlare fills it in during its first-run setup. Only for a manual setup: the AUD tag of your Access application."

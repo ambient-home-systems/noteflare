@@ -33,7 +33,7 @@ flowchart LR
 | `worker/live.ts`, `worker/liveObject.ts` | Live sync: `notifyLive` builds the message, `LiveSync` is the Durable Object that holds a user's WebSockets |
 | `worker/updates.ts` | Checks GitHub for a newer release (cached, can be turned off) |
 | `shared/release.ts` | Version comparison and changelog parsing, shared by the Worker, the app and the release scripts |
-| `scripts/` | `release.mjs` cuts a version; `release-notes.mjs` prints one version's notes; `update-from-upstream.sh` updates a deployed copy, keeping its settings |
+| `scripts/` | `release.mjs` cuts a version; `release-notes.mjs` prints one version's notes |
 | `migrations/` | D1 schema, applied in order by Wrangler |
 | `packages/client/` | `@noteflare/client`: wire types, crypto, three-way merge and the SDK. The web app imports the same code |
 | `packages/cli/` | `noteflare` command-line tool built on the SDK |
@@ -133,14 +133,13 @@ A daily cron trigger deletes notes that have been in the trash for more than 30 
 ## Versions and updates
 
 - The version lives in `package.json`; `shared/version.ts` imports it into both the Worker and the app.
-- `GET /api/version` returns this version and the latest GitHub release of `UPDATE_CHECK_REPO` (default `homielab/noteflare`, `"off"` to disable). Only the Worker contacts GitHub, with no user data, cached for 6 hours in memory and Cloudflare's cache. `?refresh=1` skips the cache at most once a minute.
+- `GET /api/version` returns this version and, when `UPDATE_CHECK_REPO` names a public repository, its latest GitHub release (unset or `"off"`: no check, and the Worker never contacts GitHub). Only the Worker contacts GitHub, with no user data, cached for 6 hours in memory and Cloudflare's cache. `?refresh=1` skips the cache at most once a minute.
 - `CHANGELOG.md` is bundled into the app (`src/lib/updates.ts`) and parsed by `shared/release.ts`, which the release scripts share. After an update, the app compares the version with the one this browser last ran and offers the new release notes.
-- "Update now": with the secrets `GITHUB_UPDATE_TOKEN` and `GITHUB_UPDATE_REPO`, `GET /api/version` reports `canUpdate` to web-app sessions and `POST /api/update` (session only) asks GitHub to run `.github/workflows/update.yml` on the repository's default branch (`worker/updates.ts`). The token never leaves the Worker.
-- `bun run release` cuts a version from the changelog; the Release workflow publishes the tag as a GitHub release.
+- `bun run release` cuts a version from the changelog; tagging and pushing stay manual.
 
 ## Design choices
 
 - **Cloudflare-only on purpose.** Workers, D1 and Access give a free, zero-maintenance deployment with login built in. The cost is portability; the API, SDK and Markdown export are there so data never gets stuck.
 - **No server-side search.** The server can't read notes, so search runs in the browser over decrypted notes.
 - **One codebase for crypto.** The web app, SDK and CLI share `packages/client`, so there is one implementation to review.
-- **No telemetry.** Nothing about you or your notes ever leaves your deployment. The only outbound request is the Worker's release check, which you can turn off.
+- **No telemetry.** Nothing about you or your notes ever leaves your deployment. The only outbound request is the Worker's optional release check, which is off unless `UPDATE_CHECK_REPO` is set.
