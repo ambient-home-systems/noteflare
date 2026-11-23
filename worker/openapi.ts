@@ -47,6 +47,7 @@ export function openApiSpec(origin: string) {
             scope: { enum: ['read', 'write'] },
             attachments: { type: 'boolean', description: 'This deployment can store encrypted attachments' },
             maxUploadBytes: { type: 'integer', description: 'Largest file this deployment takes, before encryption (MAX_UPLOAD_MB)' },
+            shareOrigin: { type: 'string', description: 'Where public links point (https://<SHARE_HOST>); absent when they use this origin' },
           },
         },
         Vault: {

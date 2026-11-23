@@ -272,6 +272,20 @@ The same visual language as unlocking:
 
 ## 4. File share links
 
+**Done (2026-11-23).** As planned, with these differences and leftovers:
+
+- A password makes the link key with **PBKDF2-SHA256** (600 000 rounds), not Argon2id. The public page is a single self-contained HTML file, and WebCrypto does PBKDF2 without extra code. Anyone holding the link can still guess passwords offline at that speed, so a password should be long.
+- The owner keeps a copy of each link key, sealed under the data key, so **Copy** works later on the Shared links screen. Note links made from now on keep one too; older note links can't be copied again.
+- Expiry and limit are presets: 1 hour to never, and 1, 5, 10 or no limit. **Shared links** can add 7 days to any link.
+- Download tickets live in D1 (`file_share_tickets`, 6 hours each). Visits go to `share_events` (country and browser family, no IP), and the screen shows the latest 200 per link.
+- The Worker now runs first for every request, so the share host can refuse the app. The main host hands everything that isn't the API to the static assets. Each page load now counts as Worker requests.
+- New note links point at the share host too. Old `/s/…` links on the main host keep working.
+- Not done yet:
+  - a custom date or download count;
+  - links to the older one-piece attachments (attach the file again to share it);
+  - a share button on images inline in a note (use the image viewer or the Files tab);
+  - streaming saves on the public page in Safari and Firefox (it decrypts into memory there).
+
 **What.** **Share** on any file (in a note, the image viewer or the Files tab) opens a dialog:
 
 - **Expires:** 1 hour, 1 day, 7 days, 30 days, a date, or never.

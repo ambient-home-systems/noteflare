@@ -6,6 +6,8 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Added
 
+- Share files by link. "Share by link" beside a file in a note, in the Files tab or in the image viewer makes a public link on `share.mallownetwork.com` (`SHARE_HOST`). You can set an expiry from 1 hour to never, a download limit, a password and a message. The recipient's browser decrypts the file: the key is in the link, or comes from the password, and never reaches the server. Downloads count against the limit even when two people try at once.
+- Account → Shared links: every note and file link that hasn't expired, with downloads, views, last use and the visit log (country and browser only, no IP address), and Copy, Add 7 days and Revoke.
 - Attachments up to 250 MB (set with `MAX_UPLOAD_MB`). Files are encrypted on your device in 4 MB chunks under a key of their own and uploaded in parts, so a dropped part is retried and memory use stays low; downloads are decrypted as they arrive, straight to disk in Chrome and Edge.
 - Animated GIF, APNG and WebP, and short MP4 and WebM videos (up to 50 MB) in notes. On the board and in the image library they show a still frame with a badge and play while you hover; in a note they play on their own, unless your system asks for reduced motion.
 - Account → Storage: how much of R2's free 10 GB your attachments and backups use, with a warning from 8 GB.
@@ -19,6 +21,8 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- Public links get their own hostname, which serves only shared links: never the app, its service worker or the API. New note links use it too; old ones keep working. The Worker now runs first for every request so it can enforce this.
+- Note links count their views.
 - Uploads show their progress as a percentage, with the preview coming into focus through cipher text as it reaches the server.
 - The Markdown export leaves out files over 100 MB, and anything past 500 MB in all, and says how many.
 - The first sync of a large notebook arrives in pages of 500 instead of one response.

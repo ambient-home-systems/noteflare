@@ -30,6 +30,7 @@ NoteFlare's whole promise is that the server can't read your notes. This file is
 - **Remote images in your own notes.** `![](https://…)` in a note loads that image when the note is shown, which tells the image's host your IP address. Images are fetched without a referrer, but avoid remote images in sensitive notes.
 - **Exports you download.** A Markdown export is plain text and decrypted images. The encrypted backup stays encrypted, but anyone holding it can try passphrases offline, like a copy of the database.
 - **Someone else finishing a new deployment's setup.** Until its login exists, NoteFlare's first screen accepts a Cloudflare API token to create it. The token is accepted only if it can read a random code kept in this deployment's D1 database; the code never leaves the Worker, so a token for another account can't finish the setup. The token is used once and never stored.
+- **Guessing the password of a file link.** A password link carries no key: its key is PBKDF2-SHA256 (600 000 rounds) of the password. Anyone who has the link can fetch the salt and wrapped key and guess passwords offline at that speed. Use a long password, or a link with the key in it.
 - **Anyone holding a shared link.** A shared link carries its own key after `#`, so whoever has the whole link can read that snapshot of the note until it expires or you revoke it. Send links only to people you trust; revoke them when they are no longer needed. The key never reaches the server, the share page loads no scripts or images from elsewhere and sends no referrer, but a link pasted into a chat or a browser history is readable by whoever sees it there.
 - **The Worker seeing the link you're saving.** To fill in a bookmark's title and icon, the Worker fetches the page as soon as the link field holds a valid link, so it sees that link. It stores nothing: what comes back is encrypted in the browser. The site sees a request from Cloudflare, not from your IP address. Every bookmark is fetched this way; keep a link that is too private for that in a note instead.
 - **Abuse by people you let in.** NoteFlare has no per-user quotas. Anyone your Access policy (and `ALLOWED_EMAILS`) admits can store notes until the D1 free tier runs out, so keep the policy narrow.
@@ -45,7 +46,7 @@ NoteFlare's whole promise is that the server can't read your notes. This file is
 | Argon2id salt and parameters, wrapped (encrypted) keys | Your passphrase, recovery code and data key |
 | Passkey names, credential ids and PRF salts | The secret each passkey's PRF returns |
 | API token names, scopes, prefixes and last-used times (token values are stored only as SHA-256 hashes) | |
-| Shared links: which note each one points to, when it was created and expires | The shared snapshot (title and text) and its key |
+| Shared links: which note or file each one points to, when it was created and expires, its download limit, and how often and when it was opened and downloaded, with the visitor's country and browser family (no IP address is stored) | The shared snapshot (title and text), a file link's message, and every link key (in the link, from a password, or in the owner's copy under the data key) |
 | Request IPs and times, as for any Cloudflare Worker | |
 
 Apart from the bookmark preview above, which runs only when you save a link, the Worker makes no outbound requests by default. If `UPDATE_CHECK_REPO` names a public repository, it asks the GitHub API for that repository's latest release every few hours, so the app can show an update notice; the request contains no user data.
@@ -68,7 +69,7 @@ Tokens are accepted only on `/api/v1`, never as cookies, so they can't be used f
 - [ ] `ALLOWED_EMAILS` lists the same email(s) as a second lock.
 - [ ] `DEV_USER_EMAIL` is not set in production (it's ignored there, but there's no reason to set it).
 - [ ] If `/api/v1` uses a Bypass policy, add a Cloudflare rate-limiting rule for `/api/v1/*` (one rule is available on the free plan).
-- [ ] Only `/s/*` and `/api/share/*` are public (Bypass) for shared links; everything else stays behind your Access policy. Revoke shared links you no longer need.
+- [ ] The share host (`SHARE_HOST`, `share.mallownetwork.com`) has no Access application, and your Access application doesn't cover it (no `*.mallownetwork.com` wildcard). The main host needs no Bypass rules: links made before the share host still work through `/s/*` and `/api/share/*` there if you kept that Bypass. Revoke shared links you no longer need.
 - [ ] Tokens have an expiry and the narrowest scope that works; revoke the ones you no longer use.
 - [ ] Your passphrase is long (a sentence of 5+ words), and the recovery code is stored somewhere separate from it.
 - [ ] You read every diff before `bun run deploy`: the app's JavaScript sees your passphrase.

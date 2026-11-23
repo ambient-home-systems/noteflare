@@ -27,7 +27,7 @@ Served at `notes.mallownetwork.com` behind Cloudflare Access. One Worker, one D1
 - 📱 **Installable and offline**: read, write and unlock without a connection; changes sync when you're back.
 - 🔀 **Multi-device sync**: edits to the same note from two devices merge line by line. Only a true clash becomes a separate copy. Changes show up on other open devices right away.
 - 🗝️ **Recovery code and passkeys**: unlock with Face ID, Touch ID, Windows Hello or a security key; change the passphrase without re-encrypting.
-- 🔗 **Share a note by link**: a read-only snapshot encrypted with a key that lives only in the link, with optional expiry.
+- 🔗 **Share by link**: a read-only snapshot of a note, or a file with an expiry, a download limit, a password and a message. Links are encrypted with a key that lives only in the link (or comes from the password) and are served on their own hostname. A Shared links screen shows views and downloads.
 - 🔒 **Auto-lock** after 15 minutes idle, or with one click.
 - 🌗 **Light and dark, grid or list**, keyboard shortcuts (`?`), reduced-motion support, six UI languages.
 - 🔌 **API, SDK and CLI**: personal access tokens, a stable `/api/v1` with an OpenAPI spec, a TypeScript SDK that handles the encryption, and a CLI with an MCP server.
@@ -52,8 +52,8 @@ Details: [SECURITY.md](SECURITY.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE
 
 ## Deploy
 
-1. In Zero Trust, go to **Access → Applications** and create a self-hosted app for the hostname. Give it an Allow policy that lists only your email. For shared note links, add a second app (or a path rule) with a **Bypass** policy for `/s/*` and `/api/share/*`.
-2. In `wrangler.jsonc`, set `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and `ALLOWED_EMAILS`, and the custom domain under `routes` with `"workers_dev": false`. Because these are set by hand, the in-app setup screen never turns on.
+1. In Zero Trust, go to **Access → Applications** and create a self-hosted app for the hostname. Give it an Allow policy that lists only your email. Don't cover the share hostname with it (no wildcard): shared links must open without a login.
+2. In `wrangler.jsonc`, set `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and `ALLOWED_EMAILS`, both custom domains under `routes` (the app's and the share host's) with `"workers_dev": false`, and `SHARE_HOST`. Because these are set by hand, the in-app setup screen never turns on.
 3. Run `bun install`, then `bunx wrangler login`, then `bun run deploy` (build → deploy the Worker → apply D1 migrations). The first deploy writes the D1 `database_id` into `wrangler.jsonc`; commit it.
 
 To update, merge into `main`: GitHub Actions deploys it (below). Read what you merge: the app's JavaScript sees your passphrase, so whoever writes that code can read your notes.
@@ -70,7 +70,7 @@ Deploys run one at a time, in order. Each one is labelled in Cloudflare with its
 
 ### One-time setup
 
-1. **Create a Cloudflare API token.** In the dashboard, go to **My Profile → API Tokens → Create Token**, start from the **Edit Cloudflare Workers** template and add **Account → D1 → Edit**. Limit it to your account and the `mallownetwork.com` zone. If a deploy later fails with a permissions error on the custom domain, also add **Zone → DNS → Edit**.
+1. **Create a Cloudflare API token.** In the dashboard, go to **My Profile → API Tokens → Create Token**, start from the **Edit Cloudflare Workers** template and add **Account → D1 → Edit**. Limit it to your account and the `mallownetwork.com` zone. The deploy creates the DNS records for both hostnames; if it fails with a permissions error on a custom domain, also add **Zone → DNS → Edit**.
 2. **Add two repository secrets** under **Settings → Secrets and variables → Actions → New repository secret**:
    - `CLOUDFLARE_API_TOKEN`: the token.
    - `CLOUDFLARE_ACCOUNT_ID`: the long hex string after `dash.cloudflare.com/` in the dashboard's address bar.

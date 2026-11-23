@@ -48,6 +48,8 @@ flowchart LR
 | `src/lib/exportNotes.ts`, `zip.ts` | Markdown export, encrypted backup and restore |
 | `src/lib/attachments.tsx` | Encrypted attachments (images, animated images, videos and files): links, upload, decrypt, render, download. Links may end with `#w=<width>&h=<height>&t=<id>` and `anim=1` or `video=1`: the size reserves the box, `t` names the thumbnail or still frame, and the marks say it moves. A failed load says why (offline, deleted, storage off, can't decrypt, network) |
 | `src/lib/files.ts`, `packages/client/src/fileCrypto.ts` | Attachment format v2: chunked encryption under a key per file, upload in parts with retries, decryption as it downloads |
+| `worker/fileShares.ts`, `worker/fileSharePage.ts` | Public file links: the owner routes, counted downloads with tickets, and the self-contained page that decrypts the file |
+| `src/lib/fileShare.ts`, `src/components/FileShareDialog.tsx`, `SharedLinksDialog.tsx` | Making file links in the browser (the link key wraps the file key), and the screens to share and manage links |
 | `worker/files.ts` | The files API: uploads in parts (R2 multipart past one part), downloads with Range, the storage meter, clearing abandoned uploads |
 | `src/lib/blobCache.ts` | Attachment ciphertext kept on the device (IndexedDB): thumbnails always, full images up to 200 MB, least recently used out first. Files over 20 MB are never kept |
 | `src/components/ImagePlaceholder.tsx` | The box shown for an image that is loading, uploading or failed |
@@ -67,6 +69,7 @@ D1 holds the data in these tables (plus `settings` for the app's own setup).
 - **`passkeys`**: per user, the credential id, a name, the PRF salt and one more wrapped copy of the data key.
 - **`shares`**: read-only links to one note. Per link: a random id, the note id, the snapshot's `ciphertext` and `iv`, an expiry and a timestamp. The snapshot is `{ title, body }` encrypted with AES-GCM under a fresh random 128-bit key per link (additional data `share:<id>`); the key exists only in the link's `#fragment`. A link is `/s/<11-character id>#<22-character key>`; links made before v0.9 (22-character id, 256-bit key in 43 characters) keep working.
 - **`api_tokens`**: token name, scope, prefix, SHA-256 hash, expiry and last use. The token itself is never stored.
+- **`file_shares`**: public links to one file: the file key wrapped under the link key, the owner's copy of the link key (under the data key), an optional encrypted message, the password's PBKDF2 salt and rounds, expiry, download limit, and counts. **`file_share_tickets`** holds downloads in progress (6 hours each). **`share_events`** logs each view and download of a note or file link with its country and browser family; no IP address.
 - **`files`**: one row per attachment in format v2: its encrypted size, the file key wrapped by the data key, the encrypted header, and whether its upload finished (with the R2 multipart upload id while it runs). The bytes are in R2.
 
 Inside a note's ciphertext is JSON: `{ title, body, color, labels, reminder?, category? }`, plus `importedCreatedAt` / `importedUpdatedAt` for imported notes (their original dates; the row's `updated_at` stays the server's clock, because it is the sync cursor). Any other top-level key is kept as it is when a note is edited, copied, merged or backed up (`extra` on `NotePayload`, never shown), so a field added by a newer version survives edits from this one. See [SECURITY.md](../SECURITY.md) for exactly what is and isn't visible to the server.
@@ -99,7 +102,12 @@ The same API is mounted twice:
 
 POST requests must be `application/json`, which blocks simple cross-site form posts. Every API response is `Cache-Control: no-store`.
 
-Shared links are the only public routes: `GET /s/<id>` serves a self-contained page (inline script and style under a nonce CSP, no app code) that fetches `GET /api/share/<id>` and decrypts it with the key from the fragment. The web app manages links through `/api/shares` (session only). A link stops working when revoked, expired, or when its note is trashed or deleted.
+Shared links are the only public routes. They are served on their own hostname, `SHARE_HOST` (`share.mallownetwork.com`), which has no Access application. That host answers only the link routes below; anything else, the app included, is a 404. The Worker runs first for every request (`run_worker_first: true`) so it can refuse there; on the main host it hands everything outside `/api` to the static assets. Without `SHARE_HOST`, links are served on the main host as before.
+
+- **Note links:** `GET /s/<id>` serves a self-contained page (inline script and style under a nonce CSP, no app code). It fetches `GET /api/share/<id>` and decrypts it with the key from the fragment. Each fetch counts a view.
+- **File links:** `GET /f/<id>` is the same kind of page. `GET /f/<id>/info` returns the wrapped file key, the file's encrypted header and the limits, and counts a view. `POST /f/<id>/start` counts a download in one statement that also checks the limit and expiry, and returns a ticket. `GET /f/<id>/data?t=<ticket>` streams the encrypted file, with Range. The page decrypts as the file arrives. It shows images and videos only, and saves everything else.
+
+The web app manages links through `/api/shares`, `/api/file-shares` and `/api/share-events` (session only). A note link stops working when revoked, expired, or when its note is trashed or deleted. A file link stops when revoked, expired, used up, or when its file is deleted. A per-IP rate limit (`SHARE_LIMITER`) covers the public routes, and the daily cron removes expired links and tickets.
 
 In production Cloudflare Access sits in front of the whole Worker. For `/api/v1` you either add a Bypass policy (the token is then the only gate) or use Access service tokens; the [API guide](API.md) covers both.
 
