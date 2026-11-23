@@ -132,6 +132,14 @@ describe('share crypto', () => {
     expect(shareUrl(body.id, key, 'https://n.example')).toBe(`https://n.example/s/${body.id}#${key}`)
   })
 
+  it('shares a note as large as the server accepts', async () => {
+    // About 380 KB of text: the largest note the server stores. Spreading that many bytes into
+    // one call throws in V8 (Chrome, Edge, Android), so the encoding must work in chunks.
+    const big = { id: NOTE_ID, title: 'Log', body: 'x'.repeat(380 * 1024) }
+    const { body, key } = await sealShare(big, 7)
+    expect(await openShare(body.id, key, body.ciphertext, body.iv)).toEqual({ title: 'Log', body: big.body })
+  })
+
   it('still opens a link made in the old, longer format', async () => {
     const { body, key } = await sealOldShare()
     expect(body.id).toHaveLength(22)
