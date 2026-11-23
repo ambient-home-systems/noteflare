@@ -25,7 +25,7 @@ import {
   type PutNoteBody,
 } from '../../../shared/types'
 import { ApiError } from '../api'
-import { decryptNote, encryptNote } from '../crypto'
+import { decryptNote, encryptNote, type NotePayload } from '../crypto'
 import { freshNotes, type ParsedNote } from '../importMarkdown'
 import { buildCategories, planCategoryImport } from '../categories'
 import { isBookmark, isCategory, isNote } from '../kinds'
@@ -43,6 +43,20 @@ export interface SyncApi {
   deleteNote(id: string): Promise<void>
   createNotes(notes: BatchNoteItem[]): Promise<BatchResult>
 }
+
+/**
+ * How rows are encrypted. Your own notes use your data key (`dekCipher`); a shared notebook
+ * uses its space key, and can read rows under its older keys too (see sync/spaces.ts).
+ */
+export interface NoteCipher {
+  encrypt(id: string, payload: NotePayload): Promise<{ ciphertext: string; iv: string }>
+  decrypt(id: string, ciphertext: string, iv: string): Promise<NotePayload>
+}
+
+export const dekCipher = (dek: CryptoKey): NoteCipher => ({
+  encrypt: (id, payload) => encryptNote(dek, id, payload),
+  decrypt: (id, ciphertext, iv) => decryptNote(dek, id, ciphertext, iv),
+})
 
 export interface SyncStatus {
   /** The last request reached the server. */
@@ -122,12 +136,21 @@ export class NoteSync {
   /** `id@version` of server copies that wouldn't decrypt here, so repairs don't fetch them again and again. */
   private unreadable = new Set<string>()
 
+  private readonly cipher: NoteCipher
+
   constructor(
-    private readonly dek: CryptoKey,
+    key: CryptoKey | NoteCipher,
     private readonly api: SyncApi,
     private readonly store: LocalStore,
     private readonly hooks: SyncHooks,
-  ) {}
+  ) {
+    this.cipher = 'encrypt' in key ? key : dekCipher(key)
+  }
+
+  /** Save a note again as it is: re-encrypts it (with a shared notebook's newest key) and sends it. */
+  resave = (id: string) => {
+    if (this.snap.notes.has(id)) this.schedule(id, true)
+  }
 
   // ------------------------------------------------------------ external store
 
@@ -443,7 +466,7 @@ export class NoteSync {
       this.refreshPending()
       return
     }
-    const { ciphertext, iv } = await encryptNote(this.dek, id, toPayload(snapshot))
+    const { ciphertext, iv } = await this.cipher.encrypt(id, toPayload(snapshot))
     if (this.tickets.get(id) !== ticket) return // a newer enqueue (or a delete) superseded this one
 
     // Read the version only now, right before queuing: a push that finished
@@ -800,7 +823,7 @@ export class NoteSync {
           ...(p.kind && { kind: p.kind }),
           ...(p.extra && { extra: p.extra }),
         }
-        const { ciphertext, iv } = await encryptNote(this.dek, note.id, toPayload(note))
+        const { ciphertext, iv } = await this.cipher.encrypt(note.id, toPayload(note))
         return { note, row: localRow(note, ciphertext, iv) }
       }),
     )
@@ -870,7 +893,7 @@ export class NoteSync {
 
   private async decryptRow(row: EncryptedNote): Promise<Note | null> {
     try {
-      const payload = await decryptNote(this.dek, row.id, row.ciphertext, row.iv)
+      const payload = await this.cipher.decrypt(row.id, row.ciphertext, row.iv)
       const { ciphertext: _c, iv: _i, ...meta } = row
       return { ...meta, ...payload }
     } catch {

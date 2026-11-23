@@ -262,6 +262,13 @@ export async function keyChain(db: D1Database, user: string, spaceId: string): P
   return ok(results ?? [])
 }
 
+/** Everyone in a space (for live updates); read before a change that may remove some. */
+export async function spaceMemberIds(db: D1Database, spaceId: string): Promise<string[]> {
+  if (!ID_RE.test(spaceId)) return []
+  const { results } = await db.prepare('SELECT user_id FROM space_members WHERE space_id = ?').bind(spaceId.toLowerCase()).all<{ user_id: string }>()
+  return (results ?? []).map((r) => r.user_id)
+}
+
 // ---------------------------------------------------------------- shared notes
 
 interface ItemRow {

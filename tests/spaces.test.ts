@@ -221,3 +221,44 @@ describe('a shared notebook', () => {
     expect(await body<unknown[]>(await alice.call('GET', `/spaces/${SPACE}/items?since=0`))).toHaveLength(0)
   })
 })
+
+describe('live updates for shared notebooks', () => {
+  it('tell every member when a shared note or the notebook changes, and only them', async () => {
+    const db = sqliteD1()
+    const heard: [string, unknown][] = []
+    const LIVE = {
+      idFromName: (n: string) => n,
+      get: (id: string) => ({ fetch: async (_u: string, init: { body: string }) => (heard.push([id, JSON.parse(init.body)]), new Response(null)) }),
+    }
+    const waits: Promise<unknown>[] = []
+    const as = (user: string) => (method: string, path: string, json?: unknown) =>
+      worker.fetch(
+        new Request(`http://localhost/api${path}`, { method, headers: json !== undefined ? { 'Content-Type': 'application/json' } : {}, body: json !== undefined ? JSON.stringify(json) : undefined }) as never,
+        { ACCESS_TEAM_DOMAIN: '', ACCESS_AUD: '', DEV_USER_EMAIL: user, DB: db, LIVE } as never,
+        { waitUntil: (p: Promise<unknown>) => void waits.push(p) } as never,
+      )
+    const people = await Promise.all(['alice@example.com', 'bob@example.com'].map(async (email) => {
+      const id = await createIdentity(await dek())
+      await as(email)('PUT', '/keys/me', { publicKey: id.publicKey, wrappedPrivate: id.wrappedPrivate })
+      return { email, id, call: as(email) }
+    }))
+    const [alice, bob] = people
+    await as('outsider@example.com')('PUT', '/keys/me', { publicKey: (await createIdentity(await dek())).publicKey, wrappedPrivate: 'AAAA' })
+    const k = await createSpaceKey()
+    await alice.call('POST', '/spaces', { id: SPACE, meta: await encryptSpaceMeta(k.key, SPACE, { name: 'X' }), wrappedKey: await wrapSpaceKey(k.raw, SPACE, 1, alice.email, alice.id.publicKey) })
+    heard.length = 0
+    await alice.call('POST', `/spaces/${SPACE}/members`, { email: bob.email, role: 'editor', keyVersion: 1, wrappedKey: await wrapSpaceKey(k.raw, SPACE, 1, bob.email, bob.id.publicKey) })
+    await Promise.all(waits)
+    expect(heard.map(([who, m]) => [who, m])).toEqual([
+      ['alice@example.com', { type: 'spaces' }],
+      ['bob@example.com', { type: 'spaces' }],
+    ])
+    heard.length = 0
+    const sealed = await encryptSpaceItem(k.key, SPACE, ITEM, note('Hi'))
+    await bob.call('PUT', `/spaces/${SPACE}/items/${ITEM}`, { ...sealed, keyVersion: 1, baseVersion: 0, trashedAt: null })
+    await Promise.all(waits)
+    expect(heard.map(([who]) => who).sort()).toEqual(['alice@example.com', 'bob@example.com'])
+    expect(heard[0][1]).toEqual({ type: 'changed', space: SPACE, notes: [{ id: ITEM, version: 1 }] })
+    expect(JSON.stringify(heard)).not.toContain(sealed.ciphertext)
+  })
+})

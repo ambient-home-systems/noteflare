@@ -22,6 +22,16 @@ import type {
   UpdateShareBody,
   MyKey,
   UserKey,
+  AddMemberBody,
+  CreateSpaceBody,
+  PutSpaceItemBody,
+  RotateSpaceBody,
+  SpaceInfo,
+  SpaceItem,
+  SpaceItemFlags,
+  SpaceKeyLink,
+  SpaceMember,
+  SpaceRole,
 } from '../../shared/types'
 import type { VersionInfo } from '../../shared/release'
 
@@ -132,6 +142,25 @@ export const api = {
   getMyKey: () => req<MyKey>('/keys/me'),
   putMyKey: (key: MyKey) => req<MyKey>('/keys/me', { method: 'PUT', body: JSON.stringify(key) }),
   getUserKey: (email: string) => req<UserKey>(`/keys/${encodeURIComponent(email)}`),
+  // Shared notebooks (see sync/spaces.ts).
+  listSpaces: () => req<SpaceInfo[]>('/spaces'),
+  createSpace: (body: CreateSpaceBody) => req<SpaceInfo>('/spaces', { method: 'POST', body: JSON.stringify(body) }),
+  updateSpace: (id: string, meta: string) => req<{ meta: string }>(`/spaces/${id}`, { method: 'PATCH', body: JSON.stringify({ meta }) }),
+  deleteSpace: (id: string) => req<void>(`/spaces/${id}`, { method: 'DELETE' }),
+  addSpaceMember: (id: string, body: AddMemberBody) => req<SpaceMember>(`/spaces/${id}/members`, { method: 'POST', body: JSON.stringify(body) }),
+  setSpaceRole: (id: string, email: string, role: Exclude<SpaceRole, 'owner'>) =>
+    req<{ email: string; role: SpaceRole }>(`/spaces/${id}/members/${encodeURIComponent(email)}`, { method: 'PATCH', body: JSON.stringify({ role }) }),
+  leaveSpace: (id: string) => req<void>(`/spaces/${id}/members/me`, { method: 'DELETE' }),
+  rotateSpace: (id: string, body: RotateSpaceBody) => req<SpaceInfo>(`/spaces/${id}/rotate`, { method: 'POST', body: JSON.stringify(body) }),
+  spaceKeyChain: (id: string) => req<SpaceKeyLink[]>(`/spaces/${id}/keys`),
+  listSpaceItems: (id: string, since = 0, page?: { limit: number; after?: string }) =>
+    req<SpaceItem[]>(`/spaces/${id}/items?since=${since}${page ? `&limit=${page.limit}${page.after ? `&after=${page.after}` : ''}` : ''}`),
+  spaceItemIndex: (id: string) => req<{ id: string; version: number }[]>(`/spaces/${id}/items/index`),
+  getSpaceItem: (id: string, item: string) => req<SpaceItem>(`/spaces/${id}/items/${item}`),
+  putSpaceItem: (id: string, item: string, body: PutSpaceItemBody) => req<SpaceItem>(`/spaces/${id}/items/${item}`, { method: 'PUT', body: JSON.stringify(body) }),
+  deleteSpaceItem: (id: string, item: string) => req<void>(`/spaces/${id}/items/${item}`, { method: 'DELETE' }),
+  putSpaceItemFlags: (id: string, item: string, flags: SpaceItemFlags) =>
+    req<SpaceItem>(`/spaces/${id}/items/${item}/flags`, { method: 'PUT', body: JSON.stringify(flags) }),
   removePasskey: (id: string) => req<void>(`/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   listNotes: (since = 0, page?: { limit: number; after?: string }) =>
     req<EncryptedNote[]>(`/notes?since=${since}${page ? `&limit=${page.limit}${page.after ? `&after=${page.after}` : ''}` : ''}`),

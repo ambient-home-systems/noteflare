@@ -344,7 +344,12 @@ Note links get view counts the same way.
    - Spaces, members, roles and the key rotation that removes members are in place on the Worker, with every write checked against role and key version.
    - Rotation keeps a key chain: each new key seals the previous one, so remaining members read old notes before they're re-encrypted, without wrapping every old key for every member.
    - Removing someone happens only through a rotation. Leaving marks the space for the owner's app to rotate.
-2. **Sync:** the engine keeps each space alongside your own notes, with live updates through a Durable Object per space. Not started.
+2. **Sync: done (2026-11-23).**
+   - Each space runs the same engine as your own notes: outbox, offline queue, three-way merges and conflict copies. It gets the space's key (reading older keys from the chain) and its own on-device database. Sign-out deletes those databases too.
+   - A pin, archive or order change goes to the personal flags route and doesn't count as an edit for the others.
+   - An app still on an old key re-encrypts and sends again when the server says the key moved on. After a move, an editor's app saves old notes again under the new key.
+   - The owner's app moves a space to a new key on its own after someone leaves.
+   - **Live updates** reach each member through their own Durable Object, tagged with the space, instead of a new Durable Object per space. A per-space Durable Object can come with real-time editing, which needs one anyway.
 3. **Screens:** Share with people, members, "Edited by", leave and remove. Not started.
 
 **What.** Share a note, or a whole category as a **shared notebook**, with other people on this deployment. Each person can view or edit. Edits merge like edits from two of your own devices do today, and show up live.

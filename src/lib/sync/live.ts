@@ -5,16 +5,19 @@ const BACKOFF_MAX_MS = 30_000
 
 /**
  * Keeps a WebSocket to /api/live open and calls `onChange` (debounced) when another device
- * changed a note. The polling timer stays the fallback while the socket is down.
+ * changed a note. `onSpace` hears about shared notebooks: a space's id when notes in it
+ * changed, or null when the list itself changed (a member, a role, a key) or changes may have
+ * been missed. The polling timer stays the fallback while the socket is down.
  * Returns a function that stops everything.
  */
-export function startLiveSync(onChange: () => void): () => void {
+export function startLiveSync(onChange: () => void, onSpace?: (space: string | null) => void): () => void {
   let ws: WebSocket | null = null
   let stopped = false
   let backoff = BACKOFF_MIN_MS
   let wasDown = false // changes may have been missed while the socket was closed
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined
   let debounceTimer: ReturnType<typeof setTimeout> | undefined
+  const spaceTimers = new Map<string, ReturnType<typeof setTimeout>>()
   let pingTimer: ReturnType<typeof setInterval> | undefined
 
   const clearPing = () => {
@@ -27,6 +30,16 @@ export function startLiveSync(onChange: () => void): () => void {
     debounceTimer = setTimeout(onChange, DEBOUNCE_MS)
   }
 
+  /** `''` stands for "every space, and the list". */
+  const scheduleSpace = (space: string) => {
+    if (!onSpace) return
+    clearTimeout(spaceTimers.get(space))
+    spaceTimers.set(
+      space,
+      setTimeout(() => (spaceTimers.delete(space), onSpace(space || null)), DEBOUNCE_MS),
+    )
+  }
+
   const canConnect = () => navigator.onLine !== false && document.visibilityState !== 'hidden'
 
   const connect = () => {
@@ -35,7 +48,10 @@ export function startLiveSync(onChange: () => void): () => void {
     ws = sock
     sock.onopen = () => {
       backoff = BACKOFF_MIN_MS
-      if (wasDown) schedulePull()
+      if (wasDown) {
+        schedulePull()
+        scheduleSpace('')
+      }
       wasDown = false
       clearPing()
       pingTimer = setInterval(() => {
@@ -53,7 +69,10 @@ export function startLiveSync(onChange: () => void): () => void {
       } catch {
         return
       }
-      if ((msg as { type?: unknown } | null)?.type !== 'changed') return
+      const m = msg as { type?: unknown; space?: unknown } | null
+      if (m?.type === 'spaces') return scheduleSpace('')
+      if (m?.type !== 'changed') return
+      if (typeof m.space === 'string') return scheduleSpace(m.space)
       schedulePull()
     }
     sock.onclose = () => {
@@ -80,6 +99,7 @@ export function startLiveSync(onChange: () => void): () => void {
     stopped = true
     clearTimeout(reconnectTimer)
     clearTimeout(debounceTimer)
+    for (const t of spaceTimers.values()) clearTimeout(t)
     clearPing()
     window.removeEventListener('online', connect)
     document.removeEventListener('visibilitychange', onVisible)
