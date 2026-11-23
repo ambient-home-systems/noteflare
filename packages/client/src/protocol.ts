@@ -44,6 +44,9 @@ export interface EncryptedNote {
   updatedAt: number
 }
 
+/** Largest note the server stores: its base64 ciphertext, about 384 KB of text. */
+export const MAX_NOTE_CIPHERTEXT = 512 * 1024
+
 export interface PutNoteBody {
   ciphertext: string
   iv: string

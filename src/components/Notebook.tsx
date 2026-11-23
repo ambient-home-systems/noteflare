@@ -23,11 +23,12 @@ import { ChangePassphraseDialog } from './ChangePassphraseDialog'
 import { PasskeysDialog } from './PasskeysDialog'
 import { IntegrationsDialog } from './IntegrationsDialog'
 import { BackupDialog } from './BackupDialog'
-import { AttachmentsContext, clearAttachments, deleteAttachments, unusedAttachments, uploadAttachment } from '@/lib/attachments'
+import { AttachmentsContext, attachmentBlobIds, clearAttachments, uploadAttachment } from '@/lib/attachments'
 import { SaveIndicator, useSyncLabel } from './SaveIndicator'
 import { AboutDialog, type AboutTab } from './AboutDialog'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { InstallHelpDialog } from './InstallHelpDialog'
+import { RejectedChanges } from './RejectedChanges'
 import { takeNewReleases, useUpdates } from '@/lib/updates'
 import { onLaunch, type LaunchAction } from '@/lib/launch'
 import { themeTransition } from '@/lib/motion'
@@ -230,7 +231,9 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
   const handleSignOut = async () => {
     flush()
-    if (status.pending && !window.confirm(t('nb.signOutUnsynced', { n: status.pending }))) return
+    // Signing out deletes this device's copy: changes not on the server, refused ones included, would be lost.
+    const unsaved = status.pending + status.rejected.length
+    if (unsaved && !window.confirm(t('nb.signOutUnsynced', { n: unsaved }))) return
     await signOut()
   }
 
@@ -279,15 +282,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const deleteForever = (id: string) => {
     transition(() => {
       setEditing((e) => (e?.id === id ? null : e))
-      // Images that only this note used go with it, thumbnails included.
-      const unused = unusedAttachments(
-        [store.byId.get(id)?.body ?? ''],
-        store.notes.filter((n) => n.id !== id).map((n) => n.body),
-      )
-      void destroy(id).then(() => {
-        toast(t('nb.deletedForever'))
-        deleteAttachments(unused)
-      })
+      // Its images, thumbnails included, go once the server confirms the delete and no other note uses them.
+      void destroy(id, { blobs: attachmentBlobIds(store.byId.get(id)?.body ?? '') }).then(() => toast(t('nb.deletedForever')))
     })
   }
 
@@ -438,13 +434,9 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     if (!trashed.length) return
     if (!window.confirm(trashed.length === 1 ? t('nb.emptyTrashConfirmOne') : t('nb.emptyTrashConfirm', { n: trashed.length }))) return
     const gone = new Set(trashed.map((n) => n.id))
-    const unused = unusedAttachments(
-      trashed.map((n) => n.body),
-      store.notes.filter((n) => !gone.has(n.id)).map((n) => n.body),
-    )
     setEditing((e) => (e && gone.has(e.id) ? null : e))
-    for (const n of trashed) await destroy(n.id)
-    deleteAttachments(unused)
+    // Each note's images go once the server confirms its delete and no remaining note uses them.
+    for (const n of trashed) await destroy(n.id, { blobs: attachmentBlobIds(n.body) })
     toast(t('nb.trashEmptied'))
   }
 
@@ -728,6 +720,13 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       </header>
 
       <main className="mx-auto max-w-[84rem] px-3 pt-6 pb-32 sm:px-6">
+        <RejectedChanges
+          rejected={status.rejected}
+          notes={store.byId}
+          onOpen={open}
+          onRetry={() => void store.retryRejected()}
+          onUndo={(id) => void store.discardRejected(id)}
+        />
         {view.kind === 'trash' && visible.length > 0 && (
           <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <p className="text-sm text-muted-foreground">{t('nb.trashNotice')}</p>

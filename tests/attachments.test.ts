@@ -147,9 +147,15 @@ describe('attachment routes', () => {
   /** Just enough of an R2 bucket for the routes. */
   const bucket = () => {
     const objects = new Map<string, ArrayBuffer>()
+    const received: string[] = []
     return {
       objects,
-      put: async (key: string, value: ArrayBuffer) => void objects.set(key, value),
+      /** What kind of body each put received: the Worker should stream, not buffer. */
+      received,
+      put: async (key: string, value: ReadableStream | ArrayBuffer) => {
+        received.push(value instanceof ReadableStream ? 'stream' : 'buffer')
+        objects.set(key, await new Response(value).arrayBuffer())
+      },
       get: async (key: string) => {
         const value = objects.get(key)
         return value ? { body: value, size: value.byteLength } : null
@@ -162,8 +168,9 @@ describe('attachment routes', () => {
   const DB = { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) }
   const env = (user: string, store?: ReturnType<typeof bucket>) =>
     ({ ACCESS_TEAM_DOMAIN: '', ACCESS_AUD: '', DEV_USER_EMAIL: user, ATTACHMENTS: store, DB }) as never
-  const call = (e: never, method: string, id: string, body?: Uint8Array<ArrayBuffer>) =>
-    worker.fetch(new Request(`http://localhost/api/blobs/${id}`, { method, body }) as never, e, {} as never)
+  // Browsers and the SDK always send Content-Length with an upload; a Request built here doesn't.
+  const call = (e: never, method: string, id: string, body?: Uint8Array<ArrayBuffer>, headers: Record<string, string> = body ? { 'Content-Length': String(body.byteLength) } : {}) =>
+    worker.fetch(new Request(`http://localhost/api/blobs/${id}`, { method, body, headers }) as never, e, {} as never)
 
   it('stores, returns and deletes a blob for its owner only', async () => {
     const store = bucket()
@@ -171,10 +178,12 @@ describe('attachment routes', () => {
     const put = await call(me, 'PUT', ID_A, bytes('ciphertext'))
     expect(put.status).toBe(201)
     expect([...store.objects.keys()]).toEqual([`me@example.com/${ID_A}`])
+    expect(store.received).toEqual(['stream'])
 
     const got = await call(me, 'GET', ID_A)
     expect(got.status).toBe(200)
-    expect(got.headers.get('Cache-Control')).toBe('private, max-age=31536000, immutable')
+    // The app keeps its own encrypted copy; the browser's HTTP cache would outlive sign-out.
+    expect(got.headers.get('Cache-Control')).toBe('private, no-store')
     expect(got.headers.get('Content-Type')).toBe('application/octet-stream')
     expect(text(new Uint8Array(await got.arrayBuffer()))).toBe('ciphertext')
 
@@ -189,8 +198,24 @@ describe('attachment routes', () => {
   it('rejects bad ids, empty and oversized bodies', async () => {
     const me = env('me@example.com', bucket())
     expect((await call(me, 'PUT', 'not-an-id', bytes('x'))).status).toBe(400)
-    expect((await call(me, 'PUT', ID_A)).status).toBe(400)
+    expect((await call(me, 'PUT', ID_A, bytes(''))).status).toBe(400)
     expect((await call(me, 'PUT', ID_A, new Uint8Array(MAX_ATTACHMENT_BYTES + 8192))).status).toBe(413)
+  })
+
+  it('refuses an upload without a length, and a too-large one before reading it', async () => {
+    const store = bucket()
+    const me = env('me@example.com', store)
+    expect((await call(me, 'PUT', ID_A, bytes('ciphertext'), {})).status).toBe(411)
+    expect((await call(me, 'PUT', ID_A, bytes('ciphertext'), { 'Content-Length': 'ten' })).status).toBe(411)
+    // A declared size over the limit is refused from the header alone.
+    expect((await call(me, 'PUT', ID_A, bytes('x'), { 'Content-Length': String(MAX_ATTACHMENT_BYTES * 2) })).status).toBe(413)
+    expect(store.received).toEqual([])
+  })
+
+  it('asks the browser to empty its HTTP cache on sign-out', async () => {
+    const res = await worker.fetch(new Request('http://localhost/api/signout', { method: 'POST' }) as never, env('me@example.com'), {} as never)
+    expect(res.status).toBe(204)
+    expect(res.headers.get('Clear-Site-Data')).toBe('"cache"')
   })
 
   it('answers 501 when the deployment has no bucket, and stays locked without a session', async () => {

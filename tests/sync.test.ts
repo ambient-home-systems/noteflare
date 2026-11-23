@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { BatchNoteItem, EncryptedNote, PutNoteBody } from '../shared/types'
+import { MAX_NOTE_CIPHERTEXT, type BatchNoteItem, type EncryptedNote, type PutNoteBody } from '../shared/types'
 import { ApiError } from '../src/lib/api'
 import { decryptNote, encryptNote } from '../src/lib/crypto'
 import { emptyNote } from '../src/lib/noteModel'
@@ -17,6 +17,9 @@ class FakeServer implements SyncApi {
   clock = 1_000
   /** When set, putNote waits for this promise before answering. */
   gate: Promise<void> | null = null
+  /** When set, every write is refused with this status (a 4xx the client can't fix by retrying). */
+  refuse: number | null = null
+  puts = 0
 
   private check() {
     if (this.mode === 'offline') throw new TypeError('Failed to fetch')
@@ -30,9 +33,18 @@ class FakeServer implements SyncApi {
     this.check()
     return [...this.rows.values()].map((r) => ({ id: r.id, version: r.version }))
   }
+  async getNote(id: string) {
+    this.check()
+    const row = this.rows.get(id)
+    if (!row) throw new ApiError(404, { error: 'not_found' })
+    return { ...row }
+  }
   async putNote(id: string, b: PutNoteBody) {
     this.check()
+    this.puts++
     if (this.gate) await this.gate
+    if (this.refuse) throw new ApiError(this.refuse, { error: 'refused' })
+    if (b.ciphertext.length > MAX_NOTE_CIPHERTEXT) throw new ApiError(400, { error: 'bad_request' })
     const now = ++this.clock
     const cur = this.rows.get(id)
     const { baseVersion, ...fields } = b
@@ -50,7 +62,9 @@ class FakeServer implements SyncApi {
   }
   async deleteNote(id: string) {
     this.check()
-    if (!this.rows.delete(id)) throw new ApiError(404, { error: 'not_found' })
+    // Like the Worker: only a note in the trash can be deleted forever.
+    if (this.rows.get(id)?.trashedAt == null) throw new ApiError(404, { error: 'not_found' })
+    this.rows.delete(id)
   }
   async createNotes(items: BatchNoteItem[]) {
     this.check()
@@ -68,7 +82,10 @@ let server: FakeServer
 let store: LocalStore
 let dbCount = 0
 const events: string[] = []
+/** Attachments the engine reported as freed by a confirmed delete-forever. */
+const freed: string[][] = []
 const hooks = {
+  onDeletedForever: (blobs: string[]) => freed.push(blobs),
   onConflict: () => events.push('conflict'),
   onMerged: () => events.push('merged'),
   onRejected: () => events.push('rejected'),
@@ -94,11 +111,16 @@ async function until(condition: () => Promise<boolean>, timeoutMs = 5000) {
   }
 }
 
-/** Simulates another device editing a note directly on the server. */
+/** Simulates another device editing a note directly on the server (refusals apply only to this device). */
 async function remoteEdit(id: string, title: string) {
   const cur = server.rows.get(id)!
   const { ciphertext, iv } = await encryptNote(dek, id, { title, body: '', color: 'default', labels: [] })
+  const { refuse, gate } = server
+  server.refuse = null
+  server.gate = null
   await server.putNote(id, { ciphertext, iv, pinned: cur.pinned, archived: cur.archived, trashedAt: cur.trashedAt, position: cur.position, baseVersion: cur.version })
+  server.refuse = refuse
+  server.gate = gate
 }
 
 async function remoteEditBody(id: string, title: string, body: string) {
@@ -112,6 +134,7 @@ beforeEach(async () => {
   server = new FakeServer()
   store = createLocalStore(`test-${++dbCount}`)
   events.length = 0
+  freed.length = 0
 })
 
 describe('offline-first sync', () => {
@@ -463,6 +486,260 @@ describe('re-importing an export', () => {
     const res2 = await e.importMany(parsed, undefined, attach)
     expect(res2).toMatchObject({ created: 0, queued: 0, duplicates: 1 })
     expect(attach).not.toHaveBeenCalled()
+  })
+})
+
+describe('repairing missed changes', () => {
+  // Real server clocks are far past the 2-second overlap a pull re-reads.
+  beforeEach(() => {
+    server.clock = 1_000_000
+  })
+
+  /** An edit the server committed with a timestamp older than this device's sync point, so `since` skips it. */
+  async function backdatedEdit(id: string, title: string) {
+    await remoteEdit(id, title)
+    const row = server.rows.get(id)!
+    server.rows.set(id, { ...row, updatedAt: 1 })
+  }
+
+  it('fetches a note whose server version is newer, even when the time-based pull missed it', async () => {
+    const e = newEngine()
+    await e.start()
+    const n = { ...emptyNote(), title: 'v1' }
+    e.upsert(n, { immediate: true })
+    await settle(e)
+    await e.sync()
+    await backdatedEdit(n.id, 'v2 from another device')
+
+    await e.sync() // a plain pull doesn't see it
+    expect(e.getSnapshot().notes.get(n.id)?.title).toBe('v1')
+    await e.sync({ reconcile: true })
+    expect(e.getSnapshot().notes.get(n.id)?.title).toBe('v2 from another device')
+    expect(e.getSnapshot().notes.get(n.id)?.version).toBe(server.rows.get(n.id)!.version)
+  })
+
+  it('fetches a note this device never received', async () => {
+    const e = newEngine()
+    await e.start()
+    const n = { ...emptyNote(), title: 'mine' }
+    e.upsert(n, { immediate: true })
+    await settle(e)
+    await e.sync()
+    // Created elsewhere, committed with an old timestamp.
+    const id = crypto.randomUUID()
+    const { ciphertext, iv } = await encryptNote(dek, id, { title: 'from elsewhere', body: '', color: 'default', labels: [] })
+    server.rows.set(id, { id, ciphertext, iv, pinned: false, archived: false, trashedAt: null, position: 1, version: 1, createdAt: 1, updatedAt: 1 })
+
+    await e.sync({ reconcile: true })
+    expect(e.getSnapshot().notes.get(id)?.title).toBe('from elsewhere')
+  })
+
+  it('repairs many missed notes with one full pull', async () => {
+    const e = newEngine()
+    await e.start()
+    await e.sync()
+    const ids = await Promise.all(
+      Array.from({ length: 45 }, async (_, i) => {
+        const id = crypto.randomUUID()
+        const { ciphertext, iv } = await encryptNote(dek, id, { title: `missed ${i}`, body: '', color: 'default', labels: [] })
+        server.rows.set(id, { id, ciphertext, iv, pinned: false, archived: false, trashedAt: null, position: i, version: 1, createdAt: 1, updatedAt: 1 })
+        return id
+      }),
+    )
+    const getNote = vi.spyOn(server, 'getNote')
+    await e.sync({ reconcile: true })
+    expect(ids.every((id) => e.getSnapshot().notes.has(id))).toBe(true)
+    expect(getNote).not.toHaveBeenCalled()
+  })
+
+  it('leaves a note with local edits alone', async () => {
+    const e = newEngine()
+    await e.start()
+    const n = { ...emptyNote(), title: 'v1' }
+    e.upsert(n, { immediate: true })
+    await settle(e)
+    await backdatedEdit(n.id, 'theirs')
+    server.mode = 'offline'
+    e.update(n.id, { title: 'mine, not sent yet' }, { immediate: true })
+    await settle(e)
+    server.mode = 'up'
+    // The repair must not overwrite the unsent edit; the push merges or makes a conflict copy instead.
+    await e.sync({ reconcile: true })
+    await settle(e)
+    const titles = [...e.getSnapshot().notes.values()].map((x) => x.title)
+    expect(titles.some((t) => t.startsWith('mine, not sent yet'))).toBe(true)
+    expect(titles).toContain('theirs')
+  })
+})
+
+describe('deleting forever and attachments', () => {
+  const IMG = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+
+  /** A note in the trash, saved on the server. */
+  async function trashedNote(e: NoteSync, title = 'old') {
+    const n = { ...emptyNote(), title, body: `![x](/api/blobs/${IMG})`, trashedAt: 5 }
+    e.upsert(n, { immediate: true })
+    await settle(e)
+    expect(server.rows.get(n.id)?.trashedAt).not.toBeNull()
+    return n.id
+  }
+
+  it('frees a note’s attachments only once the server confirms the delete', async () => {
+    const e = newEngine()
+    await e.start()
+    const id = await trashedNote(e)
+    server.mode = 'offline'
+    await e.destroy(id, { blobs: [IMG] })
+    await settle(e)
+    expect(freed).toEqual([])
+
+    // Still queued after a restart, with what to free.
+    server.mode = 'up'
+    const again = newEngine()
+    await again.start()
+    await settle(again)
+    expect(server.rows.has(id)).toBe(false)
+    expect(freed).toEqual([[IMG]])
+  })
+
+  it('keeps the attachments, and the note, when another device restored it first', async () => {
+    const e = newEngine()
+    await e.start()
+    const id = await trashedNote(e)
+    server.mode = 'offline'
+    await e.destroy(id, { blobs: [IMG] })
+    // Meanwhile another device takes it out of the trash.
+    const cur = server.rows.get(id)!
+    server.rows.set(id, { ...cur, trashedAt: null, version: cur.version + 1, updatedAt: ++server.clock })
+    server.mode = 'up'
+    await e.sync()
+    await settle(e)
+    expect(freed).toEqual([])
+    expect(server.rows.has(id)).toBe(true)
+    expect(e.getSnapshot().notes.get(id)?.trashedAt).toBeNull()
+  })
+
+  it('does not let an edit that conflicts in flight undo a delete forever', async () => {
+    const e = newEngine()
+    await e.start()
+    const id = await trashedNote(e)
+    // An edit is on its way when another device changes the note: it will come back 409.
+    let release!: () => void
+    server.gate = new Promise((r) => (release = r))
+    e.update(id, { title: 'edited here' }, { immediate: true })
+    await until(async () => server.puts >= 2)
+    await remoteEdit(id, 'edited there')
+    await e.destroy(id, { blobs: [IMG] })
+    server.gate = null
+    release()
+    await settle(e)
+    expect(e.getSnapshot().notes.has(id)).toBe(false)
+    expect(server.rows.has(id)).toBe(false)
+    expect(freed).toEqual([[IMG]])
+  })
+})
+
+describe('changes the server refuses', () => {
+  /** A note saved on the server, open on one device. */
+  async function savedNote(title = 'orig') {
+    const e = newEngine()
+    await e.start()
+    const n = { ...emptyNote(), title }
+    e.upsert(n, { immediate: true })
+    await settle(e)
+    expect(server.rows.get(n.id)?.version).toBe(1)
+    return { e, id: n.id }
+  }
+
+  it('keeps a refused change on the device instead of dropping it', async () => {
+    const { e, id } = await savedNote()
+    server.refuse = 403
+    e.update(id, { title: 'mine' }, { immediate: true })
+    await settle(e)
+    expect(events).toContain('rejected')
+    expect(e.getSnapshot().status.rejected).toEqual([{ id, reason: 'refused', status: 403 }])
+    expect(e.getSnapshot().status.pending).toBe(0) // not "saving": it won't go by itself
+    expect(await titleOf(server.rows.get(id)!)).toBe('orig')
+
+    // Another device's edit must not overwrite it, here or after a restart.
+    await remoteEdit(id, 'theirs')
+    await e.sync({ reconcile: true })
+    expect(e.getSnapshot().notes.get(id)?.title).toBe('mine')
+    e.stop()
+    const again = newEngine()
+    await again.start()
+    expect(again.getSnapshot().notes.get(id)?.title).toBe('mine')
+    expect(again.getSnapshot().status.rejected).toEqual([{ id, reason: 'refused', status: 403 }])
+  })
+
+  it('does not retry a refused change on its own, but does on Try again', async () => {
+    const { e, id } = await savedNote()
+    server.refuse = 403
+    e.update(id, { title: 'mine' }, { immediate: true })
+    await settle(e)
+    const puts = server.puts
+    e.retry()
+    await settle(e)
+    expect(server.puts).toBe(puts)
+
+    server.refuse = null
+    await e.retryRejected()
+    await settle(e)
+    expect(await titleOf(server.rows.get(id)!)).toBe('mine')
+    expect(e.getSnapshot().status.rejected).toEqual([])
+  })
+
+  it('tries again when the note is edited', async () => {
+    const { e, id } = await savedNote()
+    server.refuse = 403
+    e.update(id, { title: 'mine' }, { immediate: true })
+    await settle(e)
+    server.refuse = null
+    e.update(id, { title: 'mine, edited' }, { immediate: true })
+    await settle(e)
+    expect(await titleOf(server.rows.get(id)!)).toBe('mine, edited')
+    expect(e.getSnapshot().status.rejected).toEqual([])
+  })
+
+  it('holds back a note too large to save, without sending it', async () => {
+    const { e, id } = await savedNote()
+    const puts = server.puts
+    e.update(id, { body: 'x'.repeat(400 * 1024) }, { immediate: true })
+    await settle(e)
+    expect(server.puts).toBe(puts)
+    expect(e.getSnapshot().status.rejected).toEqual([{ id, reason: 'too_large' }])
+    expect(e.getSnapshot().notes.get(id)?.body).toHaveLength(400 * 1024)
+
+    // Shortened, it saves.
+    e.update(id, { body: 'short' }, { immediate: true })
+    await settle(e)
+    expect(e.getSnapshot().status.rejected).toEqual([])
+    expect((await decryptNote(dek, id, server.rows.get(id)!.ciphertext, server.rows.get(id)!.iv)).body).toBe('short')
+  })
+
+  it('undoes a refused change: the saved version comes back', async () => {
+    const { e, id } = await savedNote()
+    server.refuse = 403
+    e.update(id, { title: 'mine' }, { immediate: true })
+    await settle(e)
+    await remoteEdit(id, 'theirs')
+    await e.discardRejected(id)
+    await settle(e)
+    expect(e.getSnapshot().status.rejected).toEqual([])
+    expect(e.getSnapshot().notes.get(id)?.title).toBe('theirs')
+  })
+
+  it('undoing a refused new note removes it', async () => {
+    const e = newEngine()
+    await e.start()
+    server.refuse = 403
+    const n = { ...emptyNote(), title: 'never saved' }
+    e.upsert(n, { immediate: true })
+    await settle(e)
+    expect(e.getSnapshot().status.rejected.map((r) => r.id)).toEqual([n.id])
+    await e.discardRejected(n.id)
+    expect(e.getSnapshot().notes.has(n.id)).toBe(false)
+    expect(e.getSnapshot().status.rejected).toEqual([])
   })
 })
 

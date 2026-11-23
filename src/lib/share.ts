@@ -6,13 +6,14 @@
  */
 import type { CreateShareBody, ShareInfo } from '../../shared/types'
 import { api, ApiError } from './api'
+import { fromB64 as fromStdB64, toB64 as b64 } from './crypto'
 
 type Days = CreateShareBody['days']
 
-const b64url = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-const b64 = (b: Uint8Array) => btoa(String.fromCharCode(...b))
-const fromB64 = (s: string) =>
-  Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0))
+// toB64 encodes in chunks: a note's ciphertext is too large to spread into one call.
+const b64url = (b: Uint8Array) => b64(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+/** Standard or URL-safe base64, padded or not. */
+const fromB64 = (s: string) => fromStdB64(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4))
 const aad = (id: string) => new TextEncoder().encode(`share:${id}`)
 
 export interface SealedShare {

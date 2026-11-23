@@ -13,6 +13,7 @@ import {
   BATCH_MAX_BYTES,
   BATCH_MAX_NOTES,
   MAX_ATTACHMENT_BYTES,
+  MAX_NOTE_CIPHERTEXT,
   MAX_PASSKEYS,
   MAX_SHARES_PER_USER,
   SHARE_DAYS,
@@ -49,7 +50,7 @@ export { LiveSync } from './liveObject'
 type Vars = { user: string; scope: TokenScope; via: 'session' | 'token' }
 type Ctx = Context<{ Bindings: Env; Variables: Vars }>
 
-const MAX_CIPHERTEXT = 512 * 1024 // ~384 KB plaintext / note
+const MAX_CIPHERTEXT = MAX_NOTE_CIPHERTEXT // ~384 KB plaintext / note
 const ID_RE = /^[0-9a-f-]{36}$/i
 const B64_RE = /^[A-Za-z0-9+/]*={0,2}$/
 /** Encryption adds an IV, an auth tag and the hidden file name and type to each attachment. */
@@ -104,7 +105,7 @@ api.use('*', async (c, next) => {
   }
 
   await next()
-  // Attachments are immutable ciphertext and set their own private caching.
+  // Responses that set their own Cache-Control keep it; everything else is no-store.
   // (a WebSocket upgrade response has immutable headers)
   if (c.res.status !== 101 && !c.res.headers.has('Cache-Control')) c.header('Cache-Control', 'no-store')
 })
@@ -327,22 +328,26 @@ api.put('/notes/:id', needWrite, async (c) => {
   }
   const user = c.get('user')
   const now = Date.now()
-  const flags = [body.pinned ? 1 : 0, body.archived ? 1 : 0, body.trashedAt, body.position] as const
+  const trashed = body.trashedAt !== null ? 1 : 0
 
+  // The trash time is the server's: the client only says whether the note is in the trash.
+  // A device with a wrong clock must not get a note purged early (the cron deletes 30 days
+  // after this time), and a note that stays in the trash keeps the time it went there.
   const res =
     body.baseVersion === 0
       ? await c.env.DB.prepare(
           `INSERT INTO notes (id, user_id, ciphertext, iv, pinned, archived, trashed_at, position, version, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?) ON CONFLICT(user_id, id) DO NOTHING`,
+           VALUES (?, ?, ?, ?, ?, ?, CASE WHEN ? THEN ? END, ?, 1, ?, ?) ON CONFLICT(user_id, id) DO NOTHING`,
         )
-          .bind(id, user, body.ciphertext, body.iv, ...flags, now, now)
+          .bind(id, user, body.ciphertext, body.iv, body.pinned ? 1 : 0, body.archived ? 1 : 0, trashed, now, body.position, now, now)
           .run()
       : await c.env.DB.prepare(
-          `UPDATE notes SET ciphertext = ?, iv = ?, pinned = ?, archived = ?, trashed_at = ?, position = ?,
+          `UPDATE notes SET ciphertext = ?, iv = ?, pinned = ?, archived = ?,
+             trashed_at = CASE WHEN ? THEN COALESCE(trashed_at, ?) END, position = ?,
              version = version + 1, updated_at = ?
            WHERE user_id = ? AND id = ? AND version = ?`,
         )
-          .bind(body.ciphertext, body.iv, ...flags, now, user, id, body.baseVersion)
+          .bind(body.ciphertext, body.iv, body.pinned ? 1 : 0, body.archived ? 1 : 0, trashed, now, body.position, now, user, id, body.baseVersion)
           .run()
 
   // A note moved to the trash stops being shared; restoring it doesn't bring its links back.
@@ -376,13 +381,14 @@ api.post('/notes/batch', needWrite, async (c) => {
 
   const user = c.get('user')
   const now = Date.now()
+  // As for a single note, the server stamps the trash time.
   const stmt = c.env.DB.prepare(
     `INSERT INTO notes (id, user_id, ciphertext, iv, pinned, archived, trashed_at, position, version, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?) ON CONFLICT(user_id, id) DO NOTHING`,
+     VALUES (?, ?, ?, ?, ?, ?, CASE WHEN ? THEN ? END, ?, 1, ?, ?) ON CONFLICT(user_id, id) DO NOTHING`,
   )
   const results = await c.env.DB.batch(
     notes.map((n) =>
-      stmt.bind(n.id, user, n.ciphertext, n.iv, n.pinned ? 1 : 0, n.archived ? 1 : 0, n.trashedAt, n.position, now, now),
+      stmt.bind(n.id, user, n.ciphertext, n.iv, n.pinned ? 1 : 0, n.archived ? 1 : 0, n.trashedAt !== null ? 1 : 0, now, n.position, now, now),
     ),
   )
 
@@ -483,13 +489,16 @@ api.put('/blobs/:id', needWrite, async (c) => {
   if (!bucket) return noAttachments(c)
   const id = c.req.param('id') ?? ''
   if (!ID_RE.test(id)) return c.json({ error: 'invalid_id' }, 400)
-  const tooLarge = () => c.json({ error: 'too_large', message: `An attachment can be at most ${MAX_ATTACHMENT_BYTES} bytes.` }, 413)
-  if (Number(c.req.header('Content-Length') ?? 0) > MAX_BLOB_BYTES) return tooLarge()
-  const body = await c.req.arrayBuffer()
-  if (!body.byteLength) return c.json({ error: 'invalid_body', message: 'Send the encrypted attachment as the request body.' }, 400)
-  if (body.byteLength > MAX_BLOB_BYTES) return tooLarge()
+  // The body streams straight to R2, never held in the Worker's memory. R2 needs its length up
+  // front, so an upload must say how big it is; browsers and the SDK always do.
+  const length = c.req.header('Content-Length')
+  const size = length && /^\d+$/.test(length) ? Number(length) : NaN
+  if (!Number.isSafeInteger(size)) return c.json({ error: 'length_required', message: 'Send the upload with a Content-Length header.' }, 411)
+  if (size > MAX_BLOB_BYTES) return c.json({ error: 'too_large', message: `An attachment can be at most ${MAX_ATTACHMENT_BYTES} bytes.` }, 413)
+  const body = c.req.raw.body
+  if (!size || !body) return c.json({ error: 'invalid_body', message: 'Send the encrypted attachment as the request body.' }, 400)
   await bucket.put(blobKey(c, id), body)
-  return c.json({ id, size: body.byteLength }, 201)
+  return c.json({ id, size }, 201)
 })
 
 api.get('/blobs/:id', async (c) => {
@@ -503,8 +512,9 @@ api.get('/blobs/:id', async (c) => {
     headers: {
       'Content-Type': 'application/octet-stream',
       'Content-Length': String(object.size),
-      // Ciphertext for one id never changes, and only its owner can ask for it.
-      'Cache-Control': 'private, max-age=31536000, immutable',
+      // Not kept in the browser's HTTP cache: the app keeps its own encrypted copy (blobCache),
+      // which signing out deletes. An HTTP cache entry would outlive the session.
+      'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
     },
   })
@@ -674,6 +684,10 @@ app.post('/api/setup', async (c) => {
     throw e
   }
 })
+
+// Signing out: the app calls this before leaving, so the browser empties its HTTP cache for this
+// origin. Behind Access like the rest of /api; it changes nothing on the server.
+app.post('/api/signout', (c) => c.body(null, 204, { 'Clear-Site-Data': '"cache"', 'Cache-Control': 'no-store' }))
 
 // ---------- Public shared links ----------
 // The only routes open to anyone: ciphertext of one shared note, and the page that decrypts it.

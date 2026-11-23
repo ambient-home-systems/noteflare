@@ -34,6 +34,9 @@ async function wipeDevice() {
     /* storage blocked */
   }
   if ('caches' in self) steps.push(caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))))
+  // The browser's HTTP cache can't be emptied from script; this response asks the browser to do it
+  // (Clear-Site-Data). It matters for attachments downloaded before they stopped being cached.
+  if (import.meta.env.VITE_DEMO !== '1') steps.push(fetch('/api/signout', { method: 'POST', credentials: 'same-origin' }))
   if ('serviceWorker' in navigator)
     steps.push(navigator.serviceWorker.getRegistrations().then((regs) => Promise.all(regs.map((r) => r.unregister()))))
   await Promise.allSettled(steps)

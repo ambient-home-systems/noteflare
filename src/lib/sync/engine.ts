@@ -9,12 +9,16 @@
  * - The server's per-note `version` detects edits made on another device. When
  *   both sides changed a note, the server copy wins and the local edit is kept as
  *   a separate "conflict copy" — nothing is silently lost.
+ * - A change the server refuses (or one too large to send) stays queued and marked
+ *   failed: it isn't retried by itself, isn't overwritten by pulls, and goes again when
+ *   the note is edited or on retryRejected(). discardRejected() goes back to the server copy.
  *
  * Framework-free so it can be tested without React; see `useNotes` for the hook.
  */
 import {
   BATCH_MAX_BYTES,
   BATCH_MAX_NOTES,
+  MAX_NOTE_CIPHERTEXT,
   type BatchNoteItem,
   type BatchResult,
   type EncryptedNote,
@@ -24,12 +28,13 @@ import { ApiError } from '../api'
 import { decryptNote, encryptNote } from '../crypto'
 import { freshNotes, type ParsedNote } from '../importMarkdown'
 import { contentChanged, emptyNote, localRow, sameContent, toPayload, type Note, type NotePatch } from '../noteModel'
-import type { LocalStore, OutboxEntry } from './localStore'
+import type { LocalStore, OutboxEntry, Refusal } from './localStore'
 import { mergeNotes, type MergeSide } from './merge'
 
 export interface SyncApi {
   listNotes(since: number): Promise<EncryptedNote[]>
   noteIndex(): Promise<{ id: string; version: number }[]>
+  getNote(id: string): Promise<EncryptedNote>
   putNote(id: string, body: PutNoteBody): Promise<EncryptedNote>
   deleteNote(id: string): Promise<void>
   createNotes(notes: BatchNoteItem[]): Promise<BatchResult>
@@ -42,11 +47,15 @@ export interface SyncStatus {
   authExpired: boolean
   /** A push is in progress. */
   syncing: boolean
-  /** Changes not yet confirmed by the server (queued or waiting for the debounce). */
+  /** Changes on their way to the server (queued or waiting for the debounce). */
   pending: number
+  /** Changes the server refused, or too large to send. Kept on this device until retried, edited or undone. */
+  rejected: RejectedChange[]
   /** When the server last confirmed a pull or a push in this session (device clock); null before the first. */
   lastSyncedAt: number | null
 }
+
+export type RejectedChange = { id: string } & Refusal
 
 export interface Snapshot {
   notes: Map<string, Note>
@@ -59,8 +68,10 @@ export interface SyncHooks {
   onConflict(): void
   /** Edits from another device were merged into a note automatically. */
   onMerged(): void
-  /** The server rejected a change outright (4xx); it was dropped. */
+  /** A change was refused by the server (4xx) or is too large to send. It stays on this device. */
   onRejected(): void
+  /** The server confirmed a delete forever: these attachments of the note may be freed, unless a note still uses them. */
+  onDeletedForever(blobs: string[]): void
   /** Nothing cached and the first load failed. */
   onLoadFailed(): void
   conflictTitle(title: string): string
@@ -78,12 +89,14 @@ const DEBOUNCE_MS = 700
 /** Re-read a little before the last sync point so same-millisecond writes are never missed. */
 const SINCE_OVERLAP_MS = 2000
 const MAX_FLUSH_ROUNDS = 8
+/** Repairing more notes than this one by one costs more than pulling everything once. */
+const REPAIR_ONE_BY_ONE = 40
 
 export class NoteSync {
   private snap: Snapshot = {
     notes: new Map(),
     loading: true,
-    status: { online: true, authExpired: false, syncing: false, pending: 0, lastSyncedAt: null },
+    status: { online: true, authExpired: false, syncing: false, pending: 0, rejected: [], lastSyncedAt: null },
   }
   private listeners = new Set<() => void>()
   private outbox = new Map<string, OutboxEntry>()
@@ -100,6 +113,8 @@ export class NoteSync {
   private inflightId: string | null = null
   private started: Promise<void> | null = null
   private stopped = false
+  /** `id@version` of server copies that wouldn't decrypt here, so repairs don't fetch them again and again. */
+  private unreadable = new Set<string>()
 
   constructor(
     private readonly dek: CryptoKey,
@@ -139,7 +154,18 @@ export class NoteSync {
   }
 
   private refreshPending() {
-    this.setStatus({ pending: this.outbox.size + this.dirty.size })
+    const rejected: RejectedChange[] = [...this.outbox.values()]
+      .filter((e) => e.failed)
+      .map((e) => ({ id: e.id, ...e.failed! }))
+      .sort((a, b) => a.id.localeCompare(b.id))
+    const cur = this.snap.status.rejected
+    const same = rejected.length === cur.length && rejected.every((r, i) => r.id === cur[i].id && r.reason === cur[i].reason && r.status === cur[i].status)
+    this.setStatus({ pending: this.outbox.size - rejected.length + this.dirty.size, ...(!same && { rejected }) })
+  }
+
+  /** Queued changes that can be sent (the refused ones wait). */
+  private sendable() {
+    return [...this.outbox.values()].filter((e) => !e.failed)
   }
 
   // ------------------------------------------------------------ lifecycle
@@ -198,7 +224,7 @@ export class NoteSync {
   retry = () => {
     if (this.flushing) return
     if (!this.snap.status.online || this.snap.status.authExpired) void this.sync({ reconcile: true })
-    else if (this.outbox.size) void this.flush()
+    else if (this.sendable().length) void this.flush()
   }
 
   markOffline = () => this.setStatus({ online: false })
@@ -235,9 +261,27 @@ export class NoteSync {
     ])
 
     const newer = rows.filter((r) => !isBusy(r.id) && (this.snap.notes.get(r.id)?.version ?? 0) < r.version)
-    const decoded = (await Promise.all(newer.map(async (r) => ({ r, n: await this.decryptRow(r) })))).filter(
-      (d): d is { r: EncryptedNote; n: Note } => !!d.n,
-    )
+    // The pull goes by time and can miss a write whose server timestamp fell before our sync point.
+    // The index has every note's version: fetch the ones this device has older, or not at all.
+    if (index) {
+      const pulled = new Map(rows.map((r) => [r.id, r.version]))
+      const stale = index.filter(
+        (x) =>
+          !isBusy(x.id) &&
+          Math.max(this.snap.notes.get(x.id)?.version ?? 0, pulled.get(x.id) ?? 0) < x.version &&
+          !this.unreadable.has(`${x.id}@${x.version}`),
+      )
+      if (stale.length) newer.push(...(await this.fetchRows(stale.map((x) => x.id))))
+    }
+    const decoded = (
+      await Promise.all(
+        newer.map(async (r) => {
+          const n = await this.decryptRow(r)
+          if (!n) this.unreadable.add(`${r.id}@${r.version}`)
+          return { r, n }
+        }),
+      )
+    ).filter((d): d is { r: EncryptedNote; n: Note } => !!d.n)
 
     // Deleted forever on another device, or purged from the trash by the server.
     let removed: string[] = []
@@ -268,6 +312,23 @@ export class NoteSync {
       this.lastSync = Math.max(this.lastSync, ...rows.map((r) => r.updatedAt))
       await this.store.setMeta({ lastSync: this.lastSync })
     }
+  }
+
+  /** The server's current copies of these notes; ones deleted meanwhile are left out. */
+  private async fetchRows(ids: string[]): Promise<EncryptedNote[]> {
+    if (ids.length > REPAIR_ONE_BY_ONE) {
+      const wanted = new Set(ids)
+      return (await this.api.listNotes(0)).filter((r) => wanted.has(r.id))
+    }
+    const rows = await Promise.all(
+      ids.map((id) =>
+        this.api.getNote(id).catch((err) => {
+          if (err instanceof ApiError && err.status === 404) return null
+          throw err
+        }),
+      ),
+    )
+    return rows.filter((r): r is EncryptedNote => !!r)
   }
 
   // ------------------------------------------------------------ edits
@@ -310,8 +371,11 @@ export class NoteSync {
     this.refreshPending()
   }
 
-  /** Delete forever (used from the trash). Works offline; the delete is queued. */
-  destroy = async (id: string) => {
+  /**
+   * Delete forever (used from the trash). Works offline; the delete is queued. `blobs` are the
+   * note's attachments: reported to onDeletedForever only once the server has deleted the note.
+   */
+  destroy = async (id: string, opts: { blobs?: string[] } = {}) => {
     const note = this.snap.notes.get(id)
     this.clearLocalWork(id)
     this.synced.delete(id)
@@ -324,7 +388,7 @@ export class NoteSync {
       this.refreshPending()
       return
     }
-    const entry: OutboxEntry = { id, kind: 'delete', seq: ++this.seq }
+    const entry: OutboxEntry = { id, kind: 'delete', seq: ++this.seq, ...(opts.blobs?.length && { blobs: opts.blobs }) }
     this.outbox.set(id, entry)
     this.refreshPending()
     await this.store.putOutbox(entry)
@@ -373,6 +437,8 @@ export class NoteSync {
     const prev = this.outbox.get(id)
     const known = prev?.kind === 'put' ? prev.base : this.synced.get(id)
     const base = known && known.version === latest.version ? known : undefined
+    // The server would refuse it: keep it here, and say so once rather than on every keystroke.
+    const tooLarge = ciphertext.length > MAX_NOTE_CIPHERTEXT
 
     const entry: OutboxEntry = {
       id,
@@ -388,9 +454,11 @@ export class NoteSync {
         position: snapshot.position,
         baseVersion: latest.version,
       },
+      ...(tooLarge && { failed: { reason: 'too_large' } }),
     }
     this.outbox.set(id, entry)
     this.refreshPending()
+    if (tooLarge && prev?.failed?.reason !== 'too_large') this.hooks.onRejected()
     await Promise.all([
       this.store.putOutbox(entry),
       this.store.putNotes([localRow({ ...snapshot, version: latest.version }, ciphertext, iv)]),
@@ -425,10 +493,10 @@ export class NoteSync {
   }
 
   private async runFlush() {
-    if (this.outbox.size) this.setStatus({ syncing: true })
+    if (this.sendable().length) this.setStatus({ syncing: true })
     try {
       for (let round = 0; round < MAX_FLUSH_ROUNDS; round++) {
-        const entries = [...this.outbox.values()].sort((a, b) => a.seq - b.seq)
+        const entries = this.sendable().sort((a, b) => a.seq - b.seq)
         if (!entries.length) break
         let keepGoing = true
         for (const e of entries) {
@@ -452,12 +520,16 @@ export class NoteSync {
         const saved = await this.api.putNote(e.id, e.body)
         await this.onPushed(e, saved)
       } else {
+        let deleted = true
         try {
           await this.api.deleteNote(e.id)
         } catch (err) {
-          if (!(err instanceof ApiError && err.status === 404)) throw err // already gone is fine
+          if (!(err instanceof ApiError && err.status === 404)) throw err
+          // 404: already gone, or no longer in the trash (restored on another device). Look.
+          deleted = !(await this.bringBack(e.id))
         }
         await this.removeEntry(e.id, e)
+        if (deleted && e.blobs?.length) this.hooks.onDeletedForever(e.blobs)
       }
       this.markSynced()
       return true
@@ -480,7 +552,8 @@ export class NoteSync {
           this.setStatus({ online: true })
           return false
         }
-        await this.removeEntry(e.id, e)
+        // Refused (400, 403, 413…): retrying won't help, but dropping the change would lose it.
+        await this.markFailed(e, { reason: 'refused', status: err.status })
         this.hooks.onRejected()
         return true
       }
@@ -526,7 +599,32 @@ export class NoteSync {
     })
   }
 
+  /**
+   * A delete forever the server refused because the note still exists (restored elsewhere):
+   * show the server's copy again. Returns false when the note really is gone.
+   */
+  private async bringBack(id: string): Promise<boolean> {
+    let row: EncryptedNote
+    try {
+      row = await this.api.getNote(id)
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) return false
+      throw err
+    }
+    const note = await this.decryptRow(row)
+    if (!note) return true // there, but unreadable here: never free its attachments
+    this.synced.set(id, row)
+    this.setNotes((m) => new Map(m).set(id, note))
+    await this.store.putNotes([row])
+    return true
+  }
+
   private async resolveConflict(sent: Extract<OutboxEntry, { kind: 'put' }>, current?: EncryptedNote) {
+    // Deleted forever while this edit was on its way: the delete stands and is sent next.
+    if (this.outbox.get(sent.id)?.kind === 'delete') {
+      if (current) this.synced.set(sent.id, current)
+      return
+    }
     const local = this.snap.notes.get(sent.id)
     const server = current ? await this.decryptRow(current) : null
     if (!server) {
@@ -569,6 +667,57 @@ export class NoteSync {
     this.setNotes((m) => new Map(m).set(copy.id, copy))
     this.schedule(copy.id, true)
     this.hooks.onConflict()
+  }
+
+  /** Mark a queued change as refused, unless a newer one replaced it meanwhile (that one is sent next). */
+  private async markFailed(e: OutboxEntry, failed: Refusal) {
+    if (this.outbox.get(e.id) !== e) return
+    const next: OutboxEntry = { ...e, failed }
+    this.outbox.set(e.id, next)
+    await this.store.putOutbox(next)
+    this.refreshPending()
+  }
+
+  /** Send every refused change again. A note's current content is encrypted afresh first. */
+  retryRejected = async () => {
+    for (const e of [...this.outbox.values()]) {
+      if (!e.failed) continue
+      if (e.kind === 'put' && this.snap.notes.has(e.id)) {
+        await this.enqueue(e.id) // still too large stays held back
+        continue
+      }
+      const { failed: _failed, ...rest } = e
+      this.outbox.set(e.id, rest)
+      await this.store.putOutbox(rest)
+    }
+    this.refreshPending()
+    await this.flush()
+  }
+
+  /** Give up a refused change: the note goes back to the server's copy, or away if the server has none. */
+  discardRejected = async (id: string) => {
+    const e = this.outbox.get(id)
+    if (!e?.failed) return
+    this.clearLocalWork(id)
+    await this.removeEntry(id, e)
+    let row: EncryptedNote | undefined
+    try {
+      row = await this.api.getNote(id)
+    } catch (err) {
+      // Gone from the server (or never saved): nothing to go back to. Offline: the copy the edit started from.
+      if (!(err instanceof ApiError && err.status === 404)) row = e.kind === 'put' ? e.base : undefined
+    }
+    const note = row ? await this.decryptRow(row) : null
+    if (row && note) {
+      this.synced.set(id, row)
+      this.setNotes((m) => new Map(m).set(id, note))
+      await this.store.putNotes([row])
+    } else {
+      this.synced.delete(id)
+      this.setNotes((m) => without(m, id))
+      await this.store.deleteNotes([id])
+    }
+    this.refreshPending()
   }
 
   /** Remove the outbox entry for `id` (only if it is still `expected`, when given). */

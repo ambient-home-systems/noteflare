@@ -49,7 +49,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T
 }
 
-/** Binary requests (attachments). GETs may use the HTTP cache: the ciphertext for an id never changes. */
+/** Binary requests (attachments). The server marks them no-store; the app keeps its own encrypted copy (blobCache). */
 async function raw(path: string, init?: RequestInit): Promise<Response> {
   if (import.meta.env.VITE_DEMO === '1') throw new ApiError(404, { error: 'not_in_demo' }) // no attachment storage or server backups
   const res = await fetch(`/api${path}`, { credentials: 'same-origin', redirect: 'manual', ...init })
@@ -114,6 +114,7 @@ export const api = {
   removePasskey: (id: string) => req<void>(`/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   listNotes: (since = 0) => req<EncryptedNote[]>(`/notes?since=${since}`),
   noteIndex: () => req<{ id: string; version: number }[]>('/notes/index'),
+  getNote: (id: string) => req<EncryptedNote>(`/notes/${id}`),
   putNote: (id: string, body: PutNoteBody) =>
     req<EncryptedNote>(`/notes/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   createNotes: (notes: BatchNoteItem[]) =>

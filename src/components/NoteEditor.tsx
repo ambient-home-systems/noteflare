@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { ListChecks, Paperclip } from 'lucide-react'
 import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -7,7 +7,7 @@ import { Segmented } from '@/components/ui/segmented'
 import { Tooltip } from '@/components/ui/tooltip'
 import { continueList, indentLines, toggleChecklist, type Edit } from '@/lib/editing'
 import { isEmptyNote, toggleTask, type Note, type NotePatch } from '@/lib/notes'
-import { contentChanged } from '@/lib/noteModel'
+import { contentChanged, noteSize } from '@/lib/noteModel'
 import { noteDates } from '@/lib/crypto'
 import { supportsViewTransitions, VT_CLASS } from '@/lib/motion'
 import { dateLocale, useI18n } from '@/i18n'
@@ -17,7 +17,8 @@ import { ReminderMenu } from './ReminderMenu'
 import { LabelMenu } from './LabelMenu'
 import { ImagePlaceholder } from './ImagePlaceholder'
 import { colorVar } from './noteColors'
-import { AttachmentError, uploadAttachment, useAttachments } from '@/lib/attachments'
+import { AttachmentError, formatBytes, uploadAttachment, useAttachments } from '@/lib/attachments'
+import { cn } from '@/lib/utils'
 
 interface Props {
   note: Note | null
@@ -123,6 +124,10 @@ export function NoteEditor({ note, transitionName, allLabels, saveState, onSave,
       if (multi || inList) (e.preventDefault(), applyTo(el, indentLines(value, a, b, e.shiftKey)))
     }
   }
+
+  // Measured a beat behind typing: a long note is re-serialized to see how close it is to the limit.
+  const measured = useDeferredValue(draft)
+  const size = useMemo(() => (measured ? noteSize(measured) : null), [measured])
 
   if (!draft) return null
   const isNew = draft.version === 0
@@ -330,6 +335,15 @@ export function NoteEditor({ note, transitionName, allLabels, saveState, onSave,
               />
             ))}
           </div>
+        )}
+
+        {size && size.level !== 'ok' && (
+          <p
+            role={size.level === 'over' ? 'alert' : undefined}
+            className={cn('px-5 pb-1 text-xs', size.level === 'over' ? 'font-medium text-destructive' : 'text-muted-foreground')}
+          >
+            {t(size.level === 'over' ? 'ed.tooLong' : 'ed.long', { used: formatBytes(size.used), max: formatBytes(size.max) })}
+          </p>
         )}
 
         <div className="flex flex-wrap items-center gap-0.5 px-3 pb-3 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none] max-sm:border-t max-sm:border-foreground/10 max-sm:pt-2 max-sm:pb-[calc(0.75rem+env(safe-area-inset-bottom))] [html[data-keyboard=open]_&]:pb-2">

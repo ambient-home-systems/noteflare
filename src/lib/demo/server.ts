@@ -141,7 +141,8 @@ export function createDemoServer(name = DEMO_SERVER_DB, lang: () => string = () 
           iv: b.iv,
           pinned: b.pinned,
           archived: b.archived,
-          trashedAt: b.trashedAt,
+          // Like the Worker: the trash time is the server's own, kept while the note stays in the trash.
+          trashedAt: b.trashedAt === null ? null : (cur?.trashedAt ?? t),
           position: b.position,
           version: (cur?.version ?? 0) + 1,
           createdAt: cur?.createdAt ?? t,

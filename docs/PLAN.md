@@ -4,7 +4,7 @@ Status: **plan only**, nothing here is built yet. Written 2026-11-23 against ver
 
 | # | Feature | Size | Needs first |
 | --- | --- | --- | --- |
-| 0 | [Fix first](#0-fix-first) (from the code review) | S–M | — |
+| 0 | [Fix first](#0-fix-first) (from the code review): **done** | S–M | — |
 | 1 | [Categories](#1-categories) | M | item kinds |
 | 2 | [Bookmarks, managed like linkding](#2-bookmarks-managed-like-linkding) | L | item kinds; categories help |
 | 3 | [Bigger uploads (250 MB) and animated media](#3-bigger-uploads-and-animated-media) | L | file format v2 |
@@ -57,6 +57,8 @@ Then a bug in a file preview can't reach the vault. Existing `/s/…` links on t
 ---
 
 ## 0. Fix first
+
+**Done (2026-11-23).** All seven are fixed, each with tests (see the changelog). Two parts remain for section 3: attachment clean-up still can't see a note that refers to the same image and exists only on another device, and uploads stream but are still capped at 10 MB.
 
 From the code review (2026-11-23). Bugs 1–4 were checked against the code; the authorization model, CSRF defenses, Access verification, crypto and Markdown rendering all looked solid.
 
