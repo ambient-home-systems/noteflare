@@ -11,7 +11,7 @@
 
 Served at `notes.mallownetwork.com` behind Cloudflare Access. One Worker, one D1 database, one R2 bucket.
 
-<img src="docs/demo.gif" width="880" alt="Unlocking NoteFlare: every note decrypts in place, then a label filter, a search, a checklist tick, a note opening, list view, the account menu, two Markdown files dropped in to import, and the dark theme" />
+<img src="public/screenshots/wide-notes.jpg" width="880" alt="The NoteFlare board: pinned and other notes as colored cards with checklists, code and quotes, labels across the top" />
 
 </div>
 
@@ -72,6 +72,7 @@ Add a line here for each feature or change, so it's clear what differs from the 
 - Encrypted attachments and daily backups are on (R2 bucket `noteflare-attachments`).
 - The release check is off (`UPDATE_CHECK_REPO` is `"off"`), so the Worker makes no outbound requests. The "Update now" button, the donation links and the links to the original project's website are gone. In-app links (source, problem reports, guides) live in `src/lib/links.ts` and point at this repository.
 - `dev.vars.sample` empties the Access values, so local login works even though `wrangler.jsonc` sets them.
+- A new logo (the card stack, see [branding/](branding/)) replaces the note-with-a-cloud, in every icon and screenshot.
 
 ## Documentation
 
@@ -82,7 +83,7 @@ Add a line here for each feature or change, so it's clear what differs from the 
 | [docs/API.md](docs/API.md) | Scripts and apps on `/api/v1`, the SDK and the CLI |
 | [SECURITY.md](SECURITY.md) | Threat model, what the server can see, hardening checklist |
 | [docs/PLAN.md](docs/PLAN.md) | Planned features |
-| [branding/](branding/) | Logo concepts |
+| [branding/](branding/) | The logo and the concepts it was chosen from |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each version |
 
 ## Tech stack

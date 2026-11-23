@@ -10,6 +10,7 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- A new logo: three fanned note cards, in the browser tab, the app, and the icon on your home screen.
 - The release check is off unless `UPDATE_CHECK_REPO` names a public repository, so the Worker no longer contacts GitHub by default.
 
 ## [0.10.0] - 2026-11-19

@@ -340,7 +340,7 @@ Every space request checks membership in the same query. Viewers can read but th
 
 ## Decisions (2026-11-23)
 
-1. **Name:** keep NoteFlare. The logo concepts that fit it best are B (keyhole note) and A (ember note); see [branding/](../branding/).
+1. **Name:** keep NoteFlare. **Logo:** C, the card stack, now applied; see [branding/](../branding/).
 2. **Bookmark titles and icons:** fetched automatically by the Worker on every save, like linkding. The Worker sees the URL at that moment and doesn't store it.
 3. **Capturing links:** a bookmarklet on desktop, the share sheet on Android, an iOS Shortcut. No linkding extension or linkding-compatible API.
 4. **Public links:** served from `share.mallownetwork.com`, with one more route in `wrangler.jsonc` and no Access application on it.

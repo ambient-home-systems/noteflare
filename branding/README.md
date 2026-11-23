@@ -1,6 +1,10 @@
-# Logo concepts
+# Logo
 
-Six replacements for the current logo (a note carrying a cloud). They keep the app's look: the orange tile (`#FBAD41 → #F6821F → #EE6A12`), warm neutrals, the paper note tints from `src/index.css`, and the same 512 px tile with 112 px corners.
+**In use: C, the card stack** (chosen 2026-11-23). Three fanned paper cards in the app's note tints, for notes, links and files in one place.
+
+## Concepts
+
+Six replacements for the previous logo (a note carrying a cloud). They keep the app's look: the orange tile (`#FBAD41 → #F6821F → #EE6A12`), warm neutrals, the paper note tints from `src/index.css`, and the same 512 px tile with 112 px corners.
 
 The main thing they all drop is the cloud. The README says the logo deliberately avoids Cloudflare's marks, and a cloud on an orange tile is the closest thing to them.
 
@@ -15,19 +19,21 @@ The main thing they all drop is the cloud. The README says the logo deliberately
 | E · Spark monogram | [e-spark-monogram.svg](concepts/e-spark-monogram.svg) | A one-stroke rounded N with a spark | You want an app-icon look; tied to the name |
 | F · Decrypting page | [f-decrypting-page.svg](concepts/f-decrypting-page.svg), [animated](concepts/f-decrypting-page-animated.svg) | Cipher blocks turning into text, like the unlock | You want the mark to echo the decrypt-in-place animation |
 
-**Recommendation: B, the keyhole note.** It keeps the silhouette you already know (a folded note on orange), says what the app is for, and stays readable as a 16 px tab icon. If bookmarks end up central, D is the runner-up. Either way, the animated F works well as the lock-screen and unlock graphic. It stays still under reduced motion.
+The animated F is still a good candidate for the lock-screen and unlock graphic. It stays still under reduced motion.
 
 ![Frames of the animated F: cipher blocks resolve into a line of text, then re-encrypt](f-animation-frames.png)
 
-## Applying the chosen logo
+## Where the logo lives
 
-The app uses these files. When a concept is picked, all of them get regenerated from its SVG:
+All of these come from `concepts/c-card-stack.svg`. To change the logo, update every file in this table:
 
-| File | Use | Notes |
+| File | Use | How it's made |
 | --- | --- | --- |
-| `public/favicon.svg` | Browser tab, app header, About, lock screen, install dialog | Rounded tile, as in the concept |
-| `public/icons/icon.svg` | Source for the PNG icons | Square tile (no rounded corners), since platforms apply their own mask |
-| `public/icons/icon-192.png`, `icon-512.png` | Web app manifest | From `icon.svg` |
-| `public/icons/icon-maskable-512.png` | Android adaptive icon | Keep the mark inside the central 80 % safe zone |
-| `public/icons/apple-touch-icon.png` | iOS home screen | 180 px, square, no transparency |
-| `docs/*.png`, `public/screenshots/*.jpg`, `docs/demo.gif` | README and the install dialog | Retake after the change; they show the old logo |
+| `public/favicon.svg` | Browser tab, app header, About, lock screen, install help, README | The concept as is: rounded tile |
+| `public/icons/icon.svg` | Source for the square icons | Same mark on a square tile; platforms apply their own corner mask |
+| `public/icons/icon-192.png`, `icon-512.png` | Web app manifest (`any`) | `favicon.svg` rendered at size, transparent corners |
+| `public/icons/icon-maskable-512.png` | Android adaptive icon | Square tile, mark scaled to 86 % around the center so it stays inside the 80 % safe circle with room to spare; no transparency |
+| `public/icons/apple-touch-icon.png` | iOS home screen | `icon.svg` at 180 px; no transparency |
+| `public/screenshots/*.jpg` | Install dialog, README | Taken from the demo build (`bun run dev:demo`) with the demo banner hidden |
+
+The PNGs were rendered in Chromium (Playwright), so gradients and anti-aliasing match what browsers draw.
