@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { cardProps, stableHandlers, type BoardState, type CardHandlers } from '../src/lib/cardProps'
 import { emptyNote, type Note } from '../src/lib/noteModel'
 
-const board: BoardState = { editingId: null, focusId: null, dragId: null, overId: null, selected: null, revealing: false }
+const board: BoardState = { editingId: null, focusId: null, dragId: null, overId: null, selected: null, revealing: false, categoryOf: () => undefined }
 
 /** What the notebook does on every render: handlers closing over the current notes. */
 function render(byId: Map<string, Note>, opened: Note[]): CardHandlers {

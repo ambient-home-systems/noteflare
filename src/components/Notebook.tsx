@@ -35,7 +35,10 @@ import { themeTransition } from '@/lib/motion'
 import { ImportDropzone, type ImportHandle } from './ImportDropzone'
 import { ImageLibrary } from './ImageLibrary'
 import { scanLibrary } from '@/lib/library'
-import { isNote } from '@/lib/categories'
+import { categoryCounts, deleteCategoryChanges, isNote, newCategory, scopeFilter, validScope, type Scope } from '@/lib/categories'
+import { CategoryPicker, CategorySidebar } from './CategoryNav'
+import { CategoryDialog, type CategoryDialogMode, type CategoryValues } from './CategoryDialog'
+import { CategoryMenu } from './CategoryMenu'
 import { useReminderAlerts, withReminders } from '@/lib/reminders'
 
 type View = { kind: 'notes' } | { kind: 'archive' } | { kind: 'trash' } | { kind: 'label'; label: string } | { kind: 'images' } | { kind: 'reminders' }
@@ -44,6 +47,15 @@ const byPosition = (a: Note, b: Note) => b.position - a.position
 const sameView = (a: View, b: View) => a.kind === b.kind && (a.kind !== 'label' || a.label === (b as typeof a).label)
 const LAYOUT_KEY = 'noteflare:layout'
 type Layout = 'grid' | 'list'
+const SIDEBAR_KEY = 'noteflare:sidebar'
+
+function readSidebar(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_KEY) !== 'hidden'
+  } catch {
+    return true
+  }
+}
 
 function readLayout(): Layout {
   try {
@@ -78,6 +90,13 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const [aboutTab, setAboutTab] = useState<AboutTab>('updates')
   const [keysOpen, setKeysOpen] = useState(false)
   const [layout, setLayoutState] = useState<Layout>(readLayout)
+  // What part of the notebook shows: everything, one category (with its subcategories), or uncategorized.
+  const [scope, setScopeState] = useState<Scope>({ kind: 'all' })
+  // Wide screens show categories down the side; hidden, they're a chip in the filter row like on phones.
+  const [sidebar, setSidebarState] = useState(readSidebar)
+  const [catDialog, setCatDialog] = useState<CategoryDialogMode>(null)
+  const headerRef = useRef<HTMLElement>(null)
+  const [headerHeight, setHeaderHeight] = useState(0)
   // The grid follows the search box after a short pause, so results glide into place instead of flickering per keystroke.
   const [appliedQuery, setAppliedQuery] = useState('')
   const updates = useUpdates()
@@ -140,21 +159,36 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     return () => window.clearTimeout(timer)
   }, [store.loading, revealing])
 
+  // Every label, for the label menus; the filter row shows the ones used in the current category.
   const labels = useMemo(
     () => [...new Set(store.notes.filter((n) => !n.trashedAt).flatMap((n) => n.labels))].sort((a, b) => a.localeCompare(b)),
     [store.notes],
   )
 
+  const cats = store.categories
+  const activeScope = useMemo(() => validScope(scope, cats), [scope, cats])
+  const inScope = useMemo(() => scopeFilter(activeScope, cats), [activeScope, cats])
+  const scoped = useMemo(() => store.notes.filter(inScope), [store.notes, inScope])
+  const scopedLabels = useMemo(
+    () => (activeScope.kind === 'all' ? labels : [...new Set(scoped.filter((n) => !n.trashedAt).flatMap((n) => n.labels))].sort((a, b) => a.localeCompare(b))),
+    [activeScope, labels, scoped],
+  )
+  const catCounts = useMemo(
+    () => ({ ...categoryCounts(store.notes, cats), all: store.notes.filter((n) => !n.trashedAt && !n.archived).length }),
+    [store.notes, cats],
+  )
+
   const counts = useMemo(() => {
-    const live = store.notes.filter((n) => !n.trashedAt)
+    const live = scoped.filter((n) => !n.trashedAt)
     return {
       notes: live.filter((n) => !n.archived).length,
       archive: live.filter((n) => n.archived).length,
-      trash: store.notes.length - live.length,
+      // The trash is one place for every category.
+      trash: store.notes.filter((n) => n.trashedAt).length,
     }
-  }, [store.notes])
+  }, [scoped, store.notes])
 
-  const reminderCount = useMemo(() => withReminders(store.notes).length, [store.notes])
+  const reminderCount = useMemo(() => withReminders(scoped).length, [scoped])
 
   const library = useMemo(() => scanLibrary(store.notes), [store.notes])
   const showLibrary = attachments || library.images.length + library.files.length > 0
@@ -162,11 +196,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const visible = useMemo(() => {
     const q = appliedQuery.trim().toLocaleLowerCase()
     if (view.kind === 'reminders') {
-      return withReminders(store.notes).filter(
+      return withReminders(scoped).filter(
         (n) => !q || `${n.title}\n${n.body}\n${n.labels.join(' ')}`.toLocaleLowerCase().includes(q),
       )
     }
-    return store.notes
+    return (view.kind === 'trash' ? store.notes : scoped)
       .filter((n) => {
         switch (view.kind) {
           case 'notes': return !n.trashedAt && !n.archived
@@ -178,7 +212,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       })
       .filter((n) => !q || `${n.title}\n${n.body}\n${n.labels.join(' ')}`.toLocaleLowerCase().includes(q))
       .sort(byPosition)
-  }, [store.notes, view, appliedQuery])
+  }, [store.notes, scoped, view, appliedQuery])
 
   const pinned = view.kind === 'trash' || view.kind === 'reminders' ? [] : visible.filter((n) => n.pinned)
   const others = view.kind === 'trash' || view.kind === 'reminders' ? visible : visible.filter((n) => !n.pinned)
@@ -192,6 +226,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
   const newNote = () => {
     const n = emptyNote()
+    if (activeScope.kind === 'category') n.category = activeScope.id
     if (view.kind === 'label') n.labels = [view.label]
     if (view.kind === 'archive') n.archived = true
     transition(() => setEditing(n), 'none')
@@ -221,7 +256,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   launchRef.current = (a) => {
     if (a.kind === 'new') return newNote()
     if (a.kind === 'files') return importer.current?.importFiles(a.files)
-    const n = { ...emptyNote(), title: a.title, body: a.text }
+    const n = { ...emptyNote(), title: a.title, body: a.text, ...(activeScope.kind === 'category' && { category: activeScope.id }) }
     upsert(n) // saved straight away, so nothing shared is lost if the app closes
     transition(() => setEditing(n), 'none')
   }
@@ -427,7 +462,89 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     selected: selecting ? selected : null,
     reorder: canReorder ? reorder : undefined,
     revealing,
+    // No chip for the category the board is showing: every card would carry it.
+    categoryOf: (n) => {
+      const c = n.category ? cats.byId.get(n.category) : undefined
+      return c && !(activeScope.kind === 'category' && activeScope.id === c.id) ? c : undefined
+    },
   }
+
+  // ------------------------------------------------------------ categories
+
+  const setScope = (s: Scope) => {
+    setSelected(null)
+    transition(() => setScopeState(s))
+    if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+  }
+  const setSidebar = (on: boolean) => {
+    transition(() => setSidebarState(on))
+    try {
+      localStorage.setItem(SIDEBAR_KEY, on ? 'shown' : 'hidden')
+    } catch {
+      /* per-device preference only */
+    }
+  }
+  /** A new top-level category from a name typed in a category menu; returns its id. */
+  const createCategory = (name: string) => {
+    const c = newCategory(name)
+    upsert(c, { immediate: true })
+    return c.id
+  }
+  const saveCategory = (v: CategoryValues) => {
+    const fields = { title: v.name, color: v.color, icon: v.icon, parentId: v.parentId }
+    if (catDialog?.kind === 'edit') return update(catDialog.id, fields, { immediate: true })
+    const c = newCategory(v.name, { color: v.color, icon: v.icon, parentId: v.parentId })
+    upsert(c, { immediate: true })
+    setScope({ kind: 'category', id: c.id })
+  }
+  /** Delete a category: its notes move to its parent or out of any category, nothing is deleted. Undo puts it all back. */
+  const deleteCategory = (id: string) => {
+    const c = cats.byId.get(id)
+    if (!c) return
+    const parent = cats.parentOf(id)
+    const ask = parent ? t('cat.deleteConfirmSub', { name: c.title, parent: parent.title }) : t('cat.deleteConfirm', { name: c.title })
+    if (!window.confirm(ask)) return
+    const changes = deleteCategoryChanges(id, store.items, cats)
+    for (const n of changes.notes) update(n.id, { category: n.category }, { immediate: true })
+    for (const s of changes.subcategories) update(s, { parentId: undefined }, { immediate: true })
+    update(id, { trashedAt: Date.now() }, { immediate: true })
+    if (activeScope.kind === 'category' && activeScope.id === id) setScope(parent ? { kind: 'category', id: parent.id } : { kind: 'all' })
+    toast(t('cat.deleted', { name: c.title }), {
+      action: {
+        label: t('common.undo'),
+        onClick: () => {
+          update(id, { trashedAt: null }, { immediate: true })
+          for (const n of changes.notes) update(n.id, { category: id }, { immediate: true })
+          for (const s of changes.subcategories) update(s, { parentId: id }, { immediate: true })
+        },
+      },
+    })
+  }
+  /** Move the picked notes into a category (or out of any). */
+  const moveSelected = (category: string | undefined) => {
+    for (const n of picked) update(n.id, { category }, { immediate: true })
+    const name = category ? cats.byId.get(category)?.title : undefined
+    toast(name ? t('cat.movedTo', { n: picked.length, name }) : t('cat.movedOut', { n: picked.length }))
+  }
+  const pickedCategory = picked.length && picked.every((n) => n.category === picked[0].category) ? picked[0].category : undefined
+  const categoryNav = {
+    categories: cats,
+    counts: catCounts,
+    scope: activeScope,
+    onScope: setScope,
+    onNew: (parentId?: string) => setCatDialog({ kind: 'new', parentId }),
+    onEdit: (id: string) => setCatDialog({ kind: 'edit', id }),
+    onDelete: deleteCategory,
+  }
+
+  // The sidebar sits just below the sticky header, which changes height on phones and with the safe area.
+  useEffect(() => {
+    const el = headerRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setHeaderHeight(el.offsetHeight))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   /** Delete everything in the trash forever, after asking. Images only those notes used go too. */
   const emptyTrash = async () => {
@@ -497,7 +614,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     <AttachmentsContext.Provider value={attachmentsState}>
     <TooltipProvider delayDuration={400}>
     <div className="min-h-dvh">
-      <header className="sticky top-0 z-30 border-b bg-background/85 pt-[env(safe-area-inset-top)] backdrop-blur-md" style={{ viewTransitionName: 'site-header' }}>
+      <header ref={headerRef} className="sticky top-0 z-30 border-b bg-background/85 pt-[env(safe-area-inset-top)] backdrop-blur-md" style={{ viewTransitionName: 'site-header' }}>
         <div className="mx-auto flex h-16 max-w-[84rem] items-center gap-3 px-3 sm:px-6">
           <a
             href={import.meta.env.BASE_URL}
@@ -695,10 +812,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             }}
           >
           <ul className="flex w-max gap-2">
+            <CategoryPicker {...categoryNav} wide={sidebar} onShowSidebar={sidebar ? undefined : () => setSidebar(true)} />
             <Chip active={view.kind === 'notes'} onClick={() => go({ kind: 'notes' })} count={counts.notes}>
               {t('nb.notes')}
             </Chip>
-            {labels.map((l) => (
+            {scopedLabels.map((l) => (
               <Chip key={l} active={view.kind === 'label' && view.label === l} onClick={() => go({ kind: 'label', label: l })} title={l}>
                 <span className="block max-w-[14rem] truncate">#{l}</span>
               </Chip>
@@ -722,7 +840,16 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         </nav>
       </header>
 
-      <main className="mx-auto max-w-[84rem] px-3 pt-6 pb-32 sm:px-6">
+      <div className="mx-auto flex max-w-[84rem] gap-8 px-3 sm:px-6">
+      {sidebar && (
+        <aside
+          className="sticky hidden w-56 shrink-0 self-start overflow-y-auto overscroll-contain pt-6 pb-8 lg:block"
+          style={{ top: headerHeight, maxHeight: `calc(100dvh - ${headerHeight}px)` }}
+        >
+          <CategorySidebar {...categoryNav} onHide={() => setSidebar(false)} />
+        </aside>
+      )}
+      <main className="min-w-0 flex-1 pt-6 pb-32">
         <RejectedChanges
           rejected={status.rejected}
           notes={store.byId}
@@ -794,6 +921,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           </>
         )}
       </main>
+      </div>
 
       {selecting && (
         <div
@@ -811,6 +939,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             {allPicked ? t('nb.selectNone') : t('nb.selectAll')}
           </Button>
           <LabelMenu value={commonLabels(picked)} allLabels={labels} onToggle={labelSelected} disabled={!picked.length} />
+          <CategoryMenu value={pickedCategory} categories={cats} onChange={moveSelected} onCreate={createCategory} disabled={!picked.length} />
           <Button variant="outline" size="sm" disabled={!picked.length} onClick={trashSelected}>
             <Trash2 /> {t('nb.trashSelected')}
           </Button>
@@ -853,12 +982,15 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         note={editing}
         transitionName={editing ? (isNewDraft ? 'composer' : vtName(editing.id)) : undefined}
         allLabels={labels}
+        categories={cats}
+        onCreateCategory={createCategory}
         saveState={saveState}
         onSave={(n) => upsert(n)}
         onClose={closeEditor}
         onDeleteForever={deleteForever}
         onCopy={copy}
       />
+      <CategoryDialog mode={catDialog} categories={cats} onClose={() => setCatDialog(null)} onSave={saveCategory} />
       <RenameLabelDialog label={renaming} labels={labels} onClose={() => setRenaming(null)} onRename={renameLabel} />
       <ChangePassphraseDialog open={pwOpen} onOpenChange={setPwOpen} />
       <PasskeysDialog open={pkOpen} onOpenChange={setPkOpen} />
