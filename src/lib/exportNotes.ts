@@ -42,17 +42,25 @@ const safeName = (s: string) =>
     .slice(0, 100) || 'note'
 
 /**
- * One .md file per note that is not in the trash, with unique names. A label like "work/q4"
+ * One .md file per note that is not in the trash, with unique names. A note in a category goes in
+ * that category's folder (`folderOf`, e.g. ["Work", "Clients"]); otherwise a label like "work/q4"
  * becomes a folder. `attachments` maps an attachment id to its file name in `<root>/attachments/`;
  * links to those are rewritten to relative paths so the images show in any Markdown viewer.
  */
-export function markdownEntries(notes: Note[], root = 'NoteFlare', attachments?: ReadonlyMap<string, string>): ZipEntry[] {
+export function markdownEntries(
+  notes: Note[],
+  root = 'NoteFlare',
+  attachments?: ReadonlyMap<string, string>,
+  folderOf: (n: Note) => string[] = () => [],
+): ZipEntry[] {
   const enc = new TextEncoder()
   const used = new Set<string>()
   return notes
     .filter((n) => !n.trashedAt)
     .map((n) => {
-      const folder = [root, ...(n.labels.find((l) => l.includes('/'))?.split('/').map(safeName) ?? [])].join('/')
+      const category = folderOf(n)
+      const path = category.length ? category : (n.labels.find((l) => l.includes('/'))?.split('/') ?? [])
+      const folder = [root, ...path.map(safeName)].join('/')
       const base = safeName(n.title || firstLine(n.body) || n.id.slice(0, 8))
       let name = base
       for (let i = 2; used.has(`${folder}/${name}`.toLowerCase()); i++) name = `${base} (${i})`

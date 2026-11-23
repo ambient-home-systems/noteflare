@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { FileArchive, FileLock2, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -23,18 +23,20 @@ import { localStore } from '@/lib/sync/localStore'
 import { makeZip, type ZipEntry } from '@/lib/zip'
 import { attachmentExportName, attachmentIds, loadAttachment } from '@/lib/attachments'
 import { api } from '@/lib/api'
+import { buildCategories, categoryPath, isNote } from '@/lib/categories'
 import { useI18n } from '@/i18n'
 
 interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
   dek: CryptoKey
-  notes: Note[]
+  /** Everything in the notebook: notes, and categories (the encrypted backup keeps them). */
+  items: Note[]
   onImport: (notes: ParsedNote[]) => Promise<ImportResult>
 }
 
 /** Export as Markdown, download an encrypted backup, or restore one. */
-export function BackupDialog({ open, onOpenChange, dek, notes, onImport }: Props) {
+export function BackupDialog({ open, onOpenChange, dek, items, onImport }: Props) {
   const { t } = useI18n()
   const [busy, setBusy] = useState(false)
   // A backup made with another key (another deployment, or before a reset) waits here for its passphrase.
@@ -43,7 +45,9 @@ export function BackupDialog({ open, onOpenChange, dek, notes, onImport }: Props
   const [error, setError] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const [daily, setDaily] = useState<{ date: string; size: number }[]>([])
-  const live = notes.filter((n) => !n.trashedAt)
+  const everything = items.filter((n) => !n.trashedAt)
+  const live = everything.filter(isNote)
+  const categories = useMemo(() => buildCategories(items), [items])
 
   // Server-side daily backups; without image storage the list is empty and the section stays hidden.
   useEffect(() => {
@@ -94,7 +98,8 @@ export function BackupDialog({ open, onOpenChange, dek, notes, onImport }: Props
           missing++
         }
       }
-      downloadFile(`noteflare-${exportStamp()}.zip`, makeZip([...markdownEntries(live, 'NoteFlare', names), ...images]), 'application/zip')
+      const zip = makeZip([...markdownEntries(live, 'NoteFlare', names, (n) => categoryPath(n.category, categories)), ...images])
+      downloadFile(`noteflare-${exportStamp()}.zip`, zip, 'application/zip')
       toast.success(t('bk.exported', { n: live.length }), { description: missing ? t('bk.imagesMissing', { n: missing }) : undefined })
     })
 
@@ -102,9 +107,9 @@ export function BackupDialog({ open, onOpenChange, dek, notes, onImport }: Props
     guard(async () => {
       const vault = await localStore.getVault()
       if (!vault || !live.length) return void toast(t('bk.empty'))
-      // Encrypt what is on screen now, so edits that have not synced yet are included.
+      // Encrypt what is on screen now, so edits that have not synced yet are included. Categories go too.
       const rows = await Promise.all(
-        live.map(async (n) => {
+        everything.map(async (n) => {
           const { ciphertext, iv } = await encryptNote(dek, n.id, toPayload(n))
           return localRow(n, ciphertext, iv)
         }),

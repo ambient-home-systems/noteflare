@@ -9,6 +9,7 @@ import { parseSimplenote } from '../src/lib/importSimplenote'
 import type { ParsedNote } from '../src/lib/importMarkdown'
 import { createLocalStore, type LocalStore } from '../src/lib/sync/localStore'
 import { NoteSync, type SyncApi } from '../src/lib/sync/engine'
+import { isCategory, newCategory } from '../src/lib/categories'
 
 /** In-memory server with the same version semantics as worker/index.ts. */
 class FakeServer implements SyncApi {
@@ -486,6 +487,39 @@ describe('re-importing an export', () => {
     const res2 = await e.importMany(parsed, undefined, attach)
     expect(res2).toMatchObject({ created: 0, queued: 0, duplicates: 1 })
     expect(attach).not.toHaveBeenCalled()
+  })
+})
+
+describe('restoring a backup with categories', () => {
+  it('reuses a category with the same name, creates missing ones, and points notes at them', async () => {
+    const e = newEngine()
+    await e.start()
+    const work = newCategory('Work')
+    e.upsert(work, { immediate: true })
+    await settle(e)
+
+    const row = (title: string, sourcePath: string, extra: Partial<ParsedNote> = {}): ParsedNote => ({
+      title, body: '', color: 'default', labels: [], pinned: false, archived: false, modifiedAt: 1, sourcePath, ...extra,
+    })
+    await e.importMany([
+      row('Work', 'old-work', { kind: 'category' }),
+      row('Home', 'old-home', { kind: 'category', icon: 'house' }),
+      row('Q4 plan', 'n1', { body: 'goals', category: 'old-work' }),
+      row('Groceries', 'n2', { body: 'milk', category: 'old-home' }),
+    ])
+    await settle(e)
+
+    const items = [...e.getSnapshot().notes.values()]
+    const cats = items.filter(isCategory)
+    expect(cats.map((c) => c.title).sort()).toEqual(['Home', 'Work'])
+    const home = cats.find((c) => c.title === 'Home')!
+    expect(home.icon).toBe('house')
+    const byTitle = (t: string) => items.find((n) => n.title === t)!
+    expect(byTitle('Q4 plan').category).toBe(work.id)
+    expect(byTitle('Groceries').category).toBe(home.id)
+    expect(byTitle('Q4 plan').kind).toBeUndefined()
+    // Everything reached the server, encrypted like any note.
+    expect(server.rows.size).toBe(4)
   })
 })
 

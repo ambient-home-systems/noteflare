@@ -38,6 +38,17 @@ export interface NotePayload {
   /** Original last-edit date (ms) of an imported note; dropped on its first edit here. */
   importedUpdatedAt?: number
   /**
+   * What this item is. Absent for a note. `category` holds a category: `title` is its name,
+   * `color` its color. Clients show notes only and hide kinds they don't know.
+   */
+  kind?: string
+  /** The id of the category this note is in. */
+  category?: string
+  /** A category's icon, by name (see CATEGORY_ICONS in the app). */
+  icon?: string
+  /** A subcategory's parent: the id of a top-level category. */
+  parentId?: string
+  /**
    * Top-level fields this version doesn't know (written by a newer app), kept as they are
    * so saving the note doesn't delete them. Not shown anywhere.
    */
@@ -45,7 +56,19 @@ export interface NotePayload {
 }
 
 /** Fields of the encrypted JSON this version understands; every other key goes to `extra`. */
-const KNOWN_FIELDS: ReadonlySet<string> = new Set(['title', 'body', 'color', 'labels', 'reminder', 'importedCreatedAt', 'importedUpdatedAt'])
+const KNOWN_FIELDS: ReadonlySet<string> = new Set([
+  'title',
+  'body',
+  'color',
+  'labels',
+  'reminder',
+  'importedCreatedAt',
+  'importedUpdatedAt',
+  'kind',
+  'category',
+  'icon',
+  'parentId',
+])
 
 export const NOTE_COLORS = ['default', 'sand', 'sage', 'sky', 'lilac', 'rose', 'clay', 'slate'] as const
 export type NoteColor = (typeof NOTE_COLORS)[number]
@@ -196,6 +219,10 @@ export async function decryptNote(
     ...dateField('reminder', raw.reminder),
     ...dateField('importedCreatedAt', raw.importedCreatedAt),
     ...dateField('importedUpdatedAt', raw.importedUpdatedAt),
+    ...textField('kind', raw.kind, 32),
+    ...textField('category', raw.category, 64),
+    ...textField('icon', raw.icon, 32),
+    ...textField('parentId', raw.parentId, 64),
     ...extraField(extra),
   }
 }
@@ -210,6 +237,10 @@ export function notePayload(n: NotePayload): NotePayload {
     ...dateField('reminder', n.reminder),
     ...dateField('importedCreatedAt', n.importedCreatedAt),
     ...dateField('importedUpdatedAt', n.importedUpdatedAt),
+    ...textField('kind', n.kind, 32),
+    ...textField('category', n.category, 64),
+    ...textField('icon', n.icon, 32),
+    ...textField('parentId', n.parentId, 64),
     ...extraField(n.extra),
   }
 }
@@ -226,6 +257,11 @@ function extraField(extra: Record<string, unknown> | undefined): { extra?: Recor
 /** The dates to show for a note: the original ones for an imported note. */
 export function noteDates(n: NotePayload & { createdAt: number; updatedAt: number }): { createdAt: number; updatedAt: number } {
   return { createdAt: n.importedCreatedAt ?? n.createdAt, updatedAt: n.importedUpdatedAt ?? n.updatedAt }
+}
+
+/** A short optional string: only when set and not too long. */
+function textField<K extends string>(key: K, v: unknown, max: number): { [P in K]?: string } {
+  return typeof v === 'string' && v && v.length <= max ? ({ [key]: v } as { [P in K]?: string }) : {}
 }
 
 function dateField<K extends string>(key: K, v: unknown): { [P in K]?: number } {

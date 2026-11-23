@@ -35,6 +35,7 @@ import { themeTransition } from '@/lib/motion'
 import { ImportDropzone, type ImportHandle } from './ImportDropzone'
 import { ImageLibrary } from './ImageLibrary'
 import { scanLibrary } from '@/lib/library'
+import { isNote } from '@/lib/categories'
 import { useReminderAlerts, withReminders } from '@/lib/reminders'
 
 type View = { kind: 'notes' } | { kind: 'archive' } | { kind: 'trash' } | { kind: 'label'; label: string } | { kind: 'images' } | { kind: 'reminders' }
@@ -437,6 +438,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     setEditing((e) => (e && gone.has(e.id) ? null : e))
     // Each note's images go once the server confirms its delete and no remaining note uses them.
     for (const n of trashed) await destroy(n.id, { blobs: attachmentBlobIds(n.body) })
+    // Deleted categories wait in the trash unseen; they go with it.
+    for (const c of store.items.filter((x) => x.trashedAt && !isNote(x))) await destroy(c.id)
     toast(t('nb.trashEmptied'))
   }
 
@@ -860,7 +863,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       <ChangePassphraseDialog open={pwOpen} onOpenChange={setPwOpen} />
       <PasskeysDialog open={pkOpen} onOpenChange={setPkOpen} />
       <IntegrationsDialog open={intOpen} onOpenChange={setIntOpen} />
-      <BackupDialog open={backupOpen} onOpenChange={setBackupOpen} dek={dek} notes={store.notes} onImport={(found) => importMany(found)} />
+      <BackupDialog open={backupOpen} onOpenChange={setBackupOpen} dek={dek} items={store.items} onImport={(found) => importMany(found)} />
       <AboutDialog
         open={aboutOpen}
         onOpenChange={setAboutOpen}

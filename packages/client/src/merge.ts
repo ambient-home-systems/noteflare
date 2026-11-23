@@ -33,6 +33,11 @@ export function mergeNotes(base: MergeSide, ours: MergeSide, theirs: MergeSide):
     // Always present (maybe undefined), so spreading the result over a copy also clears them.
     importedCreatedAt: pick(base.importedCreatedAt, ours.importedCreatedAt, theirs.importedCreatedAt),
     importedUpdatedAt: pick(base.importedUpdatedAt, ours.importedUpdatedAt, theirs.importedUpdatedAt),
+    // An item's kind never changes; its category, icon and parent are small flags: the edit made here wins.
+    kind: pick(base.kind, ours.kind, theirs.kind),
+    category: pick(base.category, ours.category, theirs.category),
+    icon: pick(base.icon, ours.icon, theirs.icon),
+    parentId: pick(base.parentId, ours.parentId, theirs.parentId),
     extra: mergeExtra(base.extra, ours.extra, theirs.extra),
   }
 }

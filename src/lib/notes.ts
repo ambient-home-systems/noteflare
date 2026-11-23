@@ -5,6 +5,7 @@ import { localStore } from './sync/localStore'
 import { NoteSync } from './sync/engine'
 import { startLiveSync } from './sync/live'
 import { attachmentBlobIds, deleteAttachments } from './attachments'
+import { buildCategories, isNote } from './categories'
 import { t } from '../i18n'
 
 export { copyNote, emptyNote, isEmptyNote, toggleTask, type Note, type NotePatch } from './noteModel'
@@ -70,10 +71,17 @@ export function useNotes(dek: CryptoKey) {
     }
   }, [engine])
 
-  const list = useMemo(() => [...snap.notes.values()], [snap.notes])
+  // The engine holds every item; the board shows notes, and categories organize them.
+  const items = useMemo(() => [...snap.notes.values()], [snap.notes])
+  const notes = useMemo(() => items.filter(isNote), [items])
+  const categories = useMemo(() => buildCategories(items), [items])
 
   return {
-    notes: list,
+    notes,
+    /** Everything: notes, categories, and kinds a newer version added (kept, never shown). */
+    items,
+    categories,
+    /** Any item by id. */
     byId: snap.notes,
     loading: snap.loading,
     status: snap.status,

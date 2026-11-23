@@ -27,6 +27,7 @@ import {
 import { ApiError } from '../api'
 import { decryptNote, encryptNote } from '../crypto'
 import { freshNotes, type ParsedNote } from '../importMarkdown'
+import { buildCategories, isCategory, isNote, planCategoryImport } from '../categories'
 import { contentChanged, emptyNote, localRow, sameContent, toPayload, type Note, type NotePatch } from '../noteModel'
 import type { LocalStore, OutboxEntry, Refusal } from './localStore'
 import { mergeNotes, type MergeSide } from './merge'
@@ -739,8 +740,19 @@ export class NoteSync {
     onProgress?: (done: number, total: number) => void,
     attach?: (fresh: ParsedNote[]) => Promise<ParsedNote[]>,
   ): Promise<ImportResult> => {
-    let fresh = freshNotes(parsed, [...this.snap.notes.values()].filter((n) => !n.trashedAt))
-    const result: ImportResult = { created: 0, queued: 0, duplicates: parsed.length - fresh.length, failed: 0 }
+    // Categories (from a restored backup) are matched by name or created; notes are pointed at them.
+    const cats = buildCategories(this.snap.notes.values())
+    const { create, ids } = planCategoryImport(parsed, cats)
+    for (const c of create) this.upsert(c, { immediate: true })
+    const incoming = parsed
+      .filter((p) => !isCategory(p))
+      .map((p) => {
+        if (!p.category) return p
+        const category = ids.get(p.category) ?? (cats.byId.has(p.category) ? p.category : undefined)
+        return { ...p, category }
+      })
+    let fresh = freshNotes(incoming, [...this.snap.notes.values()].filter((n) => !n.trashedAt && isNote(n)))
+    const result: ImportResult = { created: 0, queued: 0, duplicates: incoming.length - fresh.length, failed: 0 }
     if (attach && fresh.length) fresh = await attach(fresh)
     if (!fresh.length) return result
 
@@ -758,6 +770,9 @@ export class NoteSync {
           position: p.modifiedAt,
           importedCreatedAt: p.createdAt ?? p.modifiedAt,
           importedUpdatedAt: p.modifiedAt,
+          ...(p.category && { category: p.category }),
+          // A kind from a newer version (in a backup) stays, so the item stays hidden rather than turning into a note.
+          ...(p.kind && { kind: p.kind }),
           ...(p.extra && { extra: p.extra }),
         }
         const { ciphertext, iv } = await encryptNote(this.dek, note.id, toPayload(note))
@@ -853,6 +868,10 @@ function sideOf(n: Note): MergeSide {
     reminder: n.reminder,
     importedCreatedAt: n.importedCreatedAt,
     importedUpdatedAt: n.importedUpdatedAt,
+    kind: n.kind,
+    category: n.category,
+    icon: n.icon,
+    parentId: n.parentId,
     extra: n.extra,
   }
 }

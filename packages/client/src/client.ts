@@ -140,6 +140,7 @@ export class NoteFlareClient {
     const rows = await this.request<EncryptedNote[]>('GET', '/notes?since=0')
     const notes = await Promise.all(rows.map((r) => this.decrypt(r)))
     return notes
+      .filter((n) => n.kind === undefined) // categories and other kinds of item aren't notes
       .filter((n) => (opts.trashed ? true : !n.trashedAt))
       .filter((n) => (opts.archived || n.trashedAt ? true : !n.archived))
       .filter((n) => (opts.label ? n.labels.includes(opts.label) : true))
@@ -430,6 +431,10 @@ function side(n: Note): MergeSide {
     reminder: n.reminder,
     importedCreatedAt: n.importedCreatedAt,
     importedUpdatedAt: n.importedUpdatedAt,
+    kind: n.kind,
+    category: n.category,
+    icon: n.icon,
+    parentId: n.parentId,
     extra: n.extra,
   }
 }
@@ -440,6 +445,9 @@ function contentChanged(a: NotePayload, b: NotePayload) {
     a.body !== b.body ||
     a.color !== b.color ||
     a.labels.join('\u0000') !== b.labels.join('\u0000') ||
-    a.reminder !== b.reminder
+    a.reminder !== b.reminder ||
+    a.category !== b.category ||
+    a.icon !== b.icon ||
+    a.parentId !== b.parentId
   )
 }
