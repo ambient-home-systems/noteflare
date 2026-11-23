@@ -1,7 +1,31 @@
+import { useEffect, useState } from 'react'
 import { CloudAlert, HardDrive, ImageOff, LockKeyhole, Paperclip, WifiOff, X, type LucideIcon } from 'lucide-react'
 import { useI18n, type MessageKey } from '@/i18n'
 import { ATTACHMENTS_GUIDE_URL } from '@/lib/links'
+import { cipherNoise, prefersReducedMotion } from '@/lib/motion'
 import { cn } from '@/lib/utils'
+
+/**
+ * Cipher text over an upload's preview, as at unlock: it thins out as the parts reach the server,
+ * so the picture comes back through it. Still when the system asks for reduced motion.
+ */
+function CipherVeil({ progress }: { progress: number }) {
+  const [text, setText] = useState(() => cipherNoise(220))
+  useEffect(() => {
+    if (prefersReducedMotion()) return
+    const timer = window.setInterval(() => setText(cipherNoise(220)), 140)
+    return () => window.clearInterval(timer)
+  }, [])
+  return (
+    <span
+      aria-hidden
+      className="absolute inset-0 block overflow-hidden p-1 font-mono text-[9px] leading-[11px] break-all text-primary transition-opacity duration-300 select-none"
+      style={{ opacity: 0.85 * (1 - progress) + 0.1 }}
+    >
+      {text}
+    </span>
+  )
+}
 
 export type ImageFailure = 'offline' | 'network' | 'deleted' | 'disabled' | 'undecryptable'
 
@@ -49,7 +73,7 @@ export function ImagePlaceholder({ state, alt, width, height, preview, progress 
 
   if (state === 'loading')
     return (
-      <span className={cn(box, 'skeleton skeleton-flat')} style={style} role="status">
+      <span data-media className={cn(box, 'skeleton skeleton-flat')} style={style} role="status">
         <span className="sr-only">{t('att.loading')}</span>
       </span>
     )
@@ -57,12 +81,20 @@ export function ImagePlaceholder({ state, alt, width, height, preview, progress 
   if (uploading) {
     const pct = Math.round(Math.min(1, Math.max(0, progress)) * 100)
     return (
-      <span className={box} style={style}>
+      <span data-media className={box} style={style}>
         {preview ? (
-          <img src={preview} alt="" draggable={false} className="absolute inset-0 size-full scale-110 object-cover blur-sm" />
+          <img
+            src={preview}
+            alt=""
+            draggable={false}
+            className="absolute inset-0 size-full scale-110 object-cover transition-[filter] duration-300"
+            style={{ filter: `blur(${Math.round(6 * (1 - progress))}px)` }}
+          />
         ) : (
           <Paperclip className="absolute top-1/2 left-1/2 size-6 -translate-x-1/2 -translate-y-1/2 text-muted-foreground" aria-hidden />
         )}
+        <CipherVeil progress={Math.min(1, Math.max(0, progress))} />
+        <span className="absolute top-1.5 left-1.5 rounded bg-background/75 px-1 text-[11px] font-medium tabular-nums">{pct}%</span>
         {alt && (
           <span className="absolute inset-x-1.5 bottom-2.5 block truncate rounded bg-background/70 px-1 text-center text-xs">{alt}</span>
         )}
@@ -95,7 +127,7 @@ export function ImagePlaceholder({ state, alt, width, height, preview, progress 
 
   const { icon: Icon, message } = FAILURES[state]
   return (
-    <span className={box} style={style}>
+    <span data-media className={box} style={style}>
       <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 p-2 text-center text-xs">
         <Icon className="size-5 shrink-0 text-muted-foreground" aria-hidden />
         <span>{t(message)}</span>

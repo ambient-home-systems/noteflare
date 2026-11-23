@@ -166,8 +166,9 @@ export const attachmentDownloadName = (a: Attachment, fallback = '') => {
 export function formatBytes(n: number) {
   if (n < 1024) return `${n} B`
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`
-  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`
-  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`
+  const short = (v: number, digits: number) => v.toFixed(digits).replace(/\.?0+$/, '')
+  if (n < 1024 * 1024 * 1024) return `${short(n / (1024 * 1024), 1)} MB`
+  return `${short(n / (1024 * 1024 * 1024), 2)} GB`
 }
 /** Point attachment links at other locations, e.g. files inside an export. */
 export const rewriteAttachments = (body: string, to: (id: string) => string | undefined) =>
@@ -631,7 +632,7 @@ function MovingMedia({ src, motion, alt, size, preview }: { src: string; motion:
 
   if (!dek) return <ImagePlaceholder state="undecryptable" alt={alt} width={size?.w} height={size?.h} />
   return (
-    <span className="relative block overflow-hidden rounded-md bg-foreground/[0.07]" style={box} {...hover}>
+    <span data-media className="relative block overflow-hidden rounded-md bg-foreground/[0.07]" style={box} {...hover}>
       {motion === 'video' && playing && full.url ? (
         <video
           src={full.url}
