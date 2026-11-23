@@ -8,6 +8,7 @@ import { backupKey, isBackupDate, listBackups, runScheduledBackups, toNote, toVa
 import { versionInfo, type UpdateEnv } from './updates'
 import { notifyLive } from './live'
 import { isRateLimited, rateLimitedBody, RETRY_AFTER_S, type RateLimiter } from './rateLimit'
+import { unfurl, UnfurlError } from './unfurl'
 import { publicShare, purgeShares, revokeNoteShares, sharePage, sharePageHeaders, toShareInfo, type ShareRow } from './shares'
 import {
   BATCH_MAX_BYTES,
@@ -43,6 +44,8 @@ interface Env extends AccessEnv, UpdateEnv {
   /** Optional per-IP limits (wrangler.jsonc `ratelimits`). Without them nothing is limited. */
   TOKEN_LIMITER?: RateLimiter
   SETUP_LIMITER?: RateLimiter
+  /** Per-IP limit on fetching pages for bookmark previews. */
+  UNFURL_LIMITER?: RateLimiter
 }
 
 export { LiveSync } from './liveObject'
@@ -488,6 +491,22 @@ api.delete('/shares/:id', sessionOnly, async (c) => {
     .bind(c.get('user'), c.req.param('id') ?? '')
     .run()
   return res.meta.changes ? c.body(null, 204) : c.json({ error: 'not_found' }, 404)
+})
+
+// ---------- Bookmarks: what a page is (web app only) ----------
+// The Worker fetches the page for its title, description and icon; it sees the link then and
+// stores nothing. See worker/unfurl.ts for the guard rails.
+
+api.post('/unfurl', sessionOnly, async (c) => {
+  if (await isRateLimited(c.env.UNFURL_LIMITER, c.req.raw)) return tooMany(c)
+  const body = await c.req.json<{ url?: unknown }>().catch(() => null)
+  if (typeof body?.url !== 'string') return c.json({ error: 'bad_request' }, 400)
+  try {
+    return c.json(await unfurl(body.url, { ownHosts: [new URL(c.req.url).hostname] }))
+  } catch (e) {
+    if (e instanceof UnfurlError) return c.json({ error: e.code }, 422)
+    throw e
+  }
 })
 
 // ---------- API tokens (web app only) ----------
