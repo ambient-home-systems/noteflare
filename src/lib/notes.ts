@@ -79,5 +79,7 @@ export function useNotes(dek: CryptoKey) {
     destroy: engine.destroy,
     importMany: engine.importMany,
     sync: engine.sync,
+    retryRejected: engine.retryRejected,
+    discardRejected: engine.discardRejected,
   }
 }

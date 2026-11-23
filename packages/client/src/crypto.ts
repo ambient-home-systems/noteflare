@@ -167,6 +167,14 @@ export async function encryptNote(dek: CryptoKey, id: string, payload: NotePaylo
   return { ciphertext: toB64(new Uint8Array(ct)), iv: toB64(iv) }
 }
 
+/**
+ * The length of the base64 ciphertext encryptNote makes for this payload, without encrypting:
+ * the JSON's UTF-8 bytes plus the 16-byte GCM tag, in base64. Compare with MAX_NOTE_CIPHERTEXT.
+ */
+export function noteCiphertextLength(payload: NotePayload): number {
+  return Math.ceil((enc(JSON.stringify(plaintext(payload))).length + 16) / 3) * 4
+}
+
 export async function decryptNote(
   dek: CryptoKey,
   id: string,

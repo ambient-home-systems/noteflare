@@ -28,6 +28,7 @@ import { SaveIndicator, useSyncLabel } from './SaveIndicator'
 import { AboutDialog, type AboutTab } from './AboutDialog'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { InstallHelpDialog } from './InstallHelpDialog'
+import { RejectedChanges } from './RejectedChanges'
 import { takeNewReleases, useUpdates } from '@/lib/updates'
 import { onLaunch, type LaunchAction } from '@/lib/launch'
 import { themeTransition } from '@/lib/motion'
@@ -230,7 +231,9 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
   const handleSignOut = async () => {
     flush()
-    if (status.pending && !window.confirm(t('nb.signOutUnsynced', { n: status.pending }))) return
+    // Signing out deletes this device's copy: changes not on the server, refused ones included, would be lost.
+    const unsaved = status.pending + status.rejected.length
+    if (unsaved && !window.confirm(t('nb.signOutUnsynced', { n: unsaved }))) return
     await signOut()
   }
 
@@ -728,6 +731,13 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       </header>
 
       <main className="mx-auto max-w-[84rem] px-3 pt-6 pb-32 sm:px-6">
+        <RejectedChanges
+          rejected={status.rejected}
+          notes={store.byId}
+          onOpen={open}
+          onRetry={() => void store.retryRejected()}
+          onUndo={(id) => void store.discardRejected(id)}
+        />
         {view.kind === 'trash' && visible.length > 0 && (
           <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <p className="text-sm text-muted-foreground">{t('nb.trashNotice')}</p>

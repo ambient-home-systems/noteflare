@@ -114,6 +114,7 @@ export const api = {
   removePasskey: (id: string) => req<void>(`/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   listNotes: (since = 0) => req<EncryptedNote[]>(`/notes?since=${since}`),
   noteIndex: () => req<{ id: string; version: number }[]>('/notes/index'),
+  getNote: (id: string) => req<EncryptedNote>(`/notes/${id}`),
   putNote: (id: string, body: PutNoteBody) =>
     req<EncryptedNote>(`/notes/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   createNotes: (notes: BatchNoteItem[]) =>

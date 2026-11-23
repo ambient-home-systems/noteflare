@@ -9,6 +9,13 @@
 import { deleteDB, openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import type { EncryptedNote, PutNoteBody, VaultRecord } from '../../../shared/types'
 
+/** Why a queued change isn't being sent: the server refused it, or it is larger than the server accepts. */
+export interface Refusal {
+  reason: 'refused' | 'too_large'
+  /** The HTTP status the server answered with, for `refused`. */
+  status?: number
+}
+
 export type OutboxEntry =
   | {
       id: string
@@ -17,8 +24,10 @@ export type OutboxEntry =
       seq: number
       /** The server copy this edit started from, for a three-way merge on conflict. */
       base?: EncryptedNote
+      /** Set when the change can't be sent as it is. It stays queued until retried, edited or undone. */
+      failed?: Refusal
     }
-  | { id: string; kind: 'delete'; seq: number }
+  | { id: string; kind: 'delete'; seq: number; failed?: Refusal }
 
 export interface Meta {
   email: string

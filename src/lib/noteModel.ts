@@ -1,5 +1,5 @@
-import type { EncryptedNote } from '../../shared/types'
-import { notePayload, type NotePayload } from './crypto'
+import { MAX_NOTE_CIPHERTEXT, type EncryptedNote } from '../../shared/types'
+import { noteCiphertextLength, notePayload, type NotePayload } from './crypto'
 
 export interface Note extends NotePayload {
   id: string
@@ -45,6 +45,17 @@ export function isEmptyNote(n: Pick<Note, 'title' | 'body'>) {
 /** The part of a note that is encrypted. */
 export function toPayload(n: Note): NotePayload {
   return notePayload(n)
+}
+
+/**
+ * How much of the server's size limit a note uses, in bytes of text (title, body, labels),
+ * worked out without encrypting. `near` from 80 %; `over` can't be saved.
+ */
+export function noteSize(n: Note): { used: number; max: number; level: 'ok' | 'near' | 'over' } {
+  const textBytes = (b64: number) => (b64 / 4) * 3 - 16
+  const used = textBytes(noteCiphertextLength(toPayload(n)))
+  const max = textBytes(MAX_NOTE_CIPHERTEXT)
+  return { used, max, level: used > max ? 'over' : used >= max * 0.8 ? 'near' : 'ok' }
 }
 
 /** True when what the note says changed (not its pin, place or trash state). */

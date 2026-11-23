@@ -13,6 +13,7 @@ import {
   BATCH_MAX_BYTES,
   BATCH_MAX_NOTES,
   MAX_ATTACHMENT_BYTES,
+  MAX_NOTE_CIPHERTEXT,
   MAX_PASSKEYS,
   MAX_SHARES_PER_USER,
   SHARE_DAYS,
@@ -49,7 +50,7 @@ export { LiveSync } from './liveObject'
 type Vars = { user: string; scope: TokenScope; via: 'session' | 'token' }
 type Ctx = Context<{ Bindings: Env; Variables: Vars }>
 
-const MAX_CIPHERTEXT = 512 * 1024 // ~384 KB plaintext / note
+const MAX_CIPHERTEXT = MAX_NOTE_CIPHERTEXT // ~384 KB plaintext / note
 const ID_RE = /^[0-9a-f-]{36}$/i
 const B64_RE = /^[A-Za-z0-9+/]*={0,2}$/
 /** Encryption adds an IV, an auth tag and the hidden file name and type to each attachment. */
