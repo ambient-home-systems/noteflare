@@ -14,7 +14,8 @@ NoteFlare's whole promise is that the server can't read your notes. This file is
 - **Guessing tokens or flooding the setup.** Requests that carry an API token are limited to 60 a minute per IP address, and the first-run setup to 10 a minute (Workers rate-limit bindings in `wrangler.jsonc`; over the limit → `429`). Tokens are random 256-bit values, so the limit mainly stops wasted requests and noisy scans.
 - **A local-development setting left on in production.** `DEV_USER_EMAIL` only works for requests to `localhost`; anywhere else the app stays locked.
 - **Cross-site requests.** Writes need `Content-Type: application/json` (so browsers preflight them), `/api` sends no CORS headers, and `/api/v1` ignores cookies.
-- **Third-party requests from the app.** Notes and the vault never leave your deployment. The CSP limits connections to your own origin, and release notes are shown without images, so viewing them doesn't contact another server.
+- **Third-party requests from the app.** Notes and the vault never leave your deployment. The CSP limits connections to your own origin, and release notes are shown without images, so viewing them doesn't contact another server. Bookmark icons are stored encrypted with the bookmark, so the bookmark list loads nothing from other sites; only opening a bookmark visits it.
+- **The bookmark preview being used against your network.** `POST /api/unfurl` fetches the page you're saving. It needs a web session (tokens get `403`), is limited to 30 requests a minute, fetches only `http(s)` on the standard ports, refuses IP addresses, single-label and local names (`localhost`, `.local`, `.internal`, `.lan`, `home.arpa`) and this deployment's own hosts, checks every redirect the same way (5 at most), reads at most 1 MB of the page and 100 KB of an icon within 5 seconds each, and sends no cookies. It runs on Cloudflare's network, not yours, so it can't reach a home network.
 
 ### What we don't protect against
 
@@ -30,6 +31,7 @@ NoteFlare's whole promise is that the server can't read your notes. This file is
 - **Exports you download.** A Markdown export is plain text and decrypted images. The encrypted backup stays encrypted, but anyone holding it can try passphrases offline, like a copy of the database.
 - **Someone else finishing a new deployment's setup.** Until its login exists, NoteFlare's first screen accepts a Cloudflare API token to create it. The token is accepted only if it can read a random code kept in this deployment's D1 database; the code never leaves the Worker, so a token for another account can't finish the setup. The token is used once and never stored.
 - **Anyone holding a shared link.** A shared link carries its own key after `#`, so whoever has the whole link can read that snapshot of the note until it expires or you revoke it. Send links only to people you trust; revoke them when they are no longer needed. The key never reaches the server, the share page loads no scripts or images from elsewhere and sends no referrer, but a link pasted into a chat or a browser history is readable by whoever sees it there.
+- **The Worker seeing the link you're saving.** To fill in a bookmark's title and icon, the Worker fetches the page as soon as the link field holds a valid link, so it sees that link. It stores nothing: what comes back is encrypted in the browser. The site sees a request from Cloudflare, not from your IP address. Every bookmark is fetched this way; keep a link that is too private for that in a note instead.
 - **Abuse by people you let in.** NoteFlare has no per-user quotas. Anyone your Access policy (and `ALLOWED_EMAILS`) admits can store notes until the D1 free tier runs out, so keep the policy narrow.
 
 ### What the server can and can't see
@@ -37,8 +39,8 @@ NoteFlare's whole promise is that the server can't read your notes. This file is
 | Visible to the server (and Cloudflare) | Encrypted, never visible |
 | --- | --- |
 | Your Cloudflare Access email | Note titles |
-| How many notes, categories and attachments you have (together: a category looks like a note), their ids and ciphertext sizes. An image larger than 400 px is stored as two blobs, the image and a small thumbnail uploaded right after it | Note bodies, attached images, their thumbnails and files |
-| Created/updated timestamps and version numbers | Labels, categories (names, colors, icons, which note is in which), the name and type of each attachment, and which note an attachment or thumbnail belongs to |
+| How many notes, categories, bookmarks and attachments you have (together: a category or a bookmark looks like a note), their ids and ciphertext sizes. An image larger than 400 px is stored as two blobs, the image and a small thumbnail uploaded right after it | Note bodies, attached images, their thumbnails and files |
+| Created/updated timestamps and version numbers | Labels, categories (names, colors, icons, which note is in which), bookmarks (links, titles, descriptions, read state, site icons), the name and type of each attachment, and which note an attachment or thumbnail belongs to |
 | Pinned, archived and trashed flags, sort position | Colors |
 | Argon2id salt and parameters, wrapped (encrypted) keys | Your passphrase, recovery code and data key |
 | Passkey names, credential ids and PRF salts | The secret each passkey's PRF returns |
@@ -46,7 +48,7 @@ NoteFlare's whole promise is that the server can't read your notes. This file is
 | Shared links: which note each one points to, when it was created and expires | The shared snapshot (title and text) and its key |
 | Request IPs and times, as for any Cloudflare Worker | |
 
-The Worker makes no outbound requests by default. If `UPDATE_CHECK_REPO` names a public repository, it asks the GitHub API for that repository's latest release every few hours, so the app can show an update notice; the request contains no user data.
+Apart from the bookmark preview above, which runs only when you save a link, the Worker makes no outbound requests by default. If `UPDATE_CHECK_REPO` names a public repository, it asks the GitHub API for that repository's latest release every few hours, so the app can show an update notice; the request contains no user data.
 
 ### What a token can do
 
