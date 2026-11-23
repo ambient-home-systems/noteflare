@@ -9,6 +9,7 @@ import { versionInfo, type UpdateEnv } from './updates'
 import { notifyLive } from './live'
 import { isRateLimited, rateLimitedBody, RETRY_AFTER_S, type RateLimiter } from './rateLimit'
 import { unfurl, UnfurlError } from './unfurl'
+import { completeFile, createFile, deleteStored, getFile, maxUploadBytes, purgeStaleUploads, putPart, storageInfo } from './files'
 import { publicShare, purgeShares, revokeNoteShares, sharePage, sharePageHeaders, toShareInfo, type ShareRow } from './shares'
 import {
   BATCH_MAX_BYTES,
@@ -46,6 +47,8 @@ interface Env extends AccessEnv, UpdateEnv {
   SETUP_LIMITER?: RateLimiter
   /** Per-IP limit on fetching pages for bookmark previews. */
   UNFURL_LIMITER?: RateLimiter
+  /** Largest file, in MB before encryption (default 250). */
+  MAX_UPLOAD_MB?: string
 }
 
 export { LiveSync } from './liveObject'
@@ -153,6 +156,7 @@ api.get('/me', async (c) => {
     auth: c.get('via'),
     scope: c.get('scope'),
     attachments: !!c.env.ATTACHMENTS,
+    maxUploadBytes: maxUploadBytes(c.env.MAX_UPLOAD_MB),
   })
 })
 
@@ -555,13 +559,72 @@ api.get('/blobs/:id', async (c) => {
   })
 })
 
+// Deletes an attachment of either format (one-piece blob or chunked file), so clients don't need to know which.
 api.delete('/blobs/:id', needWrite, async (c) => {
   const bucket = c.env.ATTACHMENTS
   if (!bucket) return noAttachments(c)
   const id = c.req.param('id') ?? ''
   if (!ID_RE.test(id)) return c.json({ error: 'invalid_id' }, 400)
-  await bucket.delete(blobKey(c, id))
+  await deleteStored(c.env.DB, bucket, c.get('user'), id)
   return c.body(null, 204)
+})
+
+// ---------- Files (attachment format v2: chunked, uploaded in parts; see worker/files.ts) ----------
+
+api.post('/files', needWrite, async (c) => {
+  const bucket = c.env.ATTACHMENTS
+  if (!bucket) return noAttachments(c)
+  const body = await c.req.json().catch(() => null)
+  const r = await createFile(c.env.DB, bucket, c.get('user'), maxUploadBytes(c.env.MAX_UPLOAD_MB), body)
+  return c.json(r.body, r.status)
+})
+
+api.put('/files/:id/parts/:n', needWrite, async (c) => {
+  const bucket = c.env.ATTACHMENTS
+  if (!bucket) return noAttachments(c)
+  const id = c.req.param('id') ?? ''
+  if (!ID_RE.test(id)) return c.json({ error: 'invalid_id' }, 400)
+  const n = /^\d{1,5}$/.test(c.req.param('n') ?? '') ? Number(c.req.param('n')) : NaN
+  // Streamed straight to R2, which needs the length up front.
+  const length = c.req.header('Content-Length')
+  const size = length && /^\d+$/.test(length) ? Number(length) : NaN
+  if (!Number.isSafeInteger(size)) return c.json({ error: 'length_required', message: 'Send each part with a Content-Length header.' }, 411)
+  const r = await putPart(c.env.DB, bucket, c.get('user'), id, n, size, c.req.raw.body)
+  return c.json(r.body, r.status)
+})
+
+api.post('/files/:id/complete', needWrite, async (c) => {
+  const bucket = c.env.ATTACHMENTS
+  if (!bucket) return noAttachments(c)
+  const id = c.req.param('id') ?? ''
+  if (!ID_RE.test(id)) return c.json({ error: 'invalid_id' }, 400)
+  const r = await completeFile(c.env.DB, bucket, c.get('user'), id, await c.req.json().catch(() => null))
+  return c.json(r.body, r.status)
+})
+
+api.get('/files/:id', async (c) => {
+  const bucket = c.env.ATTACHMENTS
+  if (!bucket) return noAttachments(c)
+  const id = c.req.param('id') ?? ''
+  if (!ID_RE.test(id)) return c.json({ error: 'invalid_id' }, 400)
+  const r = await getFile(bucket, c.get('user'), id, c.req.header('Range'))
+  return r instanceof Response ? r : c.json(r.body, r.status)
+})
+
+api.delete('/files/:id', needWrite, async (c) => {
+  const bucket = c.env.ATTACHMENTS
+  if (!bucket) return noAttachments(c)
+  const id = c.req.param('id') ?? ''
+  if (!ID_RE.test(id)) return c.json({ error: 'invalid_id' }, 400)
+  await deleteStored(c.env.DB, bucket, c.get('user'), id)
+  return c.body(null, 204)
+})
+
+/** What the attachments take in R2, for the storage meter. */
+api.get('/storage', async (c) => {
+  const bucket = c.env.ATTACHMENTS
+  if (!bucket) return noAttachments(c)
+  return c.json(await storageInfo(bucket, c.get('user')))
 })
 
 // ---------- Scheduled backups ----------
@@ -662,8 +725,9 @@ app.use(
   '/api/v1/*',
   cors({
     origin: '*',
-    allowHeaders: ['Authorization', 'Content-Type', 'CF-Access-Client-Id', 'CF-Access-Client-Secret'],
+    allowHeaders: ['Authorization', 'Content-Type', 'Range', 'CF-Access-Client-Id', 'CF-Access-Client-Secret'],
     allowMethods: ['GET', 'PUT', 'POST', 'DELETE', 'OPTIONS'],
+    exposeHeaders: ['X-File-Key', 'X-File-Header', 'X-File-Size', 'Content-Range', 'Accept-Ranges'],
     maxAge: 86400,
   }),
 )
@@ -786,6 +850,7 @@ export default {
       .bind(Date.now() - TRASH_TTL_MS)
       .run()
     await purgeShares(env.DB).catch(() => {}) // the shares table may not exist yet
+    if (env.ATTACHMENTS) await purgeStaleUploads(env.DB, env.ATTACHMENTS).catch(() => {})
     await runScheduledBackups(env)
   },
 } satisfies ExportedHandler<Env>

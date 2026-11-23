@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { PasskeyRecord, VaultRecord } from '../../shared/types'
+import { DEFAULT_MAX_UPLOAD_BYTES, type PasskeyRecord, type VaultRecord } from '../../shared/types'
 import { api, ApiError } from './api'
 import { localStore } from './sync/localStore'
 import { blobCache } from './blobCache'
@@ -51,6 +51,8 @@ interface VaultState {
   offline: boolean
   /** This deployment can store encrypted attachments. Unknown (false) while offline. */
   attachments: boolean
+  /** Largest file this deployment takes (MAX_UPLOAD_MB), before encryption. */
+  maxUploadBytes: number
   dek: CryptoKey | null
   /** Create a vault and return the recovery code for the user to store. */
   setup(passphrase: string): Promise<string>
@@ -79,6 +81,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   const [email, setEmail] = useState<string | null>(null)
   const [offline, setOffline] = useState(false)
   const [attachments, setAttachments] = useState(false)
+  const [maxUploadBytes, setMaxUploadBytes] = useState(DEFAULT_MAX_UPLOAD_BYTES)
   const [dek, setDek] = useState<CryptoKey | null>(null)
   const [passkeySupport, setPasskeySupport] = useState(false)
   const [passkeys, setPasskeys] = useState<PasskeyRecord[]>([])
@@ -106,6 +109,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
         await localStore.setMeta({ email: me.email, hasVault: me.hasVault })
         setEmail(me.email)
         setAttachments(!!me.attachments)
+        if (Number.isSafeInteger(me.maxUploadBytes) && me.maxUploadBytes > 0) setMaxUploadBytes(me.maxUploadBytes)
         if (!me.hasVault) return setStatus('setup')
         await keepRecord(await api.getVault())
         // The demo opens unlocked; its passphrase is shown in the banner for Lock / unlock.
@@ -275,7 +279,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
 
   return (
     <VaultContext.Provider
-      value={{ status, email, offline, attachments, dek, setup, finishSetup, unlock, passkeySupport, passkeys, unlockWithPasskey, addPasskey, removePasskey, recover, changePassphrase, lock, signOut }}
+      value={{ status, email, offline, attachments, maxUploadBytes, dek, setup, finishSetup, unlock, passkeySupport, passkeys, unlockWithPasskey, addPasskey, removePasskey, recover, changePassphrase, lock, signOut }}
     >
       {children}
     </VaultContext.Provider>

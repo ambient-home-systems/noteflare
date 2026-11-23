@@ -46,6 +46,7 @@ export function openApiSpec(origin: string) {
             auth: { enum: ['session', 'token'] },
             scope: { enum: ['read', 'write'] },
             attachments: { type: 'boolean', description: 'This deployment can store encrypted attachments' },
+            maxUploadBytes: { type: 'integer', description: 'Largest file this deployment takes, before encryption (MAX_UPLOAD_MB)' },
           },
         },
         Vault: {
@@ -287,9 +288,90 @@ export function openApiSpec(origin: string) {
           },
         },
         delete: {
-          summary: 'Delete an attachment. Requires a write token.',
+          summary: 'Delete an attachment of either format (a blob or a file). Requires a write token.',
           parameters: [id],
           responses: { 204: { description: 'Deleted' }, 403: error('Read-only token'), 501: error('This deployment has no attachment storage') },
+        },
+      },
+      '/files': {
+        post: {
+          summary: 'Start storing an encrypted file (attachment format v2). Requires a write token.',
+          description:
+            'Send the encrypted size, the file key wrapped by the data key and the encrypted header. Then PUT the parts and POST /files/{id}/complete. A file past one part becomes an R2 multipart upload; one never finished is removed after a day.',
+          requestBody: {
+            required: true,
+            ...json({
+              type: 'object',
+              required: ['id', 'size', 'key', 'header'],
+              properties: {
+                id: { type: 'string', format: 'uuid' },
+                size: { type: 'integer', description: 'Bytes of ciphertext: the plaintext plus 16 per 4 MiB chunk' },
+                key: { type: 'string', description: 'base64(iv || AES-GCM(file key)) under the data key, AAD "filekey:<id>"' },
+                header: { type: 'string', description: 'base64 AES-GCM of {name, type, size, chunk} under the file key, AAD "file:<id>:header"' },
+              },
+            }),
+          },
+          responses: {
+            201: json({ type: 'object', properties: { id: { type: 'string' }, partSize: { type: 'integer' }, parts: { type: 'integer' } } }),
+            400: error('Bad id, size, key or header'),
+            409: error('A file with this id exists'),
+            413: error('Larger than MAX_UPLOAD_MB'),
+            501: error('This deployment has no attachment storage'),
+          },
+        },
+      },
+      '/files/{id}/parts/{n}': {
+        put: {
+          summary: 'Upload part n (from 1): exactly partSize bytes, the last part what is left. Requires a write token.',
+          parameters: [id, { name: 'n', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+          requestBody: { required: true, content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } },
+          responses: {
+            200: json({ type: 'object', properties: { n: { type: 'integer' }, etag: { type: 'string' } } }),
+            400: error('Wrong part number or size'),
+            404: error('No such upload'),
+            409: error('Already complete'),
+            411: error('No Content-Length'),
+          },
+        },
+      },
+      '/files/{id}/complete': {
+        post: {
+          summary: 'Join the parts. Send every part in order with the etag its upload returned.',
+          parameters: [id],
+          requestBody: {
+            required: true,
+            ...json({ type: 'object', properties: { parts: { type: 'array', items: { type: 'object', properties: { n: { type: 'integer' }, etag: { type: 'string' } } } } } }),
+          },
+          responses: { 200: { description: 'Stored' }, 400: error('Parts missing, or the total is not the declared size'), 404: error('No such upload') },
+        },
+      },
+      '/files/{id}': {
+        get: {
+          summary: 'An encrypted file, whole or a byte range (Range: bytes=…). Its wrapped key and encrypted header are in X-File-Key and X-File-Header.',
+          parameters: [id, { name: 'Range', in: 'header', schema: { type: 'string' } }],
+          responses: {
+            200: { description: 'The encrypted file: the chunks back to back', content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } },
+            206: { description: 'The requested range' },
+            404: error('No such file'),
+            416: error('Range outside the file'),
+          },
+        },
+        delete: {
+          summary: 'Delete a file, or cancel its upload. Requires a write token.',
+          parameters: [id],
+          responses: { 204: { description: 'Deleted' }, 403: error('Read-only token') },
+        },
+      },
+      '/storage': {
+        get: {
+          summary: 'Bytes the attachments take in R2: yours, the whole bucket, and the free tier for comparison',
+          responses: {
+            200: json({
+              type: 'object',
+              properties: { used: { type: 'integer' }, bucket: { type: 'integer' }, freeTier: { type: 'integer' }, partial: { type: 'boolean' } },
+            }),
+            501: error('This deployment has no attachment storage'),
+          },
         },
       },
     },

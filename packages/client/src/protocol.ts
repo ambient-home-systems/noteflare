@@ -67,6 +67,8 @@ export interface MeResponse {
   scope: TokenScope
   /** True when this deployment has storage for encrypted attachments (an R2 bucket). */
   attachments: boolean
+  /** Largest file this deployment takes, before encryption (MAX_UPLOAD_MB). */
+  maxUploadBytes: number
 }
 
 // ---------------------------------------------------------------- API tokens
@@ -121,6 +123,58 @@ export const BATCH_MAX_BYTES = 8 * 1024 * 1024
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 /** Image types clients show inside a note; any other attachment is only ever offered as a download. */
 export const ATTACHMENT_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'] as const
+
+// ---------------------------------------------------------------- files (attachment format v2)
+
+/** Plaintext bytes per encrypted chunk of a file (see fileCrypto.ts). */
+export const FILE_CHUNK_BYTES = 4 * 1024 * 1024
+/** Bytes per uploaded part: two encrypted chunks. Every part but the last has exactly this size. */
+export const FILE_PART_BYTES = 2 * (FILE_CHUNK_BYTES + 16)
+/** Largest file when a deployment doesn't set MAX_UPLOAD_MB, before encryption. */
+export const DEFAULT_MAX_UPLOAD_BYTES = 250 * 1024 * 1024
+/** Video types clients play inside a note, muted and looping; larger ones are downloads. */
+export const VIDEO_TYPES = ['video/mp4', 'video/webm'] as const
+
+/** POST /files: start storing an encrypted file. */
+export interface CreateFileBody {
+  /** A new UUID chosen by the client. */
+  id: string
+  /** Size of the encrypted file in bytes (see `encryptedSize`). */
+  size: number
+  /** The file's key, wrapped by the data key (base64). */
+  key: string
+  /** The encrypted header: name, type, size and chunk size (base64). */
+  header: string
+}
+
+export interface CreateFileResponse {
+  id: string
+  /** Bytes per part: send parts 1…`parts`, each this size except the last. */
+  partSize: number
+  parts: number
+}
+
+/** PUT /files/:id/parts/:n answers with the part's tag, which POST /files/:id/complete needs back. */
+export interface FilePart {
+  n: number
+  etag: string
+}
+
+export interface CompleteFileBody {
+  parts: FilePart[]
+}
+
+/** GET /storage: what the attachments use in R2. */
+export interface StorageInfo {
+  /** Bytes this user's attachments use (both formats, thumbnails included). */
+  used: number
+  /** Everything in the bucket: all users' attachments and the daily backups. */
+  bucket: number
+  /** What Cloudflare's free tier includes, for the meter. */
+  freeTier: number
+  /** True when there were too many objects to count them all; the numbers are then too low. */
+  partial: boolean
+}
 
 // ---------------------------------------------------------------- bookmarks
 

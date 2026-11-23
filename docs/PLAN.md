@@ -193,6 +193,23 @@ Clicking a bookmark opens the site in a new tab with `noopener noreferrer`. Sele
 
 ## 3. Bigger uploads and animated media
 
+**Done (2026-11-23).** As planned, with these differences and leftovers:
+
+- The file's wrapped key and encrypted header are kept in the R2 object's own metadata as well as in the `files` table. The object alone is enough to read the file back. The table tracks uploads and keeps a second copy; deleting is immediate, as before, once the server has confirmed the note is gone.
+- Saving a file decrypts it as it downloads: straight to disk with `showSaveFilePicker` (Chrome, Edge), elsewhere into a Blob built chunk by chunk, which browsers move to disk when it is large. Streaming through the service worker isn't built.
+- A part that fails on the network is sent again three times (after 1, 3 and 8 s). Closing the tab abandons the upload; the daily cron removes what it stored.
+- Images and videos up to 50 MB show in the note; larger ones are file chips. Video means MP4 and WebM.
+- Thumbnails, still frames and bookmark icons stay small v1 blobs.
+- Account → Storage shows the meter. It counts by listing R2 (up to 20 000 objects; past that it says the total is low).
+- The upload tile shows a percentage, with cipher text that thins out over the blurred preview as parts arrive. There is no separate tray with pause and resume.
+- The Markdown export is built in memory, so it leaves out files over 100 MB (and anything past 500 MB in all) and says so.
+- Found on the way: Chromium's renderer crashed laying out a skipped (`content-visibility: auto`) card holding tall media next to another card. Cards with images or video now always render.
+- Not done yet:
+  - pausing and resuming an upload, or resuming one after a reload;
+  - streaming downloads through the service worker for Safari and Firefox;
+  - animated AVIF detection;
+  - a per-user quota (the meter is for the whole bucket).
+
 ### Limits that shape the design
 
 - **Request size.** The Worker can't take a 250 MB request body. Cloudflare caps request bodies at 100 MB on the Free and Pro plans and 200 MB on Business; the cap follows the domain's plan.

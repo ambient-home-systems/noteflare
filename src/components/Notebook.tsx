@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Archive, Bell, Bookmark, Check, Download, FileInput, Fingerprint, FileUp, FolderUp, HardDriveDownload, Images, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, Lock, LogOut, Moon, Pencil, Plug, Plus, RefreshCw, Rows3, Search, SquareCheckBig, StickyNote, Sun, Tag, Trash2, X } from 'lucide-react'
+import { Archive, Bell, Bookmark, Check, Download, FileInput, Fingerprint, FileUp, FolderUp, HardDrive, HardDriveDownload, Images, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, Lock, LogOut, Moon, Pencil, Plug, Plus, RefreshCw, Rows3, Search, SquareCheckBig, StickyNote, Sun, Tag, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -21,6 +21,7 @@ import { bulkLabelChanges, commonLabels, renameLabelChanges, resolveLabel, resto
 import { RenameLabelDialog } from './RenameLabelDialog'
 import { ChangePassphraseDialog } from './ChangePassphraseDialog'
 import { PasskeysDialog } from './PasskeysDialog'
+import { StorageDialog } from './StorageDialog'
 import { IntegrationsDialog } from './IntegrationsDialog'
 import { BackupDialog } from './BackupDialog'
 import { AttachmentsContext, clearAttachments, itemBlobIds, uploadAttachment } from '@/lib/attachments'
@@ -71,8 +72,8 @@ function readLayout(): Layout {
 
 export function Notebook({ dek }: { dek: CryptoKey }) {
   const { t, lang, setLang } = useI18n()
-  const { email, lock, signOut, attachments, passkeySupport } = useVault()
-  const attachmentsState = useMemo(() => ({ dek, enabled: attachments }), [dek, attachments])
+  const { email, lock, signOut, attachments, maxUploadBytes, passkeySupport } = useVault()
+  const attachmentsState = useMemo(() => ({ dek, enabled: attachments, maxBytes: maxUploadBytes }), [dek, attachments, maxUploadBytes])
   // Decrypted images live only while the notebook is unlocked.
   useEffect(() => clearAttachments, [dek])
   const { canInstall, install, needsIosHelp } = useInstallPrompt()
@@ -93,6 +94,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const [aboutOpen, setAboutOpen] = useState(false)
   const [aboutTab, setAboutTab] = useState<AboutTab>('updates')
   const [keysOpen, setKeysOpen] = useState(false)
+  const [storageOpen, setStorageOpen] = useState(false)
   const [layout, setLayoutState] = useState<Layout>(readLayout)
   // What part of the notebook shows: everything, one category (with its subcategories), or uncategorized.
   const [scope, setScopeState] = useState<Scope>({ kind: 'all' })
@@ -766,6 +768,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 <DropdownMenuItem onSelect={() => (flush(), setBackupOpen(true))}>
                   <HardDriveDownload /> {t('nb.backup')}
                 </DropdownMenuItem>
+                {attachments && import.meta.env.VITE_DEMO !== '1' && (
+                  <DropdownMenuItem onSelect={() => setStorageOpen(true)}>
+                    <HardDrive /> {t('st.title')}
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger>
                     <Languages /> <span className="flex-1">{t('nb.language')}</span>
@@ -1002,8 +1009,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
       <ImportDropzone
         ref={importer}
-        enabled={!editing && !pwOpen && !pkOpen && !intOpen && !backupOpen && !aboutOpen && !keysOpen}
-        images={{ enabled: attachments, upload: (file) => uploadAttachment(dek, file) }}
+        enabled={!editing && !pwOpen && !pkOpen && !intOpen && !backupOpen && !aboutOpen && !keysOpen && !storageOpen}
+        images={{ enabled: attachments, upload: (file) => uploadAttachment(dek, file, { maxBytes: maxUploadBytes }) }}
         onImport={importMany}
         onDone={() => {
           setQuery('')
@@ -1046,6 +1053,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       <RenameLabelDialog label={renaming} labels={labels} onClose={() => setRenaming(null)} onRename={renameLabel} />
       <ChangePassphraseDialog open={pwOpen} onOpenChange={setPwOpen} />
       <PasskeysDialog open={pkOpen} onOpenChange={setPkOpen} />
+      <StorageDialog open={storageOpen} onOpenChange={setStorageOpen} maxUploadBytes={maxUploadBytes} />
       <IntegrationsDialog open={intOpen} onOpenChange={setIntOpen} />
       <BackupDialog open={backupOpen} onOpenChange={setBackupOpen} dek={dek} items={store.items} onImport={(found) => importMany(found)} />
       <AboutDialog

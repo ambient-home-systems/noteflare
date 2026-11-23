@@ -158,6 +158,11 @@
 [data-note][data-sized] {
   content-visibility: auto;
 }
+/* Chromium's renderer crashed laying out a skipped card holding tall pictures or video next to
+   other cards. Cards with media stay rendered; they are few, and text-only cards are the many. */
+[data-note][data-sized]:has(img, video, [data-media]) {
+  content-visibility: visible;
+}
 
 /* Markdown inside notes — compact enough for small cards */
 .md {

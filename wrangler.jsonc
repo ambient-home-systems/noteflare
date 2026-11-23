@@ -95,7 +95,10 @@
 		"ALLOWED_EMAILS": "you@example.com",
 		// A public GitHub repository ("owner/repo") to check for new releases. "off" (or unset)
 		// means the Worker never contacts GitHub.
-		"UPDATE_CHECK_REPO": "off"
+		"UPDATE_CHECK_REPO": "off",
+		// Largest attachment, in MB before encryption. Uploads go in parts of about 8 MB, so this
+		// isn't bound by Cloudflare's 100 MB request limit; R2's free tier holds 10 GB in all.
+		"MAX_UPLOAD_MB": "250"
 	},
 	// Empty the trash: permanently delete notes trashed more than 30 days ago
 	"triggers": {

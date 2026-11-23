@@ -46,8 +46,10 @@ flowchart LR
 | `src/lib/bookmarkSave.ts` | Asks the Worker about a page and stores the site's icon as an encrypted 64 px PNG |
 | `src/lib/importMarkdown.ts`, `importKeep.ts`, `importEvernote.ts`, `importSimplenote.ts`, `importStandardNotes.ts` | Turn dropped folders and files (Markdown, Google Keep, Evernote, Simplenote, Standard Notes exports) into notes |
 | `src/lib/exportNotes.ts`, `zip.ts` | Markdown export, encrypted backup and restore |
-| `src/lib/attachments.tsx` | Encrypted attachments (images and files): upload with progress, decrypt, render, download. Image links may end with `#w=<width>&h=<height>&t=<thumbnail id>`: the size reserves the box before the image loads, `t` names the image's thumbnail. A failed load says why (offline, deleted, storage off, can't decrypt, network) |
-| `src/lib/blobCache.ts` | Attachment ciphertext kept on the device (IndexedDB): thumbnails always, full images up to 200 MB, least recently used out first |
+| `src/lib/attachments.tsx` | Encrypted attachments (images, animated images, videos and files): links, upload, decrypt, render, download. Links may end with `#w=<width>&h=<height>&t=<id>` and `anim=1` or `video=1`: the size reserves the box, `t` names the thumbnail or still frame, and the marks say it moves. A failed load says why (offline, deleted, storage off, can't decrypt, network) |
+| `src/lib/files.ts`, `packages/client/src/fileCrypto.ts` | Attachment format v2: chunked encryption under a key per file, upload in parts with retries, decryption as it downloads |
+| `worker/files.ts` | The files API: uploads in parts (R2 multipart past one part), downloads with Range, the storage meter, clearing abandoned uploads |
+| `src/lib/blobCache.ts` | Attachment ciphertext kept on the device (IndexedDB): thumbnails always, full images up to 200 MB, least recently used out first. Files over 20 MB are never kept |
 | `src/components/ImagePlaceholder.tsx` | The box shown for an image that is loading, uploading or failed |
 | `src/lib/highlight.ts` | Languages bundled for code highlighting |
 | `src/lib/reorder.ts` | Positions for drag-and-drop ordering |
@@ -65,6 +67,7 @@ D1 holds the data in these tables (plus `settings` for the app's own setup).
 - **`passkeys`**: per user, the credential id, a name, the PRF salt and one more wrapped copy of the data key.
 - **`shares`**: read-only links to one note. Per link: a random id, the note id, the snapshot's `ciphertext` and `iv`, an expiry and a timestamp. The snapshot is `{ title, body }` encrypted with AES-GCM under a fresh random 128-bit key per link (additional data `share:<id>`); the key exists only in the link's `#fragment`. A link is `/s/<11-character id>#<22-character key>`; links made before v0.9 (22-character id, 256-bit key in 43 characters) keep working.
 - **`api_tokens`**: token name, scope, prefix, SHA-256 hash, expiry and last use. The token itself is never stored.
+- **`files`**: one row per attachment in format v2: its encrypted size, the file key wrapped by the data key, the encrypted header, and whether its upload finished (with the R2 multipart upload id while it runs). The bytes are in R2.
 
 Inside a note's ciphertext is JSON: `{ title, body, color, labels, reminder?, category? }`, plus `importedCreatedAt` / `importedUpdatedAt` for imported notes (their original dates; the row's `updated_at` stays the server's clock, because it is the sync cursor). Any other top-level key is kept as it is when a note is edited, copied, merged or backed up (`extra` on `NotePayload`, never shown), so a field added by a newer version survives edits from this one. See [SECURITY.md](../SECURITY.md) for exactly what is and isn't visible to the server.
 
@@ -121,13 +124,27 @@ The web app is offline-first. The UI reads and writes IndexedDB; NoteSync moves 
 
 The SDK's `save()` uses the same merge, so a script and the web app can edit one note safely.
 
+## Attachments: two formats
+
+Every new upload uses **format v2**, linked as `/api/files/<id>` (`src/lib/files.ts`, `packages/client/src/fileCrypto.ts`). The browser makes a random key for the file and wraps it with the data key. It reads the file 4 MiB at a time and encrypts each chunk with AES-256-GCM under that key, with the chunk number as nonce and `file:<id>:<n>:<last>` as additional data. That stops chunks being changed, reordered, moved between files, cut short or extended. The name, type and sizes go in a small header, encrypted under the same key. The ciphertext goes up in parts of about 8 MB:
+
+1. `POST /files` declares the size, wrapped key and header, and opens an R2 multipart upload when there is more than one part.
+2. `PUT /files/:id/parts/:n` streams each part to R2 with its exact length. A part that fails on the network is sent again.
+3. `POST /files/:id/complete` joins the parts and checks the total.
+
+No request comes near Cloudflare's 100 MB body limit, and neither the Worker nor the browser holds more than about a part at a time. The R2 object keeps the wrapped key and header in its custom metadata, and `GET /files/:id` returns them in `X-File-Key` and `X-File-Header`. A file is read whole into memory to show it (images and videos up to 50 MB), or decrypted chunk by chunk to save it. The `files` table tracks unfinished uploads, and the daily cron removes those older than a day.
+
+Older attachments, and the small things the app makes itself (thumbnails, still frames, bookmark icons), are **format v1**: one piece under the data key, `/api/blobs/<id>`, up to 10 MB. Both live in R2 at `<user>/<id>`, and `DELETE /api/blobs/:id` removes either, so deleting doesn't need to know which.
+
+Animated GIF, APNG and WebP are recognized from their first bytes. They, and MP4 and WebM videos, get a still frame made in the browser (a 400 px thumbnail, or a 960 px frame from half a second into a video), stored as a v1 blob and named by `t=`, and the link is marked `anim=1` or `video=1`. A card or the image library shows the still frame with a badge and plays the real thing while the pointer is over it. A note plays it, unless the system asks for reduced motion; then it waits for a click. Videos play muted and looping, from a blob URL: the CSP allows `media-src blob:`.
+
 ## Images: thumbnails and the device cache
 
 Uploading an image larger than 400 px also makes a small version in the browser (longest side 400 px, WebP, or JPEG where the browser can't write WebP; not for animated GIFs). It is encrypted like any attachment, under an id of its own, and uploaded as a second blob. The image's link names it in its fragment: `![photo](/api/blobs/<id>#w=800&h=600&t=<thumbnail id>)`. The fragment never reaches the server, so the server holds one more opaque blob and nothing that ties it to an image or a note. `gridSource()` and `loadGridImage()` give a grid the thumbnail, or the full image when a link has none (images uploaded before thumbnails existed, or by the SDK) or the thumbnail is gone. A thumbnail that can't be made or stored never fails the upload: the link is written without `t`.
 
 A thumbnail lives and dies with its image. Deleting a note forever, or emptying the trash, queues the delete with the note's blob ids, thumbnails included. Only when the server confirms the delete does the app delete those blobs, skipping any a note on this device still refers to by then (a copy, say). If the server answers 404 because another device took the note out of the trash, the note comes back and its blobs stay. The server can't see which note uses a blob, so a note that refers to the same blob and exists only on another device isn't seen. Exports and backups carry the full image only.
 
-Every blob the app downloads or uploads is also kept on the device, as the same ciphertext the server holds, in the `noteflare-blobs` IndexedDB database (`src/lib/blobCache.ts`); nothing decrypted is written. A blob is cached only after it decrypted. An image seen once therefore shows offline and is not downloaded again, and "Offline, not on this device" means exactly that. Thumbnails are always kept; full images share a 200 MB cap and the least recently used go first. Deleting an attachment removes it from the cache, and signing out deletes the cache. Locking leaves it: it is ciphertext. The service worker has no part in this and never touches `/api`.
+Every blob the app downloads or uploads is also kept on the device (files in format v2 only up to 20 MB, with their wrapped key and header), as the same ciphertext the server holds, in the `noteflare-blobs` IndexedDB database (`src/lib/blobCache.ts`); nothing decrypted is written. A blob is cached only after it decrypted. An image seen once therefore shows offline and is not downloaded again, and "Offline, not on this device" means exactly that. Thumbnails are always kept; full images share a 200 MB cap and the least recently used go first. Deleting an attachment removes it from the cache, and signing out deletes the cache. Locking leaves it: it is ciphertext. The service worker has no part in this and never touches `/api`.
 
 ## Offline app shell
 

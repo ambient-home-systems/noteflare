@@ -6,6 +6,9 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Added
 
+- Attachments up to 250 MB (set with `MAX_UPLOAD_MB`). Files are encrypted on your device in 4 MB chunks under a key of their own and uploaded in parts, so a dropped part is retried and memory use stays low; downloads are decrypted as they arrive, straight to disk in Chrome and Edge.
+- Animated GIF, APNG and WebP, and short MP4 and WebM videos (up to 50 MB) in notes. On the board and in the image library they show a still frame with a badge and play while you hover; in a note they play on their own, unless your system asks for reduced motion.
+- Account → Storage: how much of R2's free 10 GB your attachments and backups use, with a warning from 8 GB.
 - Bookmarks, to replace a linkding server. Save a link with a title, description, your notes, labels and a category; the title, description and site icon are filled in from the page. Mark links to read later, archive them, filter by tag and search them. Save from a desktop browser with a bookmarklet, from Android's share menu with the installed app, or from an iOS Shortcut. A link shared from another app now becomes a bookmark instead of a note. Bookmarks and their icons are encrypted like notes, duplicates are flagged, they share the trash with notes, and backups keep them.
 - Categories. Put each note in one, such as Work, Home or Recipes, with a color and an icon, and nest one level of subcategories. Wide screens list them down the side with counts; on phones they're a chip in the filter row. Choosing one shows only its notes, and new notes go into it. Move notes from the editor or several at once from the selection bar. Deleting a category keeps its notes, and Undo brings it all back. Categories are encrypted like notes, kept in backups, and become folders in a Markdown export.
 - Deploys run on GitHub Actions: every pull request is checked, and every change to `main` is checked and deployed, with database migrations applied before the new code goes live. A rollback is one click on the Actions tab.
@@ -16,6 +19,8 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- Uploads show their progress as a percentage, with the preview coming into focus through cipher text as it reaches the server.
+- The Markdown export leaves out files over 100 MB, and anything past 500 MB in all, and says how many.
 - The first sync of a large notebook arrives in pages of 500 instead of one response.
 - A new logo: three fanned note cards, in the browser tab, the app, and the icon on your home screen.
 - The release check is off unless `UPDATE_CHECK_REPO` names a public repository, so the Worker no longer contacts GitHub by default.
@@ -23,6 +28,7 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- Chrome's tab could crash on a board where a card held tall pictures or video next to other cards.
 - A change the server refused was dropped, and could then be overwritten from another device. It now stays on this device, listed in a banner with Try again, Copy text and Undo my change, and the header says "not saved". A note too large to save is held back instead of being sent.
 - Delete forever and Empty trash deleted a note's images straight away, so a note that came back (restored on another device, or after a conflicting edit) had lost them. Images now go only once the server has deleted the note, and only if no note still uses them.
 - A device whose clock was behind could get trashed notes purged early. The server now records when a note went to the trash.

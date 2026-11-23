@@ -4,7 +4,7 @@ export interface LibraryItem {
   /** Blob id of the attachment itself (lower case). */
   id: string
   kind: 'image' | 'file'
-  /** The link target as written in the note, fragment included, e.g. `/api/blobs/<id>#w=800&h=600&t=<thumbId>`. */
+  /** The link target as written in the note, fragment included, e.g. `/api/files/<id>#w=800&h=600&t=<thumbId>`. */
   src: string
   /** Image: its alt text. File: the link text without the trailing "(size)". May be ''. */
   name: string
@@ -20,7 +20,7 @@ export interface Library {
 }
 
 const ID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
-const LINK_RE = new RegExp(`(!?)\\[([^\\]]*)\\]\\((/api/blobs/(${ID})(?:#[\\w=&.-]*)?)\\)`, 'gi')
+const LINK_RE = new RegExp(`(!?)\\[([^\\]]*)\\]\\((/api/(?:blobs|files)/(${ID})(?:#[\\w=&.-]*)?)\\)`, 'gi')
 const FILE_TEXT_RE = /^(.*\S)\s*\(([^()]*)\)\s*$/
 
 function hasThumb(src: string): boolean {
@@ -35,7 +35,7 @@ export function scanLibrary(notes: readonly Note[]): Library {
   const map = new Map<string, LibraryItem>()
 
   const sortedNotes = notes
-    .filter((n) => !n.trashedAt && n.body.includes('/api/blobs/'))
+    .filter((n) => !n.trashedAt && (n.body.includes('/api/blobs/') || n.body.includes('/api/files/')))
     .slice()
     .sort((a, b) => b.createdAt - a.createdAt)
 
