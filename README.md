@@ -55,87 +55,29 @@ Details: [SECURITY.md](SECURITY.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE
 2. In `wrangler.jsonc`, set `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and `ALLOWED_EMAILS`, and the custom domain under `routes` with `"workers_dev": false`. Because these are set by hand, the in-app setup screen never turns on.
 3. Run `bun install`, then `bunx wrangler login`, then `bun run deploy` (build → deploy the Worker → apply D1 migrations). The first deploy writes the D1 `database_id` into `wrangler.jsonc`; commit it.
 
-To update, use `scripts/deploy.sh` (below). Read the diff before every deploy: the app's JavaScript sees your passphrase, so whoever writes that code can read your notes.
+To update, merge into `main`: GitHub Actions deploys it (below). Read what you merge: the app's JavaScript sees your passphrase, so whoever writes that code can read your notes.
 
-## Deploy from a shell
+## Deploy with GitHub Actions
 
-`scripts/deploy.sh` does a whole deploy in one command, on the server or over SSH:
+`.github/workflows/deploy.yml` runs on GitHub's machines, so nothing needs to run on your own server.
 
-1. Fetches `main` and lists what's new since the last deploy from this clone. It points out changed files that see your passphrase or guard the server, and any new database migrations.
-2. Asks before going on (`--yes` skips the question).
-3. Installs dependencies, type-checks, runs the tests and builds. Any failure stops it before anything reaches Cloudflare.
-4. Applies the D1 migrations, then deploys the Worker.
-5. Remembers which commit it deployed, so next time it shows only what's new.
+- **Every pull request** is type-checked, tested and built, so problems show up on the pull request before you merge.
+- **Every change to `main`** (a merged pull request) is checked again, then deployed: D1 migrations first, then the Worker. If any check fails, nothing is deployed.
+- **By hand:** on the **Actions** tab, open **Deploy → Run workflow** on `main` and choose **deploy** to redeploy, or **rollback** to put the previous Worker version back. Rollback leaves database migrations applied, which is safe because they only ever add.
 
-`scripts/deploy.sh --rollback` puts the previous Worker version back. Database migrations stay applied, which is safe because they only ever add.
+Deploys run one at a time, in order. Each one is labelled in Cloudflare with its commit.
 
-### One-time setup on the server
+### One-time setup
 
-1. **Clone with a read-only deploy key**, so the server can pull but never push:
+1. **Create a Cloudflare API token.** In the dashboard, go to **My Profile → API Tokens → Create Token**, start from the **Edit Cloudflare Workers** template and add **Account → D1 → Edit**. Limit it to your account and the `mallownetwork.com` zone. If a deploy later fails with a permissions error on the custom domain, also add **Zone → DNS → Edit**.
+2. **Add two repository secrets** under **Settings → Secrets and variables → Actions → New repository secret**:
+   - `CLOUDFLARE_API_TOKEN`: the token.
+   - `CLOUDFLARE_ACCOUNT_ID`: the long hex string after `dash.cloudflare.com/` in the dashboard's address bar.
+3. If workflows don't start, check that Actions is allowed under **Settings → Actions → General**.
 
-   ```bash
-   ssh-keygen -t ed25519 -f ~/.ssh/noteflare_deploy -N '' -C noteflare-deploy
-   cat ~/.ssh/noteflare_deploy.pub
-   ```
+Without the secrets, the checks still run, and the deploy job stops with a message saying which secret is missing.
 
-   Add that public key on GitHub under the repository's **Settings → Deploy keys** (leave "Allow write access" off). Then add this to `~/.ssh/config`:
-
-   ```
-   Host github-noteflare
-     HostName github.com
-     User git
-     IdentityFile ~/.ssh/noteflare_deploy
-     IdentitiesOnly yes
-   ```
-
-   and clone:
-
-   ```bash
-   git clone github-noteflare:ambient-home-systems/noteflare.git ~/noteflare
-   ```
-
-   An existing clone that can already `git pull` works too.
-
-2. **Install [Bun](https://bun.sh)** if the server doesn't have it.
-
-3. **Create a Cloudflare API token** so Wrangler doesn't need a browser login. In the dashboard, go to **My Profile → API Tokens → Create Token**, start from the **Edit Cloudflare Workers** template and add **Account → D1 → Edit**. Limit it to your account and the `mallownetwork.com` zone. If a deploy later fails with a permissions error on the custom domain, also add **Zone → DNS → Edit**.
-
-4. **Save the token where only you can read it.** The account ID is the long hex string after `dash.cloudflare.com/` in the dashboard's address bar.
-
-   ```bash
-   mkdir -p ~/.config/noteflare
-   install -m 600 /dev/null ~/.config/noteflare/deploy.env
-   nano ~/.config/noteflare/deploy.env
-   ```
-
-   ```
-   CLOUDFLARE_API_TOKEN=your-token
-   CLOUDFLARE_ACCOUNT_ID=your-account-id
-   ```
-
-   The script refuses to run if this file is readable by other users.
-
-### Deploying
-
-On the server:
-
-```bash
-cd ~/noteflare && scripts/deploy.sh
-```
-
-From your own computer (`-t` lets the script ask before deploying; replace `server2` with your server's SSH name):
-
-```bash
-ssh -t server2 'cd ~/noteflare && scripts/deploy.sh'
-```
-
-To make that one word, add an alias to your shell profile:
-
-```bash
-alias nf-deploy="ssh -t server2 'cd ~/noteflare && scripts/deploy.sh'"
-```
-
-`--yes` deploys without asking, for scripts. Don't put it on a timer: deploying unread code is exactly the risk described above.
+Anyone who can push to `main` or start a workflow in this repository can deploy, so keep write access to yourself. A private repository on GitHub's free plan gets 2,000 Actions minutes a month; a check plus a deploy takes a few minutes.
 
 ## Attachments and backups
 
@@ -147,13 +89,13 @@ Backups are written by the daily cron to `backups/<email>/<date>.json` in the sa
 
 Add a line here for each feature or change, so it's clear what differs from the base version (0.10.0).
 
-- The CI, release and auto-update GitHub workflows and Dependabot were removed.
+- The original CI, release and auto-update GitHub workflows and Dependabot were removed. The only workflow is this copy's own deploy workflow.
 - `wrangler.jsonc` serves the app only at `notes.mallownetwork.com`, with workers.dev and preview URLs off. Access values are set by hand from the Zero Trust application.
 - Encrypted attachments and daily backups are on (R2 bucket `noteflare-attachments`).
 - The release check is off (`UPDATE_CHECK_REPO` is `"off"`), so the Worker makes no outbound requests. The "Update now" button, the donation links and the links to the original project's website are gone. In-app links (source, problem reports, guides) live in `src/lib/links.ts` and point at this repository.
 - `dev.vars.sample` empties the Access values, so local login works even though `wrangler.jsonc` sets them.
 - A new logo (the card stack, see [branding/](branding/)) replaces the note-with-a-cloud, in every icon and screenshot.
-- `scripts/deploy.sh` deploys in one command from a shell or over SSH, applying migrations before the new code goes live.
+- `.github/workflows/deploy.yml` checks pull requests and deploys `main` with GitHub Actions, applying migrations before the new code goes live.
 
 ## Documentation
 

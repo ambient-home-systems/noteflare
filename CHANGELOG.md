@@ -6,7 +6,7 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Added
 
-- `scripts/deploy.sh` deploys in one command from a shell or over SSH. It shows what's new, runs the checks, applies database migrations before the new code goes live, and can roll back.
+- Deploys run on GitHub Actions: every pull request is checked, and every change to `main` is checked and deployed, with database migrations applied before the new code goes live. A rollback is one click on the Actions tab.
 
 ### Removed
 
