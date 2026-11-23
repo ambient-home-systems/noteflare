@@ -1,0 +1,141 @@
+import { describe, expect, it } from 'vitest'
+import { ApiError } from '../src/lib/api'
+import { FileFormatError } from '../src/lib/crypto'
+import { loadFile, pack, unpack, uploadFile, MAX_CACHED_FILE_BYTES } from '../src/lib/files'
+import type { CreateFileBody, FilePart } from '../shared/types'
+
+const dek = () => crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+
+function bytes(n: number, seed = 3) {
+  const out = new Uint8Array(n)
+  for (let i = 0; i < n; i++) out[i] = (i * 13 + seed) & 0xff
+  return out
+}
+
+/** A server in memory: whatever part size it is given, and a log of what happened. */
+function server(partSize: number) {
+  const files = new Map<string, { body: CreateFileBody; parts: Map<number, Uint8Array>; done: boolean }>()
+  const log: string[] = []
+  const cache = new Map<string, Uint8Array>()
+  let failNext: unknown[] = []
+  const deps = {
+    createFile: async (body: CreateFileBody) => {
+      files.set(body.id, { body, parts: new Map(), done: false })
+      return { id: body.id, partSize, parts: Math.max(1, Math.ceil(body.size / partSize)) }
+    },
+    putFilePart: async (id: string, n: number, data: Uint8Array, opts?: { onProgress?: (f: number) => void }) => {
+      const err = failNext.shift()
+      if (err) throw err
+      log.push(`part ${n} ${data.length}`)
+      opts?.onProgress?.(0.5)
+      files.get(id)!.parts.set(n, data.slice())
+      return { n, etag: `etag-${n}` } satisfies FilePart
+    },
+    completeFile: async (id: string, parts: FilePart[]) => {
+      log.push(`complete ${parts.map((p) => p.n).join(',')}`)
+      files.get(id)!.done = true
+      return { id, size: files.get(id)!.body.size }
+    },
+    deleteFile: async (id: string) => {
+      log.push('delete')
+      files.delete(id)
+    },
+    cache: { put: async (id: string, data: Uint8Array) => void cache.set(id, data) },
+    sleep: async () => {},
+  }
+  const stored = (id: string) => {
+    const f = files.get(id)!
+    const parts = [...f.parts.entries()].sort(([a], [b]) => a - b).map(([, d]) => d)
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
+    let at = 0
+    for (const p of parts) (out.set(p, at), (at += p.length))
+    return out
+  }
+  const getFile = async (id: string) => {
+    const f = files.get(id)
+    if (!f?.done) throw new ApiError(404, { error: 'not_found' })
+    return new Response(stored(id), { headers: { 'X-File-Key': f.body.key, 'X-File-Header': f.body.header } })
+  }
+  return { files, log, cache, deps, stored, getFile, fail: (...errs: unknown[]) => (failNext = errs) }
+}
+
+const noCache = { get: async () => null, put: async () => {}, delete: async () => {} }
+
+describe('uploading a file in parts', () => {
+  it('splits the ciphertext into parts of the size the server asks for, and reads it back', async () => {
+    const key = await dek()
+    const s = server(50)
+    const progress: number[] = []
+    const file = new File([bytes(100)], 'notes.txt', { type: 'text/plain' })
+    const { id, header } = await uploadFile(key, file, { onProgress: (f) => progress.push(f) }, s.deps)
+    expect(header).toMatchObject({ name: 'notes.txt', type: 'text/plain', size: 100 })
+    // 100 bytes are one chunk of 116 bytes of ciphertext: parts of 50, 50 and 16.
+    expect(s.log).toEqual(['part 1 50', 'part 2 50', 'part 3 16', 'complete 1,2,3'])
+    expect(progress.at(-1)).toBe(1)
+    expect(progress.every((p, i) => i === 0 || p >= progress[i - 1] - 0.5)).toBe(true)
+    const got = await loadFile(key, id, { getFile: s.getFile, cache: noCache })
+    expect(got.bytes).toEqual(bytes(100))
+    expect(got.header.name).toBe('notes.txt')
+  })
+
+  it('handles a file of several chunks, and an empty one', async () => {
+    const key = await dek()
+    const s = server(3 * 1024 * 1024)
+    const big = bytes(9 * 1024 * 1024 + 5)
+    const a = await uploadFile(key, new Blob([big]), { name: 'big.bin' }, s.deps)
+    expect((await loadFile(key, a.id, { getFile: s.getFile, cache: noCache })).bytes).toEqual(big)
+    const b = await uploadFile(key, new Blob([]), { name: 'empty' }, s.deps)
+    expect((await loadFile(key, b.id, { getFile: s.getFile, cache: noCache })).bytes).toEqual(new Uint8Array())
+  }, 30_000)
+
+  it('sends a part again after a network error, and gives up (removing the upload) on a refusal', async () => {
+    const key = await dek()
+    const s = server(1000)
+    s.fail(new TypeError('Failed to fetch'), new ApiError(503, null))
+    const { id } = await uploadFile(key, new Blob([bytes(10)]), {}, s.deps)
+    expect(s.files.get(id)?.done).toBe(true)
+
+    s.log.length = 0
+    s.fail(new ApiError(400, { error: 'wrong_size' }))
+    await expect(uploadFile(key, new Blob([bytes(10)]), {}, s.deps)).rejects.toMatchObject({ status: 400 })
+    expect(s.log).toContain('delete')
+  })
+
+  it('stops when cancelled and removes what was stored', async () => {
+    const key = await dek()
+    const s = server(20)
+    const controller = new AbortController()
+    const putFilePart: typeof s.deps.putFilePart = async (...args) => {
+      const r = await s.deps.putFilePart(...args)
+      controller.abort()
+      return r
+    }
+    await expect(uploadFile(key, new Blob([bytes(100)]), { signal: controller.signal }, { ...s.deps, putFilePart })).rejects.toMatchObject({ name: 'AbortError' })
+    expect(s.log).toEqual(['part 1 20', 'delete'])
+  })
+
+  it('keeps a small file on the device, which then shows without a download', async () => {
+    const key = await dek()
+    const s = server(64)
+    const { id } = await uploadFile(key, new Blob([bytes(200)]), { type: 'image/png' }, s.deps)
+    const copy = s.cache.get(id)!
+    expect(unpack(copy)?.data).toEqual(s.stored(id))
+    const offline = async () => Promise.reject(new TypeError('offline'))
+    const got = await loadFile(key, id, { getFile: offline, cache: { get: async () => copy, put: async () => {}, delete: async () => {} } })
+    expect(got).toMatchObject({ bytes: bytes(200), header: { type: 'image/png' } })
+    expect(MAX_CACHED_FILE_BYTES).toBe(20 * 1024 * 1024)
+  })
+
+  it('refuses a file under another data key or with a damaged copy', async () => {
+    const key = await dek()
+    const s = server(1000)
+    const { id } = await uploadFile(key, new Blob([bytes(30)]), {}, s.deps)
+    await expect(loadFile(await dek(), id, { getFile: s.getFile, cache: noCache })).rejects.toBeInstanceOf(FileFormatError)
+    // A damaged copy on the device is dropped and fetched again.
+    const dropped: string[] = []
+    const bad = pack('x', 'y', [new Uint8Array(4)])
+    const got = await loadFile(key, id, { getFile: s.getFile, cache: { get: async () => bad, put: async () => {}, delete: async (ids) => void dropped.push(...ids) } })
+    expect(got.bytes).toEqual(bytes(30))
+    expect(dropped).toEqual([id])
+  })
+})

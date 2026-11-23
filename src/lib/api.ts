@@ -12,6 +12,10 @@ import type {
   ShareInfo,
   VaultRecord,
   UnfurlResult,
+  CreateFileBody,
+  CreateFileResponse,
+  FilePart,
+  StorageInfo,
 } from '../../shared/types'
 import type { VersionInfo } from '../../shared/release'
 
@@ -64,25 +68,25 @@ export interface PutBlobOptions {
   signal?: AbortSignal
 }
 
-/** Upload with progress and cancel, which fetch can't do. Network failures are TypeErrors, as with fetch. */
-function putBlobWithProgress(id: string, data: Uint8Array<ArrayBuffer>, { onProgress, signal }: PutBlobOptions): Promise<void> {
+/** Upload with progress and cancel, which fetch can't do. Network failures are TypeErrors, as with fetch. Resolves with the response's JSON, if any. */
+function putWithProgress(path: string, data: Uint8Array<ArrayBuffer>, { onProgress, signal }: PutBlobOptions): Promise<unknown> {
   if (import.meta.env.VITE_DEMO === '1') return Promise.reject(new ApiError(404, { error: 'not_in_demo' }))
   return new Promise((resolve, reject) => {
     const aborted = () => new DOMException('Aborted', 'AbortError')
     if (signal?.aborted) return reject(aborted())
     const xhr = new XMLHttpRequest()
-    xhr.open('PUT', `/api/blobs/${id}`)
+    xhr.open('PUT', `/api${path}`)
     xhr.withCredentials = true
     xhr.setRequestHeader('Content-Type', 'application/octet-stream')
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && e.total > 0) onProgress?.(e.loaded / e.total)
     }
     xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) return resolve()
       let body: unknown = null
       try {
         body = JSON.parse(xhr.responseText)
       } catch {}
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(body)
       reject(new ApiError(xhr.status, body))
     }
     xhr.onerror = () => reject(new TypeError('Network error'))
@@ -129,10 +133,23 @@ export const api = {
   revokeToken: (id: string) => req<void>(`/tokens/${id}`, { method: 'DELETE' }),
   putBlob: (id: string, data: Uint8Array<ArrayBuffer>, opts?: PutBlobOptions) =>
     opts
-      ? putBlobWithProgress(id, data, opts)
+      ? putWithProgress(`/blobs/${id}`, data, opts).then(() => undefined)
       : raw(`/blobs/${id}`, { method: 'PUT', body: data, headers: { 'Content-Type': 'application/octet-stream' } }).then(() => undefined),
   getBlob: (id: string) => raw(`/blobs/${id}`).then(async (res) => new Uint8Array(await res.arrayBuffer())),
   listBackups: () => req<{ backups: { date: string; size: number }[] }>('/backups').then((r) => r.backups),
   getBackup: (date: string) => raw(`/backups/${date}`).then((res) => res.text()),
   deleteBlob: (id: string) => raw(`/blobs/${id}`, { method: 'DELETE' }).then(() => undefined),
+  // Files (attachment format v2): uploaded in parts, read as a stream.
+  createFile: (body: CreateFileBody) =>
+    import.meta.env.VITE_DEMO === '1'
+      ? Promise.reject(new ApiError(404, { error: 'not_in_demo' }))
+      : req<CreateFileResponse>('/files', { method: 'POST', body: JSON.stringify(body) }),
+  putFilePart: (id: string, n: number, data: Uint8Array<ArrayBuffer>, opts: PutBlobOptions = {}) =>
+    putWithProgress(`/files/${id}/parts/${n}`, data, opts) as Promise<FilePart>,
+  completeFile: (id: string, parts: FilePart[]) => req<{ id: string; size: number }>(`/files/${id}/complete`, { method: 'POST', body: JSON.stringify({ parts }) }),
+  /** The encrypted file as a response, so it can be read as it arrives. Its key and header are in X-File-* headers. */
+  getFile: (id: string, init?: RequestInit) => raw(`/files/${id}`, init),
+  deleteFile: (id: string) => raw(`/files/${id}`, { method: 'DELETE' }).then(() => undefined),
+  storage: () =>
+    import.meta.env.VITE_DEMO === '1' ? Promise.reject(new ApiError(404, { error: 'not_in_demo' })) : req<StorageInfo>('/storage'),
 }

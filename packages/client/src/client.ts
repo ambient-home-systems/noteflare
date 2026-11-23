@@ -18,6 +18,7 @@ import {
   type NotePayload,
 } from './crypto.js'
 import { mergeNotes, type MergeSide } from './merge.js'
+import { decryptFile, decryptFileHeader, unwrapFileKey, type FileHeader } from './fileCrypto.js'
 import { ATTACHMENT_TYPES, MAX_ATTACHMENT_BYTES, type EncryptedNote, type MeResponse, type PutNoteBody, type VaultRecord } from './protocol.js'
 
 export interface ClientOptions {
@@ -299,6 +300,19 @@ export class NoteFlareClient {
     return decryptBlob(this.requireKey(), id, new Uint8Array(await res.arrayBuffer()))
   }
 
+  /**
+   * Download and decrypt a file a note refers to as `/api/files/<id>`: attachment format v2,
+   * which the web app uses for everything it uploads (chunked, up to the deployment's
+   * MAX_UPLOAD_MB). `header` holds its name, type and size. The whole file is held in memory.
+   */
+  async getFile(id: string): Promise<{ bytes: Uint8Array; header: FileHeader }> {
+    const res = await this.requestRaw('GET', `/files/${id}`)
+    const key = await unwrapFileKey(this.requireKey(), id, res.headers.get('X-File-Key') ?? '')
+    const header = await decryptFileHeader(key, id, res.headers.get('X-File-Header') ?? '')
+    return { bytes: await decryptFile(key, id, header, new Uint8Array(await res.arrayBuffer())), header }
+  }
+
+  /** Delete an attachment of either format (`/api/blobs/<id>` or `/api/files/<id>`). */
   async deleteAttachment(id: string): Promise<void> {
     await this.requestRaw('DELETE', `/blobs/${id}`)
   }

@@ -168,6 +168,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
       try {
         if (controller.signal.aborted) continue
         const markdown = await uploadAttachment(attachments.dek, file, {
+          maxBytes: attachments.maxBytes,
           signal: controller.signal,
           onProgress: (progress) => setUploads((list) => list.map((u) => (u.key === key ? { ...u, progress } : u))),
         })
@@ -184,7 +185,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         toast.success(t('att.added'))
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') continue
-        toast.error(err instanceof AttachmentError ? t('att.tooLarge') : t('att.failed'))
+        toast.error(err instanceof AttachmentError ? t('att.tooLarge', { max: formatBytes(attachments.maxBytes) }) : t('att.failed'))
       } finally {
         running.current.delete(controller)
         setUploads((list) => list.filter((u) => u.key !== key))

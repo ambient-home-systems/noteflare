@@ -184,6 +184,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
           >
             <NoteMarkdown
               source={note.body}
+              preview
               onToggleTask={note.trashedAt || selecting ? undefined : (i) => change({ body: toggleTask(note.body, i) })}
             />
           </div>

@@ -71,8 +71,8 @@ function readLayout(): Layout {
 
 export function Notebook({ dek }: { dek: CryptoKey }) {
   const { t, lang, setLang } = useI18n()
-  const { email, lock, signOut, attachments, passkeySupport } = useVault()
-  const attachmentsState = useMemo(() => ({ dek, enabled: attachments }), [dek, attachments])
+  const { email, lock, signOut, attachments, maxUploadBytes, passkeySupport } = useVault()
+  const attachmentsState = useMemo(() => ({ dek, enabled: attachments, maxBytes: maxUploadBytes }), [dek, attachments, maxUploadBytes])
   // Decrypted images live only while the notebook is unlocked.
   useEffect(() => clearAttachments, [dek])
   const { canInstall, install, needsIosHelp } = useInstallPrompt()
@@ -1003,7 +1003,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       <ImportDropzone
         ref={importer}
         enabled={!editing && !pwOpen && !pkOpen && !intOpen && !backupOpen && !aboutOpen && !keysOpen}
-        images={{ enabled: attachments, upload: (file) => uploadAttachment(dek, file) }}
+        images={{ enabled: attachments, upload: (file) => uploadAttachment(dek, file, { maxBytes: maxUploadBytes }) }}
         onImport={importMany}
         onDone={() => {
           setQuery('')

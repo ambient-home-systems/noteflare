@@ -1,55 +1,93 @@
 /**
- * Encrypted attachments. A file is encrypted on this device, stored by the server as an
- * opaque blob, and referenced from a note as ordinary Markdown:
+ * Encrypted attachments. A file is encrypted on this device, stored by the server as opaque
+ * bytes, and referenced from a note as ordinary Markdown:
  *
- *   ![photo](/api/blobs/<id>)             an image, shown in the note
- *   [report.pdf (1.2 MB)](/api/blobs/<id>)   any other file, shown as a chip that downloads it
+ *   ![photo](/api/files/<id>)                  an image (or a short video), shown in the note
+ *   [report.pdf (1.2 MB)](/api/files/<id>)     any other file, shown as a chip that downloads it
  *
- * An image link may end with `#w=<width>&h=<height>` (pixels): the app writes it for new
- * uploads so the box is reserved before the image loads. It never reaches the server, is
- * optional, and readers ignore keys they don't know. `&t=<id>` names the image's thumbnail:
- * a small version made at upload, encrypted and stored as a blob of its own. It is deleted
- * with its image, is not part of exports, and a link without one (or whose thumbnail is
- * gone) uses the full image.
+ * Two formats live side by side. `/api/files/<id>` is format v2 (files.ts): chunked, under a
+ * key of its own, up to MAX_UPLOAD_MB, used for every new upload. `/api/blobs/<id>` is format
+ * v1: one piece under the data key, up to 10 MB; older attachments, and small things the app
+ * makes itself (thumbnails, posters, bookmark icons), use it.
  *
- * Rendering an image fetches the blob, decrypts it and shows it from a local object URL.
- * Downloaded blobs are kept on the device as ciphertext (`blobCache.ts`), so an image seen
- * once shows offline.
- * A file is fetched and decrypted only when its chip is clicked; its name and type live
- * inside the ciphertext. The feature is on only when the deployment has an R2 bucket bound
- * (see wrangler.jsonc).
+ * A link may end with a fragment the server never sees; readers ignore keys they don't know:
+ * - `w=<width>&h=<height>` (pixels) reserves the box before the image loads;
+ * - `t=<id>` names a small version (v1 blob) made at upload: a thumbnail, or the still frame
+ *   of an animated image or a video;
+ * - `anim=1` marks an animated image and `video=1` a video, so a grid can show the still frame
+ *   with a badge and play on hover without fetching the whole file first.
+ *
+ * Shown images and videos are decrypted in memory into local object URLs. Small ones are kept on
+ * the device as ciphertext (`blobCache.ts`), so they show offline. A file is fetched and
+ * decrypted only when its chip is clicked, and saved as it downloads. The feature is on only
+ * when the deployment has an R2 bucket bound (see wrangler.jsonc).
  */
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import { Paperclip } from 'lucide-react'
+import { Paperclip, Play } from 'lucide-react'
 import { toast } from 'sonner'
-import { ATTACHMENT_TYPES, MAX_ATTACHMENT_BYTES } from '../../shared/types'
+import { ATTACHMENT_TYPES, DEFAULT_MAX_UPLOAD_BYTES, VIDEO_TYPES } from '../../shared/types'
 import { api, ApiError } from './api'
 import { blobCache, type BlobCache, type BlobKind } from './blobCache'
-import { decryptBlob, encryptBlob } from './crypto'
+import { decryptBlob, encryptBlob, FileFormatError, type AttachmentFile as StoredFile } from './crypto'
 import { downloadFile } from './exportNotes'
+import { cleanFileName, loadFile, saveFile, uploadFile, type FileLoadDeps } from './files'
 import { imageAlt } from './importMarkdown'
+import { prefersReducedMotion } from './motion'
+import { cn } from './utils'
 import { useI18n } from '../i18n'
 import { ImagePlaceholder, type ImageFailure } from '../components/ImagePlaceholder'
 
 const ID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
-const URL_RE = new RegExp(`/api/blobs/(${ID})(?:#([\\w=&.-]*))?`, 'gi')
+const URL_RE = new RegExp(`/api/(blobs|files)/(${ID})(?:#([\\w=&.-]*))?`, 'gi')
 const ID_RE = new RegExp(`^${ID}$`, 'i')
-const EXACT_RE = new RegExp(`^/api/blobs/(${ID})(?:#([\\w=&.-]*))?$`, 'i')
-const EXTENSIONS: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/avif': 'avif' }
-
-export function attachmentUrl(id: string, size?: { w: number; h: number }, thumbId?: string) {
-  const fragment = [size && `w=${size.w}&h=${size.h}`, thumbId && `t=${thumbId}`].filter(Boolean).join('&')
-  return `/api/blobs/${id}${fragment ? `#${fragment}` : ''}`
+const EXACT_RE = new RegExp(`^/api/(blobs|files)/(${ID})(?:#([\\w=&.-]*))?$`, 'i')
+const EXTENSIONS: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'image/avif': 'avif',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
 }
+
+/** Images and videos larger than this become a file to download instead of showing in the note. */
+export const MAX_INLINE_BYTES = 50 * 1024 * 1024
+
+/** Which attachment a link names, and in which format. */
+export interface AttachmentRef {
+  id: string
+  /** Format v2: `/api/files/<id>`. */
+  v2: boolean
+}
+export type Motion = 'anim' | 'video'
+
+export function attachmentUrl(id: string, size?: { w: number; h: number }, thumbId?: string, opts: { v2?: boolean; motion?: Motion } = {}) {
+  const fragment = [
+    size && `w=${size.w}&h=${size.h}`,
+    thumbId && `t=${thumbId}`,
+    opts.motion === 'anim' && 'anim=1',
+    opts.motion === 'video' && 'video=1',
+  ]
+    .filter(Boolean)
+    .join('&')
+  return `/api/${opts.v2 ? 'files' : 'blobs'}/${id}${fragment ? `#${fragment}` : ''}`
+}
+const parse = (src: unknown) => (typeof src === 'string' ? EXACT_RE.exec(src) : null)
 const thumbIdIn = (fragment: string | undefined) => {
   const t = fragment ? new URLSearchParams(fragment).get('t') : null
   return t && ID_RE.test(t) ? t.toLowerCase() : null
 }
-/** The id of the thumbnail an attachment link names, if any. */
-export const attachmentThumbId = (src: unknown) => (typeof src === 'string' ? thumbIdIn(EXACT_RE.exec(src)?.[2]) : null)
+/** The attachment `src` is exactly a link to, if any. */
+export function attachmentRef(src: unknown): AttachmentRef | null {
+  const m = parse(src)
+  return m ? { id: m[2].toLowerCase(), v2: m[1].toLowerCase() === 'files' } : null
+}
+/** The id of the small version an attachment link names, if any. */
+export const attachmentThumbId = (src: unknown) => thumbIdIn(parse(src)?.[3])
 /** The pixel size recorded in an attachment link's fragment, if it has a valid one. */
 export function attachmentSize(src: unknown): { w: number; h: number } | null {
-  const fragment = typeof src === 'string' ? EXACT_RE.exec(src)?.[2] : undefined
+  const fragment = parse(src)?.[3]
   if (!fragment) return null
   const params = new URLSearchParams(fragment)
   const dim = (key: string) => {
@@ -60,66 +98,80 @@ export function attachmentSize(src: unknown): { w: number; h: number } | null {
   const h = dim('h')
   return w && h ? { w, h } : null
 }
+/** Whether a link is an animated image or a video. */
+export function attachmentMotion(src: unknown): Motion | null {
+  const fragment = parse(src)?.[3]
+  if (!fragment) return null
+  const params = new URLSearchParams(fragment)
+  return params.has('video') ? 'video' : params.has('anim') ? 'anim' : null
+}
 /** The attachment id if `src` is exactly an attachment URL. */
-export const attachmentIdOf = (src: unknown) => (typeof src === 'string' ? (EXACT_RE.exec(src)?.[1].toLowerCase() ?? null) : null)
+export const attachmentIdOf = (src: unknown) => attachmentRef(src)?.id ?? null
 /** Every attachment a note's Markdown refers to. */
-export const attachmentIds = (body: string) => [...new Set(Array.from(body.matchAll(URL_RE), (m) => m[1].toLowerCase()))]
+export const attachmentIds = (body: string) => [...new Set(Array.from(body.matchAll(URL_RE), (m) => m[2].toLowerCase()))]
+/** Every attachment a note's Markdown refers to, with its format. */
+export function attachmentRefs(body: string): AttachmentRef[] {
+  const seen = new Map<string, AttachmentRef>()
+  for (const m of body.matchAll(URL_RE)) {
+    const id = m[2].toLowerCase()
+    if (!seen.has(id)) seen.set(id, { id, v2: m[1].toLowerCase() === 'files' })
+  }
+  return [...seen.values()]
+}
 
-/** Every blob a note's Markdown keeps alive: its attachments and their thumbnails. */
+/** Every stored object a note's Markdown keeps alive: its attachments and their small versions. */
 export const attachmentBlobIds = (body: string) => [
   ...new Set(
     Array.from(body.matchAll(URL_RE)).flatMap((m) => {
-      const thumb = thumbIdIn(m[2])
-      return thumb ? [m[1].toLowerCase(), thumb] : [m[1].toLowerCase()]
+      const thumb = thumbIdIn(m[3])
+      return thumb ? [m[2].toLowerCase(), thumb] : [m[2].toLowerCase()]
     }),
   ),
 ]
-/** Every blob an item keeps alive: its attachments and their thumbnails, and a bookmark's icon. */
+/** Every stored object an item keeps alive: its attachments and their small versions, and a bookmark's icon. */
 export const itemBlobIds = (n: { body: string; bookmark?: { favicon?: string } }) => [
   ...attachmentBlobIds(n.body),
   ...(n.bookmark?.favicon ? [n.bookmark.favicon] : []),
 ]
-/** The blobs that notes being deleted forever used and no remaining note does. Arguments are note bodies. */
+/** The objects that notes being deleted forever used and no remaining note does. Arguments are note bodies. */
 export function unusedAttachments(deleted: string[], remaining: string[]) {
   const used = new Set(remaining.flatMap(attachmentBlobIds))
   return [...new Set(deleted.flatMap(attachmentBlobIds))].filter((id) => !used.has(id))
 }
 /**
- * What a grid of images should load for an image link: its thumbnail when it has one,
- * else the full image. `full` is always the image itself, the fallback for a thumbnail that is gone.
+ * What a grid should load for an image link: its small version when it has one, else the
+ * full image. `full` is always the attachment itself, the fallback for a small version that is gone.
  */
-export function gridSource(src: unknown): { id: string; kind: BlobKind; full: string } | null {
-  const full = attachmentIdOf(src)
-  if (!full) return null
+export function gridSource(src: unknown): { id: string; kind: BlobKind; full: string; fullV2: boolean } | null {
+  const ref = attachmentRef(src)
+  if (!ref) return null
   const thumb = attachmentThumbId(src)
-  return thumb && thumb !== full ? { id: thumb, kind: 'thumb', full } : { id: full, kind: 'full', full }
+  return thumb && thumb !== ref.id
+    ? { id: thumb, kind: 'thumb', full: ref.id, fullV2: ref.v2 }
+    : { id: ref.id, kind: 'full', full: ref.id, fullV2: ref.v2 }
 }
 
-type Attachment = Awaited<ReturnType<typeof decryptBlob>>
+type Attachment = { bytes: Uint8Array<ArrayBuffer>; type: string; file?: StoredFile }
 const isImage = (type: string) => (ATTACHMENT_TYPES as readonly string[]).includes(type)
+const isVideo = (type: string) => (VIDEO_TYPES as readonly string[]).includes(type)
 /** The extension of a stored file's name, if it is a plain one. */
-const extensionOf = (name: string) => /\.([a-z0-9]{1,10})$/i.exec(name)?.[1].toLowerCase()
+const extensionOf = (name: string | undefined) => (name ? /\.([a-z0-9]{1,10})$/i.exec(name)?.[1].toLowerCase() : undefined)
 /** File name of an attachment inside an export. Built from the id, so a stored name can't choose the path. */
-export const attachmentExportName = (id: string, a: Attachment) =>
-  `${id}.${a.file ? (extensionOf(a.file.name) ?? 'bin') : (EXTENSIONS[a.type] ?? 'bin')}`
+export const attachmentExportName = (id: string, a: Attachment) => `${id}.${extensionOf(a.file?.name) ?? EXTENSIONS[a.type] ?? 'bin'}`
 /** The name an attachment is saved under: its own, without anything a file system could read as a path. */
 export const attachmentDownloadName = (a: Attachment, fallback = '') => {
-  const clean = (name: string) =>
-    name
-      .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '-')
-      .replace(/^[.\s]+/, '')
-      .trim()
-  const name = clean(a.file?.name ?? '') || clean(fallback) || 'attachment'
-  return a.file || extensionOf(name) ? name : `${name}.${EXTENSIONS[a.type] ?? 'bin'}`
+  const name = cleanFileName(a.file?.name, fallback)
+  return extensionOf(name) || (a.file && !EXTENSIONS[a.type]) ? name : `${name}.${EXTENSIONS[a.type] ?? 'bin'}`
 }
 export function formatBytes(n: number) {
   if (n < 1024) return `${n} B`
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`
 }
 /** Point attachment links at other locations, e.g. files inside an export. */
 export const rewriteAttachments = (body: string, to: (id: string) => string | undefined) =>
-  body.replace(URL_RE, (url, id: string) => to(id.toLowerCase()) ?? url)
+  body.replace(URL_RE, (url, _format: string, id: string) => to(id.toLowerCase()) ?? url)
 
 export class AttachmentError extends Error {
   constructor(public reason: 'size') {
@@ -127,11 +179,26 @@ export class AttachmentError extends Error {
   }
 }
 
-/** Decrypted images of this session, as object URLs. Cleared when the notebook locks. */
+/** Decrypted media of this session, as object URLs. Cleared when the notebook locks. */
 const urls = new Map<string, Promise<string>>()
 
-/** Download and decrypt an attachment of any kind. A copy already on this device is used first. */
-export async function loadAttachment(dek: CryptoKey, id: string) {
+/** A v2 file as an attachment: images and videos keep their type; anything else is a file with its name. */
+function fromHeader(bytes: Uint8Array<ArrayBuffer>, header: { name?: string; type: string }): Attachment {
+  const shown = isImage(header.type) || isVideo(header.type)
+  return {
+    bytes,
+    type: shown ? header.type : 'application/octet-stream',
+    ...((header.name !== undefined || !shown) && { file: { name: header.name ?? '', type: header.type } }),
+  }
+}
+
+/** Download and decrypt an attachment of either format into memory. A copy already on this device is used first. */
+export async function loadAttachment(dek: CryptoKey, ref: string | AttachmentRef): Promise<Attachment> {
+  const { id, v2 } = typeof ref === 'string' ? { id: ref, v2: false } : ref
+  if (v2) {
+    const { bytes, header } = await loadFile(dek, id)
+    return fromHeader(bytes, header)
+  }
   const cached = await blobCache.get(id)
   if (cached) {
     try {
@@ -150,6 +217,18 @@ export class ImageLoadError extends Error {
   }
 }
 
+/** Why loading failed, in the terms the placeholder shows. */
+function loadFailure(err: unknown, online: boolean): ImageLoadError {
+  if (err instanceof ImageLoadError) return err
+  if (err instanceof ApiError) {
+    if (err.status === 404) return new ImageLoadError('deleted')
+    if (err.status === 501 && (err.body as { error?: string } | null)?.error === 'attachments_disabled') return new ImageLoadError('disabled')
+    return new ImageLoadError('network')
+  }
+  if (err instanceof TypeError) return new ImageLoadError(online ? 'network' : 'offline')
+  return new ImageLoadError('undecryptable')
+}
+
 export interface ImageDeps {
   getBlob: (id: string) => Promise<Uint8Array>
   online: () => boolean
@@ -157,7 +236,7 @@ export interface ImageDeps {
 }
 
 /**
- * Decrypt an image from this device's cache, or download it and keep its ciphertext there.
+ * Decrypt a v1 image from this device's cache, or download it and keep its ciphertext there.
  * A failure always throws an `ImageLoadError` that says why; `offline` means offline and
  * not on this device. Exported for tests.
  */
@@ -191,19 +270,27 @@ export async function loadImage(
   try {
     blob = await deps.getBlob(id)
   } catch (err) {
-    if (err instanceof ApiError) {
-      if (err.status === 404) throw new ImageLoadError('deleted')
-      if (err.status === 501 && (err.body as { error?: string } | null)?.error === 'attachments_disabled') throw new ImageLoadError('disabled')
-      throw new ImageLoadError('network')
-    }
-    throw new ImageLoadError(deps.online() ? 'network' : 'offline')
+    throw loadFailure(err, deps.online())
   }
   const image = await open(blob)
   await cache.put(id, blob, kind) // only what decrypted, and only as ciphertext
   return image
 }
 
-/** The image a grid shows for an image link: its thumbnail, or the full image when there is none or it can't be loaded. */
+/** Decrypt a v2 image or video for showing. Failures are `ImageLoadError`s, as for `loadImage`. Exported for tests. */
+export async function loadMedia(dek: CryptoKey, id: string, deps?: FileLoadDeps & { online?: () => boolean }): Promise<Attachment> {
+  let media: Attachment
+  try {
+    const { bytes, header } = await loadFile(dek, id, deps)
+    media = fromHeader(bytes, header)
+  } catch (err) {
+    throw loadFailure(err, deps?.online?.() ?? navigator.onLine !== false)
+  }
+  if (!isImage(media.type) && !isVideo(media.type)) throw new ImageLoadError('undecryptable')
+  return media
+}
+
+/** The image a grid shows for an image link: its small version, or the full image when there is none or it can't be loaded. */
 export async function loadGridImage(dek: CryptoKey, src: string, deps?: ImageDeps) {
   const source = gridSource(src)
   if (!source) throw new ImageLoadError('deleted')
@@ -214,29 +301,41 @@ export async function loadGridImage(dek: CryptoKey, src: string, deps?: ImageDep
       /* fall back to the full image */
     }
   }
+  if (source.fullV2) return loadMedia(dek, source.full)
   return loadImage(dek, source.full, deps, 'full')
 }
 
-function attachmentObjectUrl(dek: CryptoKey, id: string): Promise<string> {
-  let url = urls.get(id)
+function mediaUrl(dek: CryptoKey, ref: AttachmentRef): Promise<string> {
+  let url = urls.get(ref.id)
   if (!url) {
-    url = loadImage(dek, id).then((image) => URL.createObjectURL(new Blob([image.bytes], { type: image.type })))
-    urls.set(id, url)
-    url.catch(() => urls.delete(id)) // let a later render try again
+    url = (ref.v2 ? loadMedia(dek, ref.id) : loadImage(dek, ref.id)).then((m) => URL.createObjectURL(new Blob([m.bytes], { type: m.type })))
+    urls.set(ref.id, url)
+    url.catch(() => urls.delete(ref.id)) // let a later render try again
   }
   return url
 }
 
-/** Object URL of what a grid shows for an image link: its thumbnail, or the full image when there is none or it can't be loaded. */
+/** Object URL of an attachment link's image or video, decrypted. */
+export const mediaObjectUrl = (dek: CryptoKey, src: string) => {
+  const ref = attachmentRef(src)
+  return ref ? mediaUrl(dek, ref) : Promise.reject(new ImageLoadError('deleted'))
+}
+
+/**
+ * Object URL of what a grid shows for an image link: its small version, or the full image when
+ * there is none or it can't be loaded. A video has no still without its small version.
+ */
 export function gridObjectUrl(dek: CryptoKey, src: string): Promise<string> {
   const source = gridSource(src)
   if (!source) return Promise.reject(new ImageLoadError('deleted'))
-  if (source.kind === 'full') return attachmentObjectUrl(dek, source.full)
+  const full = () =>
+    attachmentMotion(src) === 'video' ? Promise.reject(new ImageLoadError('deleted')) : mediaUrl(dek, { id: source.full, v2: source.fullV2 })
+  if (source.kind === 'full') return full()
   let url = urls.get(source.id)
   if (!url) {
     url = loadImage(dek, source.id, undefined, 'thumb')
       .then((image) => URL.createObjectURL(new Blob([image.bytes], { type: image.type })))
-      .catch(() => attachmentObjectUrl(dek, source.full))
+      .catch(full)
     urls.set(source.id, url)
     url.catch(() => urls.delete(source.id))
   }
@@ -248,8 +347,14 @@ export function clearAttachments() {
   urls.clear()
 }
 
+// ---------------------------------------------------------------- upload
+
 /** Longest side of a thumbnail, in pixels. */
 export const THUMBNAIL_SIDE = 400
+/** Longest side of the still frame of a video, in pixels: it stands in for the video until it plays. */
+export const POSTER_SIDE = 960
+/** How much of the start of a file is read to tell whether an image moves. */
+const SNIFF_BYTES = 8 * 1024 * 1024
 
 /** True when GIF bytes hold more than one frame. */
 function isAnimatedGif(bytes: Uint8Array) {
@@ -261,98 +366,166 @@ function isAnimatedGif(bytes: Uint8Array) {
   return false
 }
 
-export interface ImageInfo {
-  /** Pixel size, when the browser can tell. */
-  size?: { w: number; h: number }
-  /** A small version; absent when the image is already small, is an animated GIF, or can't be made. */
-  thumb?: { bytes: Uint8Array; type: string }
+/** True for an APNG: an `acTL` chunk comes before the first image data. */
+function isApng(bytes: Uint8Array) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  for (let at = 8; at + 8 <= bytes.length; ) {
+    const type = String.fromCharCode(...bytes.subarray(at + 4, at + 8))
+    if (type === 'acTL') return true
+    if (type === 'IDAT' || type === 'IEND') return false
+    at += 12 + view.getUint32(at)
+  }
+  return false
 }
 
-/** Measure an image file and make its thumbnail. Never throws. */
-async function inspectImage(file: File, bytes: Uint8Array): Promise<ImageInfo> {
+/** True for an animated WebP: the extended header (`VP8X`) has its animation flag set. */
+function isAnimatedWebp(bytes: Uint8Array) {
+  const tag = (at: number) => String.fromCharCode(...bytes.subarray(at, at + 4))
+  return bytes.length > 20 && tag(0) === 'RIFF' && tag(8) === 'WEBP' && tag(12) === 'VP8X' && (bytes[20] & 0x02) !== 0
+}
+
+/** Whether the start of an image file shows it has more than one frame. Exported for tests. */
+export function isAnimatedImage(type: string, head: Uint8Array) {
+  if (type === 'image/gif') return isAnimatedGif(head)
+  if (type === 'image/png') return isApng(head)
+  if (type === 'image/webp') return isAnimatedWebp(head)
+  return false
+}
+
+export interface MediaInfo {
+  /** Pixel size, when the browser can tell. */
+  size?: { w: number; h: number }
+  /** A small version: a thumbnail, or the still frame of something that moves. */
+  thumb?: { bytes: Uint8Array; type: string }
+  /** An image with more than one frame. */
+  animated?: boolean
+}
+
+/** Draw a picture into a WebP (or JPEG, where the browser can't write WebP) no larger than `side` on its longest side. */
+async function still(source: CanvasImageSource, w: number, h: number, side: number): Promise<{ bytes: Uint8Array; type: string } | undefined> {
+  const longest = Math.max(w, h)
+  const scale = Math.min(1, side / longest)
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(w * scale))
+  canvas.height = Math.max(1, Math.round(h * scale))
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return undefined
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height)
+  const encode = (type: string) => new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.8))
+  let out = await encode('image/webp')
+  if (out?.type !== 'image/webp') {
+    // This browser can't write WebP: JPEG, on white where the picture is transparent.
+    ctx.globalCompositeOperation = 'destination-over'
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    out = await encode('image/jpeg')
+  }
+  return out && isImage(out.type) ? { bytes: new Uint8Array(await out.arrayBuffer()), type: out.type } : undefined
+}
+
+/** Measure an image and make its thumbnail, or the still frame of an animated one. Never throws. */
+async function inspectImage(file: File): Promise<MediaInfo> {
+  const animated = isAnimatedImage(file.type, new Uint8Array(await file.slice(0, SNIFF_BYTES).arrayBuffer().catch(() => new ArrayBuffer(0))))
   let bitmap: ImageBitmap
   try {
     bitmap = await createImageBitmap(file)
   } catch {
-    return {}
+    return { animated }
   }
   const size = { w: bitmap.width, h: bitmap.height }
   try {
-    const longest = Math.max(size.w, size.h)
-    if (longest <= THUMBNAIL_SIDE || (file.type === 'image/gif' && isAnimatedGif(bytes))) return { size }
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.round((size.w * THUMBNAIL_SIDE) / longest))
-    canvas.height = Math.max(1, Math.round((size.h * THUMBNAIL_SIDE) / longest))
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return { size }
-    ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    const encode = (type: string) => new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.8))
-    let out = await encode('image/webp')
-    if (out?.type !== 'image/webp') {
-      // This browser can't write WebP: JPEG, on white where the image is transparent.
-      ctx.globalCompositeOperation = 'destination-over'
-      ctx.fillStyle = '#fff'
-      ctx.fillRect(0, 0, canvas.width, canvas.height)
-      out = await encode('image/jpeg')
-    }
-    if (!out || !isImage(out.type) || out.size >= file.size) return { size }
-    return { size, thumb: { bytes: new Uint8Array(await out.arrayBuffer()), type: out.type } }
+    // A still image that is already small needs no thumbnail; a moving one always gets a still frame.
+    if (!animated && Math.max(size.w, size.h) <= THUMBNAIL_SIDE) return { size }
+    const thumb = await still(bitmap, size.w, size.h, THUMBNAIL_SIDE)
+    if (!thumb || (!animated && thumb.bytes.length >= file.size)) return { size, animated }
+    return { size, thumb, animated }
   } catch {
-    return { size }
+    return { size, animated }
   } finally {
     bitmap.close()
+  }
+}
+
+/** Measure a video and take a still frame from its start. Without a size, the browser can't play it. Never throws. */
+async function inspectVideo(file: File): Promise<MediaInfo> {
+  const src = URL.createObjectURL(file)
+  const video = document.createElement('video')
+  video.muted = true
+  video.playsInline = true
+  video.preload = 'auto'
+  const once = (event: string) =>
+    new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('timeout')), 10_000)
+      video.addEventListener(event, () => (clearTimeout(timer), resolve()), { once: true })
+      video.addEventListener('error', () => (clearTimeout(timer), reject(new Error('unplayable'))), { once: true })
+    })
+  try {
+    video.src = src
+    await once('loadeddata')
+    const size = { w: video.videoWidth, h: video.videoHeight }
+    if (!size.w || !size.h) return {}
+    // A little way in: the very first frame is often black.
+    video.currentTime = Math.min(0.5, (video.duration || 0) / 3)
+    await once('seeked').catch(() => {})
+    const thumb = await still(video, size.w, size.h, POSTER_SIDE).catch(() => undefined)
+    return { size, thumb }
+  } catch {
+    return {}
+  } finally {
+    video.removeAttribute('src')
+    video.load()
+    URL.revokeObjectURL(src)
   }
 }
 
 export interface UploadDeps {
   putBlob: typeof api.putBlob
   deleteBlob: (id: string) => Promise<void>
-  inspect: (file: File, bytes: Uint8Array) => Promise<ImageInfo>
+  inspect: (file: File, kind: 'image' | 'video') => Promise<MediaInfo>
+  upload: typeof uploadFile
   cache: Pick<BlobCache, 'put' | 'delete'>
 }
 
 /**
- * Encrypt and upload a file; returns the Markdown that shows it. Images the app can
- * display go inline, everything else becomes a link that downloads the file.
- * An image also gets a thumbnail, encrypted and uploaded as a second blob and named in
- * the link (`t=`); a thumbnail that can't be made or stored never fails the upload.
- * Aborting `signal` cancels the upload and throws an AbortError; a blob that may have
- * reached the server is deleted.
+ * Encrypt and upload a file; returns the Markdown that shows it. Images and videos up to
+ * MAX_INLINE_BYTES go inline; everything else becomes a link that downloads the file.
+ * An image gets a thumbnail, and an animated image or a video a still frame, encrypted and
+ * uploaded as a small blob of its own and named in the link (`t=`); one that can't be made
+ * or stored never fails the upload. Aborting `signal` cancels the upload and throws an
+ * AbortError; anything that may have reached the server is deleted.
  */
 export async function uploadAttachment(
   dek: CryptoKey,
   file: File,
-  opts?: { onProgress?: (fraction: number) => void; signal?: AbortSignal },
+  opts?: { onProgress?: (fraction: number) => void; signal?: AbortSignal; maxBytes?: number },
   deps: Partial<UploadDeps> = {},
 ): Promise<string> {
-  const { putBlob = api.putBlob, deleteBlob = api.deleteBlob, inspect = inspectImage, cache = blobCache } = deps
-  if (file.size > MAX_ATTACHMENT_BYTES) throw new AttachmentError('size')
-  const id = crypto.randomUUID()
-  const bytes = new Uint8Array(await file.arrayBuffer())
+  const {
+    putBlob = api.putBlob,
+    deleteBlob = api.deleteBlob,
+    inspect = (f: File, kind: 'image' | 'video') => (kind === 'image' ? inspectImage(f) : inspectVideo(f)),
+    upload = uploadFile,
+    cache = blobCache,
+  } = deps
+  if (file.size > (opts?.maxBytes ?? DEFAULT_MAX_UPLOAD_BYTES)) throw new AttachmentError('size')
   const label = (text: string) => text.replace(/[[\]\n\r]/g, ' ').trim()
-  const image = isImage(file.type)
-  const blob = image ? await encryptBlob(dek, id, bytes, file.type) : await encryptBlob(dek, id, bytes, file.type || 'application/octet-stream', file.name)
+  const media = isImage(file.type) ? 'image' : isVideo(file.type) ? 'video' : null
+  // Measured first: it decides how the file is shown, and it never fails the upload.
+  const info: MediaInfo = media && file.size <= MAX_INLINE_BYTES ? await inspect(file, media).catch((): MediaInfo => ({})) : {}
+  // A video this browser can't read (no size) is still kept, as a file to download.
+  const inline = !!media && file.size <= MAX_INLINE_BYTES && (media === 'image' || !!info.size)
   const aborted = () => new DOMException('Aborted', 'AbortError')
   const remove = (blobId: string) => void deleteBlob(blobId).catch(() => {})
-  try {
-    await putBlob(id, blob, opts)
-  } catch (err) {
-    if (opts?.signal?.aborted) remove(id)
-    throw err
-  }
-  if (opts?.signal?.aborted) {
-    remove(id)
-    throw aborted()
-  }
-  if (!image) return `[${label(file.name) || 'file'} (${formatBytes(file.size)})](${attachmentUrl(id)})`
 
-  const { size, thumb } = await inspect(file, bytes).catch((): ImageInfo => ({}))
+  const { id } = await upload(dek, file, { name: file.name, type: file.type || 'application/octet-stream', onProgress: opts?.onProgress, signal: opts?.signal })
+  if (!inline) return `[${label(file.name) || 'file'} (${formatBytes(file.size)})](${attachmentUrl(id, undefined, undefined, { v2: true })})`
+
   let thumbId: string | undefined
-  if (thumb) {
+  if (info.thumb) {
     const candidate = crypto.randomUUID()
     try {
-      const small = await encryptBlob(dek, candidate, thumb.bytes, thumb.type)
+      const small = await encryptBlob(dek, candidate, info.thumb.bytes, info.thumb.type)
       await putBlob(candidate, small, opts?.signal ? { signal: opts.signal } : undefined)
       await cache.put(candidate, small, 'thumb')
       thumbId = candidate
@@ -362,16 +535,16 @@ export async function uploadAttachment(
     if (opts?.signal?.aborted) {
       remove(id)
       remove(candidate)
-      void cache.delete([candidate])
+      void cache.delete([candidate, id])
       throw aborted()
     }
   }
-  await cache.put(id, blob, 'full') // shows offline from now on
   urls.set(id, Promise.resolve(URL.createObjectURL(file))) // no need to download what we just sent
-  return `![${imageAlt(file.name)}](${attachmentUrl(id, size, thumbId)})`
+  const motion: Motion | undefined = media === 'video' ? 'video' : info.animated ? 'anim' : undefined
+  return `![${imageAlt(file.name)}](${attachmentUrl(id, info.size, thumbId, { v2: true, motion })})`
 }
 
-/** Best-effort removal of blobs that no note refers to any more, from the server and this device. */
+/** Best-effort removal of attachments that no note refers to any more, from the server and this device. Either format. */
 export function deleteAttachments(ids: string[], deps: { deleteBlob: (id: string) => Promise<void>; cache: Pick<BlobCache, 'delete'> } = { deleteBlob: api.deleteBlob, cache: blobCache }) {
   void deps.cache.delete(ids)
   for (const id of ids) {
@@ -387,31 +560,30 @@ export interface AttachmentsState {
   dek: CryptoKey
   /** False when the deployment has no attachment storage: existing links still render if they can. */
   enabled: boolean
+  /** Largest file the deployment takes, before encryption. */
+  maxBytes: number
 }
 
 export const AttachmentsContext = createContext<AttachmentsState | null>(null)
 export const useAttachments = () => useContext(AttachmentsContext)
 
-/** An attachment inside rendered Markdown. */
-export function AttachmentImage({ id, alt, width, height }: { id: string; alt?: string; width?: number; height?: number }) {
-  const dek = useAttachments()?.dek
+/** Load something for display and say why it failed; tries again when the connection comes back. */
+function useLoaded(load: (() => Promise<string>) | null, deps: unknown[]) {
   const [state, setState] = useState<{ url?: string; failure?: ImageFailure }>({})
   const [attempt, setAttempt] = useState(0)
   const retry = () => setAttempt((n) => n + 1)
-
   useEffect(() => {
-    if (!dek) return setState({ failure: 'undecryptable' })
+    if (!load) return
     let live = true
     setState({})
-    attachmentObjectUrl(dek, id).then(
+    load().then(
       (url) => live && setState({ url }),
       (err) => live && setState({ failure: err instanceof ImageLoadError ? err.reason : 'network' }),
     )
     return () => {
       live = false
     }
-  }, [dek, id, attempt])
-
+  }, [...deps, attempt, !!load]) // eslint-disable-line react-hooks/exhaustive-deps
   // Offline: load again as soon as the connection is back.
   const offline = state.failure === 'offline'
   useEffect(() => {
@@ -419,46 +591,139 @@ export function AttachmentImage({ id, alt, width, height }: { id: string; alt?: 
     window.addEventListener('online', retry)
     return () => window.removeEventListener('online', retry)
   }, [offline])
-
-  if (state.url) return <img src={state.url} alt={alt ?? ''} draggable={false} width={width} height={height} />
-  return <ImagePlaceholder state={state.failure ?? 'loading'} alt={alt} width={width} height={height} onRetry={retry} />
+  return { ...state, retry }
 }
 
-/** Download, decrypt and save a file attachment. `label` names it when the file carries no name. Throws when it can't be loaded. */
-export async function downloadAttachment(dek: CryptoKey, id: string, label: string): Promise<void> {
-  const file = await loadAttachment(dek, id)
+/** An image attachment, shown whole. */
+export function AttachmentImage({ id, v2 = false, alt, width, height }: { id: string; v2?: boolean; alt?: string; width?: number; height?: number }) {
+  const dek = useAttachments()?.dek
+  const { url, failure, retry } = useLoaded(dek ? () => mediaUrl(dek, { id, v2 }) : null, [dek, id, v2])
+  if (!dek) return <ImagePlaceholder state="undecryptable" alt={alt} width={width} height={height} />
+  if (url) return <img src={url} alt={alt ?? ''} draggable={false} width={width} height={height} />
+  return <ImagePlaceholder state={failure ?? 'loading'} alt={alt} width={width} height={height} onRetry={retry} />
+}
+
+/**
+ * An attachment inside rendered Markdown: an image, an animated image or a short video.
+ * `preview` (a card on the board, a grid): something that moves shows its still frame with a
+ * badge and plays while the pointer is over it. In a note it plays on its own, unless the
+ * system asks for reduced motion; then it waits for a click.
+ */
+export function AttachmentMedia({ src, alt, preview = false }: { src: string; alt?: string; preview?: boolean }) {
+  const ref = attachmentRef(src)
+  const size = attachmentSize(src)
+  const motion = attachmentMotion(src)
+  if (!ref) return null
+  if (!motion) return <AttachmentImage id={ref.id} v2={ref.v2} alt={alt} width={size?.w} height={size?.h} />
+  return <MovingMedia src={src} motion={motion} alt={alt} size={size} preview={preview} />
+}
+
+function MovingMedia({ src, motion, alt, size, preview }: { src: string; motion: Motion; alt?: string; size: { w: number; h: number } | null; preview: boolean }) {
+  const { t } = useI18n()
+  const dek = useAttachments()?.dek
+  const [playing, setPlaying] = useState(() => !preview && !prefersReducedMotion())
+  const still = useLoaded(dek && attachmentThumbId(src) ? () => gridObjectUrl(dek, src) : null, [dek, src])
+  const full = useLoaded(dek && playing ? () => mediaObjectUrl(dek, src) : null, [dek, src, playing])
+  const box = { aspectRatio: `${size?.w ?? 16} / ${size?.h ?? 9}`, width: `min(100%, ${size ? `${size.w}px` : '32rem'})` }
+  const hover = preview ? { onPointerEnter: () => setPlaying(true), onPointerLeave: () => setPlaying(false) } : {}
+  const picture = playing && full.url ? full.url : still.url
+  const failure = full.failure ?? (!still.url && !attachmentThumbId(src) && !playing ? undefined : still.failure)
+
+  if (!dek) return <ImagePlaceholder state="undecryptable" alt={alt} width={size?.w} height={size?.h} />
+  return (
+    <span className="relative block overflow-hidden rounded-md bg-foreground/[0.07]" style={box} {...hover}>
+      {motion === 'video' && playing && full.url ? (
+        <video
+          src={full.url}
+          poster={still.url}
+          muted
+          loop
+          playsInline
+          autoPlay
+          controls={!preview}
+          aria-label={alt}
+          className="absolute inset-0 size-full object-contain"
+          onClick={(e) => e.stopPropagation()}
+        />
+      ) : picture ? (
+        <img src={picture} alt={alt ?? ''} draggable={false} className="absolute inset-0 size-full object-contain" />
+      ) : (
+        <ImagePlaceholder fill state={failure ?? 'loading'} alt={alt} onRetry={() => (full.retry(), still.retry())} />
+      )}
+      {!(playing && full.url) && (
+        <button
+          type="button"
+          // On a card a click opens the note; the badge only says what this is.
+          tabIndex={preview ? -1 : 0}
+          aria-label={motion === 'video' ? t('att.playVideo') : t('att.playAnimation')}
+          onClick={(e) => {
+            if (preview) return
+            e.stopPropagation()
+            setPlaying(true)
+          }}
+          className={cn(
+            'absolute bottom-2 left-2 flex h-6 items-center gap-1 rounded-full bg-black/60 px-2 text-[11px] font-semibold tracking-wide text-white backdrop-blur-sm',
+            preview && 'pointer-events-none',
+          )}
+        >
+          {motion === 'video' ? <Play className="size-3 fill-current" aria-hidden /> : 'GIF'}
+        </button>
+      )}
+      {motion === 'anim' && playing && full.url && !preview && (
+        <button
+          type="button"
+          aria-label={t('att.pause')}
+          onClick={(e) => (e.stopPropagation(), setPlaying(false))}
+          className="absolute inset-0 cursor-pointer"
+        />
+      )}
+    </span>
+  )
+}
+
+/**
+ * Download, decrypt and save a file attachment. `label` names it when the file carries no name.
+ * A v2 file is decrypted as it arrives. Throws when it can't be loaded; false when the user
+ * cancelled the save dialog.
+ */
+export async function downloadAttachment(dek: CryptoKey, ref: string | AttachmentRef, label: string, onProgress?: (f: number) => void): Promise<boolean> {
+  const fallback = label.replace(/\s*\([^()]*\)\s*$/, '')
+  const r = typeof ref === 'string' ? { id: ref, v2: false } : ref
+  if (r.v2) return saveFile(dek, r.id, fallback, { onProgress })
+  const file = await loadAttachment(dek, r)
   // Always saved as a download with a neutral type: a decrypted file never opens inside the app's origin.
-  downloadFile(attachmentDownloadName(file, label.replace(/\s*\([^()]*\)\s*$/, '')), file.bytes, 'application/octet-stream')
+  downloadFile(attachmentDownloadName(file, fallback), file.bytes, 'application/octet-stream')
+  return true
 }
 
 /**
  * A file attachment inside rendered Markdown: a chip showing the link's text (name and size).
  * Clicking it downloads, decrypts and saves the file under the name stored inside it.
  */
-export function AttachmentFile({ id, children }: { id: string; children?: ReactNode }) {
+export function AttachmentFile({ id, v2 = false, children }: { id: string; v2?: boolean; children?: ReactNode }) {
   const { t } = useI18n()
   const dek = useAttachments()?.dek
-  const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState<number | null>(null)
 
   const download = async (label: string) => {
-    if (!dek || busy) return
-    setBusy(true)
+    if (!dek || progress !== null) return
+    setProgress(0)
     try {
-      await downloadAttachment(dek, id, label)
-    } catch {
-      toast.error(t('att.downloadFailed'))
+      await downloadAttachment(dek, { id, v2 }, label, (f) => setProgress(f))
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === 'AbortError')) toast.error(t('att.downloadFailed'))
     } finally {
-      setBusy(false)
+      setProgress(null)
     }
   }
 
   return (
     <button
       type="button"
-      className="inline-flex max-w-full items-center gap-1.5 rounded-md bg-foreground/[0.07] px-2 py-1 align-middle text-sm hover:bg-foreground/[0.12] disabled:opacity-60"
+      className="relative inline-flex max-w-full items-center gap-1.5 overflow-hidden rounded-md bg-foreground/[0.07] px-2 py-1 align-middle text-sm hover:bg-foreground/[0.12] disabled:opacity-60"
       title={t('att.download')}
       disabled={!dek}
-      aria-busy={busy}
+      aria-busy={progress !== null}
       onClick={(e) => {
         e.stopPropagation()
         void download(e.currentTarget.textContent ?? '')
@@ -466,6 +731,13 @@ export function AttachmentFile({ id, children }: { id: string; children?: ReactN
     >
       <Paperclip className="size-3.5 shrink-0" aria-hidden />
       <span className="truncate">{children}</span>
+      {progress !== null && (
+        <span className="absolute inset-x-0 bottom-0 h-0.5 bg-foreground/10" role="progressbar" aria-label={t('att.downloading')} aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100}>
+          <span className="block h-full bg-primary transition-[width]" style={{ width: `${Math.round(progress * 100)}%` }} />
+        </span>
+      )}
     </button>
   )
 }
+
+export { FileFormatError }

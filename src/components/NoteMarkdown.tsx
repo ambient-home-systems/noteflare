@@ -3,7 +3,7 @@ import { Markdown, type MarkdownComponents } from '@tanstack/markdown/react'
 import { cn } from '@/lib/utils'
 import { useI18n } from '@/i18n'
 import { highlightCode } from '@/lib/highlight'
-import { AttachmentFile, AttachmentImage, attachmentIdOf, attachmentSize } from '@/lib/attachments'
+import { AttachmentFile, AttachmentMedia, attachmentRef } from '@/lib/attachments'
 
 interface Props {
   source: string
@@ -16,23 +16,29 @@ interface Props {
    * and links to attachments stay plain links.
    */
   images?: boolean
+  /** On a card: animated images and videos show a still frame and play while hovered. */
+  preview?: boolean
 }
 
 /**
  * Renders Markdown with TanStack Markdown. The library escapes raw HTML and drops
  * executable URLs (javascript:…) by default, so no extra sanitizing step is needed.
  */
-export const NoteMarkdown = memo(function NoteMarkdown({ source, onToggleTask, className, images = true }: Props) {
+export const NoteMarkdown = memo(function NoteMarkdown({ source, onToggleTask, className, images = true, preview = false }: Props) {
   const { t } = useI18n()
   let taskIndex = 0 // render order matches source order
 
   const components: MarkdownComponents = {
-    a: (props: ComponentProps<'a'>) =>
-      images && attachmentIdOf(props.href) ? (
-        <AttachmentFile id={attachmentIdOf(props.href)!}>{props.children}</AttachmentFile>
+    a: (props: ComponentProps<'a'>) => {
+      const file = images ? attachmentRef(props.href) : null
+      return file ? (
+        <AttachmentFile id={file.id} v2={file.v2}>
+          {props.children}
+        </AttachmentFile>
       ) : (
         <a {...props} target="_blank" rel="noopener noreferrer nofollow" onClick={(e) => e.stopPropagation()} />
-      ),
+      )
+    },
     input: (props: ComponentProps<'input'>) => {
       if (props.type !== 'checkbox') return <input {...props} />
       const index = taskIndex++
@@ -48,8 +54,8 @@ export const NoteMarkdown = memo(function NoteMarkdown({ source, onToggleTask, c
       )
     },
     img: (props: ComponentProps<'img'>) =>
-      images && attachmentIdOf(props.src) ? (
-        <AttachmentImage id={attachmentIdOf(props.src)!} alt={props.alt} width={attachmentSize(props.src)?.w} height={attachmentSize(props.src)?.h} />
+      images && attachmentRef(props.src) ? (
+        <AttachmentMedia src={props.src!} alt={props.alt} preview={preview} />
       ) : images ? (
         <img {...props} loading="lazy" referrerPolicy="no-referrer" draggable={false} />
       ) : props.alt ? (

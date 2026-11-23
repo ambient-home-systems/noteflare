@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Paperclip, StickyNote } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Paperclip, Play, StickyNote } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
@@ -12,8 +12,9 @@ import {
 import { Segmented } from '@/components/ui/segmented'
 import { useI18n } from '@/i18n'
 import {
-  AttachmentImage,
-  attachmentSize,
+  AttachmentMedia,
+  attachmentMotion,
+  attachmentRef,
   downloadAttachment,
   gridObjectUrl,
   ImageLoadError,
@@ -70,6 +71,7 @@ function LibraryTile({ item, onOpen }: { item: LibraryItem; onOpen: () => void }
   const [state, setState] = useState<{ url?: string; failure?: ImageFailure }>({})
   const [attempt, setAttempt] = useState(0)
   const retry = () => setAttempt((n) => n + 1)
+  const motion = attachmentMotion(item.src)
 
   useEffect(() => {
     if (!ref.current) return
@@ -121,6 +123,11 @@ function LibraryTile({ item, onOpen }: { item: LibraryItem; onOpen: () => void }
       ) : (
         <ImagePlaceholder fill state={state.failure ?? 'loading'} alt={item.name} onRetry={retry} />
       )}
+      {motion && (
+        <span className="pointer-events-none absolute bottom-1.5 left-1.5 flex h-5 items-center rounded-full bg-black/60 px-1.5 text-[10px] font-semibold tracking-wide text-white">
+          {motion === 'video' ? <Play className="size-2.5 fill-current" aria-label={t('att.video')} /> : 'GIF'}
+        </span>
+      )}
     </div>
   )
 }
@@ -134,7 +141,7 @@ function FileRow({ item, onOpenNote }: { item: LibraryItem; onOpenNote: (id: str
     if (!dek || busy) return
     setBusy(true)
     try {
-      await downloadAttachment(dek, item.id, item.name)
+      await downloadAttachment(dek, attachmentRef(item.src) ?? item.id, item.name)
     } catch {
       toast.error(t('att.downloadFailed'))
     } finally {
@@ -291,13 +298,7 @@ export function ImageLibrary({
           >
             <DialogTitle className="truncate pr-10 text-base">{current.name || t('lib.image')}</DialogTitle>
             <div className="grid min-h-40 place-items-center [&_img]:h-auto [&_img]:max-h-[70dvh] [&_img]:w-auto [&_img]:max-w-full [&_img]:rounded-md [&_img]:object-contain">
-              <AttachmentImage
-                key={current.id}
-                id={current.id}
-                alt={current.name}
-                width={attachmentSize(current.src)?.w}
-                height={attachmentSize(current.src)?.h}
-              />
+              <AttachmentMedia key={current.id} src={current.src} alt={current.name} />
             </div>
             <div className="flex items-center gap-2">
               <Button variant="ghost" size="icon" aria-label={t('lib.prev')} disabled={index <= 0} onClick={prev}>

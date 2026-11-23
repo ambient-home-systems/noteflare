@@ -11,9 +11,14 @@ import {
   attachmentThumbId,
   attachmentUrl,
   deleteAttachments,
+  attachmentMotion,
+  attachmentRef,
+  attachmentRefs,
   gridSource,
+  isAnimatedImage,
   loadGridImage,
   loadImage,
+  loadMedia,
   rewriteAttachments,
   unusedAttachments,
   uploadAttachment,
@@ -21,7 +26,9 @@ import {
 import { ApiError } from '../src/lib/api'
 import { markdownEntries } from '../src/lib/exportNotes'
 import { emptyNote } from '../src/lib/noteModel'
+import { loadFile, uploadFile } from '../src/lib/files'
 import { MAX_ATTACHMENT_BYTES } from '../shared/types'
+import { scanLibrary } from '../src/lib/library'
 
 // Only exists inside the Workers runtime.
 vi.mock('cloudflare:workers', () => ({ DurableObject: class {} }))
@@ -293,10 +300,21 @@ describe('attachment links with a size fragment', () => {
 describe('thumbnails', () => {
   /** A server and a device cache that only remember what they were given. */
   const world = () => {
+    /** Small one-piece blobs (thumbnails, still frames). */
     const server = new Map<string, Uint8Array>()
+    /** Files in format v2, as the server keeps them: key and header beside the ciphertext. */
+    const files = new Map<string, { key: string; header: string; data: Uint8Array }>()
+    const pending = new Map<string, { key: string; header: string; parts: Uint8Array[] }>()
     const device = new Map<string, string>()
+    const getFile = async (id: string) => {
+      const f = files.get(id)
+      if (!f) throw new ApiError(404, null)
+      return new Response(f.data as Uint8Array<ArrayBuffer>, { headers: { 'X-File-Key': f.key, 'X-File-Header': f.header } })
+    }
     return {
       server,
+      files,
+      getFile,
       device,
       failPut: (_id: string) => false,
       deps(info: { size?: { w: number; h: number }; thumb?: { bytes: Uint8Array; type: string } } | Error) {
@@ -305,11 +323,24 @@ describe('thumbnails', () => {
             if (this.failPut(id)) throw new ApiError(500, null)
             server.set(id, data)
           },
-          deleteBlob: async (id: string) => void server.delete(id),
+          deleteBlob: async (id: string) => void (server.delete(id), files.delete(id)),
           inspect: async () => {
             if (info instanceof Error) throw info
             return info
           },
+          upload: (dek: CryptoKey, file: Blob, opts?: Parameters<typeof uploadFile>[2]) =>
+            uploadFile(dek, file, opts, {
+              createFile: async (b) => (pending.set(b.id, { key: b.key, header: b.header, parts: [] }), { id: b.id, partSize: 1 << 20, parts: 1 }),
+              putFilePart: async (id, n, data) => (pending.get(id)!.parts.push(data.slice()), { n, etag: `e${n}` }),
+              completeFile: async (id) => {
+                const p = pending.get(id)!
+                files.set(id, { key: p.key, header: p.header, data: new Uint8Array(await new Blob(p.parts as Uint8Array<ArrayBuffer>[]).arrayBuffer()) })
+                return { id, size: 0 }
+              },
+              deleteFile: async (id) => void files.delete(id),
+              cache: { put: async (id: string, _data: Uint8Array, kind: string) => void device.set(id, kind) },
+              sleep: async () => {},
+            }),
           cache: {
             put: async (id: string, _data: Uint8Array, kind: string) => void device.set(id, kind),
             delete: async (ids: string[]) => ids.forEach((id) => device.delete(id)),
@@ -322,16 +353,21 @@ describe('thumbnails', () => {
   const srcOf = (markdown: string) => /\]\((.*)\)$/.exec(markdown)![1]
   const settle = () => new Promise((r) => setTimeout(r, 0))
 
-  it('stores the image and its thumbnail as two encrypted blobs and names the thumbnail in the link', async () => {
+  it('stores the image as a file and its thumbnail as a small blob, and names the thumbnail in the link', async () => {
     const { dek } = await createVault('passphrase')
     const w = world()
     const src = srcOf(await uploadAttachment(dek, photo(), undefined, w.deps({ size: { w: 800, h: 600 }, thumb: { bytes: bytes('SMALL'), type: 'image/webp' } })))
     const id = attachmentIdOf(src)!
     const thumb = attachmentThumbId(src)!
+    expect(src.startsWith(`/api/files/${id}#`)).toBe(true)
     expect(thumb).not.toBe(id)
-    expect([...w.server.keys()].sort()).toEqual([id, thumb].sort())
+    expect([...w.files.keys()]).toEqual([id])
+    expect([...w.server.keys()]).toEqual([thumb])
     expect(attachmentSize(src)).toEqual({ w: 800, h: 600 })
-    expect(text((await decryptBlob(dek, id, w.server.get(id)!)).bytes)).toBe('FULL-IMAGE')
+    const noCache = { get: async () => null, put: async () => {}, delete: async () => {} }
+    const full = await loadFile(dek, id, { getFile: w.getFile, cache: noCache })
+    expect(text(full.bytes)).toBe('FULL-IMAGE')
+    expect(full.header).toMatchObject({ name: 'holiday.png', type: 'image/png' })
     const small = await decryptBlob(dek, thumb, w.server.get(thumb)!)
     expect(small.type).toBe('image/webp')
     expect(text(small.bytes)).toBe('SMALL')
@@ -344,7 +380,7 @@ describe('thumbnails', () => {
   it('still gives a working link when the thumbnail cannot be made or stored', async () => {
     const { dek } = await createVault('passphrase')
     const cases = [world(), world(), world()]
-    cases[2].failPut = (id) => cases[2].server.size > 0 && !cases[2].server.has(id) // the second blob fails
+    cases[2].failPut = () => true // the thumbnail can't be stored
     const links = [
       await uploadAttachment(dek, photo(), undefined, cases[0].deps(new Error('no canvas'))),
       await uploadAttachment(dek, photo(), undefined, cases[1].deps({ size: { w: 100, h: 50 } })),
@@ -354,18 +390,20 @@ describe('thumbnails', () => {
       const src = srcOf(link)
       const id = attachmentIdOf(src)!
       expect(attachmentThumbId(src)).toBeNull()
-      expect([...cases[i].server.keys()]).toEqual([id])
-      expect(gridSource(src)).toEqual({ id, kind: 'full', full: id })
+      expect([...cases[i].server.keys()]).toEqual([])
+      expect([...cases[i].files.keys()]).toEqual([id])
+      expect(gridSource(src)).toEqual({ id, kind: 'full', full: id, fullV2: true })
     }
   }, 30_000)
 
   it('uses the full image for a link without a thumbnail, or whose thumbnail is gone', async () => {
     const { dek } = await createVault('passphrase')
     const plain = `/api/blobs/${ID_A}`
-    expect(gridSource(plain)).toEqual({ id: ID_A, kind: 'full', full: ID_A })
-    expect(gridSource(`${plain}#w=8&h=6`)).toEqual({ id: ID_A, kind: 'full', full: ID_A })
-    expect(gridSource(`${plain}#w=8&h=6&t=not-an-id`)).toEqual({ id: ID_A, kind: 'full', full: ID_A })
-    expect(gridSource(`${plain}#w=8&h=6&t=${ID_B}`)).toEqual({ id: ID_B, kind: 'thumb', full: ID_A })
+    expect(gridSource(plain)).toEqual({ id: ID_A, kind: 'full', full: ID_A, fullV2: false })
+    expect(gridSource(`${plain}#w=8&h=6`)).toEqual({ id: ID_A, kind: 'full', full: ID_A, fullV2: false })
+    expect(gridSource(`${plain}#w=8&h=6&t=not-an-id`)).toEqual({ id: ID_A, kind: 'full', full: ID_A, fullV2: false })
+    expect(gridSource(`${plain}#w=8&h=6&t=${ID_B}`)).toEqual({ id: ID_B, kind: 'thumb', full: ID_A, fullV2: false })
+    expect(gridSource(`/api/files/${ID_A}#t=${ID_B}`)).toEqual({ id: ID_B, kind: 'thumb', full: ID_A, fullV2: true })
     expect(gridSource('https://example.com/a.png')).toBeNull()
     expect(attachmentUrl(ID_A, { w: 8, h: 6 }, ID_B)).toBe(`${plain}#w=8&h=6&t=${ID_B}`)
     expect(attachmentUrl(ID_A, undefined, ID_B)).toBe(`${plain}#t=${ID_B}`)
@@ -404,4 +442,73 @@ describe('thumbnails', () => {
     expect(w.server.size).toBe(0)
     expect(w.device.size).toBe(0)
   })
+})
+
+describe('format v2 links, moving pictures and video', () => {
+  const file = `/api/files/${ID_A}`
+  it('reads both formats from a link, with what the fragment says', () => {
+    expect(attachmentRef(file)).toEqual({ id: ID_A, v2: true })
+    expect(attachmentRef(`/api/blobs/${ID_A}`)).toEqual({ id: ID_A, v2: false })
+    expect(attachmentRef(`/api/files/${ID_A}/x`)).toBeNull()
+    expect(attachmentRef(`https://evil.example/api/files/${ID_A}`)).toBeNull()
+    expect(attachmentUrl(ID_A, { w: 4, h: 3 }, ID_B, { v2: true, motion: 'video' })).toBe(`${file}#w=4&h=3&t=${ID_B}&video=1`)
+    expect(attachmentUrl(ID_A, undefined, ID_B, { v2: true, motion: 'anim' })).toBe(`${file}#t=${ID_B}&anim=1`)
+    expect(attachmentMotion(`${file}#t=${ID_B}&anim=1`)).toBe('anim')
+    expect(attachmentMotion(`${file}#w=4&h=3&video=1`)).toBe('video')
+    expect(attachmentMotion(`${file}#w=4&h=3`)).toBeNull()
+    expect(attachmentSize(`${file}#w=4&h=3&video=1`)).toEqual({ w: 4, h: 3 })
+    expect(attachmentThumbId(`${file}#t=${ID_B}&anim=1`)).toBe(ID_B)
+  })
+
+  it('finds, keeps alive and rewrites files like blobs', () => {
+    const body = `![clip](${file}#w=4&h=3&t=${ID_B}&video=1) and [old](/api/blobs/${ID_B})`
+    expect(attachmentRefs(body)).toEqual([{ id: ID_A, v2: true }, { id: ID_B, v2: false }])
+    expect(attachmentBlobIds(body)).toEqual([ID_A, ID_B])
+    expect(rewriteAttachments(body, (id) => (id === ID_A ? 'clip.mp4' : undefined))).toBe(`![clip](clip.mp4) and [old](/api/blobs/${ID_B})`)
+    const lib = scanLibrary([{ ...emptyNote(), title: 'N', body: `${body}\n[report.pdf (300 MB)](${file})` }])
+    expect(lib.images.map((i) => i.src)).toEqual([`${file}#w=4&h=3&t=${ID_B}&video=1`])
+    expect(lib.files.map((i) => [i.name, i.size])).toEqual([
+      ['old', null],
+      ['report.pdf', '300 MB'],
+    ])
+  })
+
+  it('tells animated GIF, APNG and WebP from still ones by their first bytes', () => {
+    const frame = [0x21, 0xf9, 0x04, 0, 0, 0, 0, 0x00]
+    expect(isAnimatedImage('image/gif', new Uint8Array([...frame, 1, 2, ...frame, 3]))).toBe(true)
+    expect(isAnimatedImage('image/gif', new Uint8Array([...frame, 1, 2, 3]))).toBe(false)
+    const chunk = (type: string, length = 0) => [0, 0, 0, length, ...[...type].map((c) => c.charCodeAt(0)), ...new Array(length + 4).fill(0)]
+    const png = (...chunks: number[][]) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...chunks.flat()])
+    expect(isAnimatedImage('image/png', png(chunk('IHDR', 13), chunk('acTL', 8), chunk('IDAT', 2)))).toBe(true)
+    expect(isAnimatedImage('image/png', png(chunk('IHDR', 13), chunk('IDAT', 2), chunk('acTL', 8)))).toBe(false)
+    const webp = (flags: number) => new Uint8Array([...'RIFF'].map((c) => c.charCodeAt(0)).concat([0, 0, 0, 0], [...'WEBPVP8X'].map((c) => c.charCodeAt(0)), [10, 0, 0, 0, flags, 0, 0, 0]))
+    expect(isAnimatedImage('image/webp', webp(0x02))).toBe(true)
+    expect(isAnimatedImage('image/webp', webp(0x10))).toBe(false)
+    expect(isAnimatedImage('image/jpeg', new Uint8Array(30))).toBe(false)
+  })
+
+  it('says why a file could not be shown', async () => {
+    const { dek } = await createVault('passphrase')
+    const cache = { get: async () => null, put: async () => {}, delete: async () => {} }
+    const failing = (err: unknown, online = true) => ({ getFile: () => Promise.reject(err), cache, online: () => online })
+    await expect(loadMedia(dek, ID_A, failing(new ApiError(404, null)))).rejects.toMatchObject({ reason: 'deleted' })
+    await expect(loadMedia(dek, ID_A, failing(new ApiError(501, { error: 'attachments_disabled' })))).rejects.toMatchObject({ reason: 'disabled' })
+    await expect(loadMedia(dek, ID_A, failing(new TypeError('Failed to fetch'), false))).rejects.toMatchObject({ reason: 'offline' })
+    const garbage = { getFile: async () => new Response('x', { headers: { 'X-File-Key': 'AAAA', 'X-File-Header': 'AAAA' } }), cache }
+    await expect(loadMedia(dek, ID_A, garbage)).rejects.toMatchObject({ reason: 'undecryptable' })
+
+    // A file that isn't an image or a video is never shown, only downloaded.
+    const w = { pending: new Map<string, { key: string; header: string; parts: Uint8Array[] }>(), done: new Map<string, Response>() }
+    const { id } = await uploadFile(dek, new Blob([bytes('%PDF')]), { name: 'a.pdf', type: 'application/pdf' }, {
+      createFile: async (b) => (w.pending.set(b.id, { key: b.key, header: b.header, parts: [] }), { id: b.id, partSize: 1024, parts: 1 }),
+      putFilePart: async (fid, n, data) => (w.pending.get(fid)!.parts.push(data.slice()), { n, etag: 'e' }),
+      completeFile: async (fid) => ({ id: fid, size: 0 }),
+      deleteFile: async () => {},
+      cache: { put: async () => {} },
+      sleep: async () => {},
+    })
+    const p = w.pending.get(id)!
+    const pdf = { getFile: async () => new Response(p.parts[0] as Uint8Array<ArrayBuffer>, { headers: { 'X-File-Key': p.key, 'X-File-Header': p.header } }), cache }
+    await expect(loadMedia(dek, id, pdf)).rejects.toMatchObject({ reason: 'undecryptable' })
+  }, 30_000)
 })
