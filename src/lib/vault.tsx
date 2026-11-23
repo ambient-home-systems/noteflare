@@ -8,6 +8,7 @@ import { transition } from './motion'
 import { watchIdle } from './idleLock'
 import { createVault, newPasskeySalt, rewrapVault, unlockWithPasskey as unwrapWithPasskey, unlockWithPassphrase, unlockWithRecovery, wrapDekForPasskey, WrongSecretError } from './crypto'
 import { createPasskey, getPasskeySecret, passkeysSupported } from './passkeys'
+import { setShareOrigin } from './share'
 
 const IDLE_LOCK_MS = 15 * 60 * 1000
 const SIGN_OUT_CHANNEL = 'noteflare:sign-out'
@@ -110,6 +111,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
         setEmail(me.email)
         setAttachments(!!me.attachments)
         if (Number.isSafeInteger(me.maxUploadBytes) && me.maxUploadBytes > 0) setMaxUploadBytes(me.maxUploadBytes)
+        setShareOrigin(me.shareOrigin)
         if (!me.hasVault) return setStatus('setup')
         await keepRecord(await api.getVault())
         // The demo opens unlocked; its passphrase is shown in the banner for Lock / unlock.

@@ -6,25 +6,29 @@
 	"compatibility_flags": [
 		"nodejs_compat"
 	],
-	// Served only at notes.mallownetwork.com (the deploy creates its DNS record). The
-	// workers.dev address and per-version preview URLs are off: they would be extra
-	// hostnames the Access application doesn't cover.
+	// Served at notes.mallownetwork.com, behind Cloudflare Access, and at share.mallownetwork.com
+	// (SHARE_HOST below), which serves only shared links and must have no Access application.
+	// The deploy creates both DNS records. The workers.dev address and per-version preview URLs
+	// are off: they would be extra hostnames the Access application doesn't cover.
 	"routes": [
 		{
 			"pattern": "notes.mallownetwork.com",
+			"custom_domain": true
+		},
+		{
+			"pattern": "share.mallownetwork.com",
 			"custom_domain": true
 		}
 	],
 	"workers_dev": false,
 	"preview_urls": false,
-	// The React SPA builds into ./dist; the Worker runs first only for /api/*
+	// The React SPA builds into ./dist. The Worker runs first for every path, so the share host
+	// can refuse the app (and its service worker); on the main host it hands non-API paths to the assets.
 	"assets": {
 		"directory": "./dist",
+		"binding": "ASSETS",
 		"not_found_handling": "single-page-application",
-		"run_worker_first": [
-			"/api/*",
-			"/s/*"
-		]
+		"run_worker_first": true
 	},
 	"d1_databases": [
 		{
@@ -84,6 +88,15 @@
 				"limit": 30,
 				"period": 60
 			}
+		},
+		{
+			// Shared links: the public pages' requests, per IP.
+			"name": "SHARE_LIMITER",
+			"namespace_id": "1004",
+			"simple": {
+				"limit": 120,
+				"period": 60
+			}
 		}
 	],
 	"vars": {
@@ -98,7 +111,11 @@
 		"UPDATE_CHECK_REPO": "off",
 		// Largest attachment, in MB before encryption. Uploads go in parts of about 8 MB, so this
 		// isn't bound by Cloudflare's 100 MB request limit; R2's free tier holds 10 GB in all.
-		"MAX_UPLOAD_MB": "250"
+		"MAX_UPLOAD_MB": "250",
+		// Public links (shared notes and files) are served on this hostname only. It must also be
+		// in "routes" above, with no Access application in front of it. Remove both to serve links
+		// on the main host instead.
+		"SHARE_HOST": "share.mallownetwork.com"
 	},
 	// Empty the trash: permanently delete notes trashed more than 30 days ago
 	"triggers": {

@@ -69,6 +69,8 @@ export interface MeResponse {
   attachments: boolean
   /** Largest file this deployment takes, before encryption (MAX_UPLOAD_MB). */
   maxUploadBytes: number
+  /** Where public links point (`https://<SHARE_HOST>`); absent when links use this origin. */
+  shareOrigin?: string
 }
 
 // ---------------------------------------------------------------- API tokens
@@ -197,6 +199,11 @@ export interface ShareInfo {
   noteId: string
   expiresAt: number | null
   createdAt: number
+  /** Times the page decrypted it (bots that only fetch the page don't count). */
+  views: number
+  lastViewAt: number | null
+  /** The link's key under the data key, so the owner can copy the link again (absent on older links). */
+  ownerKey?: string
 }
 
 export interface CreateShareBody {
@@ -206,7 +213,87 @@ export interface CreateShareBody {
   iv: string // base64
   /** Days until it stops working; null = never. */
   days: 1 | 7 | 30 | null
+  /** base64(iv || AES-GCM(data key, link key)), AAD "sharekey:<id>". Optional. */
+  ownerKey?: string
 }
+
+/** A change to a link: a new expiry (null = never) and, for a file link, a new download limit. */
+export interface UpdateShareBody {
+  expiresAt?: number | null
+  maxDownloads?: number | null
+}
+
+/** One visit to a shared link. No IP address is kept. */
+export interface ShareEvent {
+  at: number
+  kind: 'view' | 'download'
+  /** Two-letter country code from Cloudflare, when known. */
+  country: string | null
+  /** Browser family: Chrome, Safari, Firefox, Edge, Opera, Bot or Other. */
+  browser: string | null
+}
+
+// ---------------------------------------------------------------- file share links
+
+/** The link key when a password protects a file link: PBKDF2-SHA256 over the password. */
+export interface ShareKdf {
+  name: 'PBKDF2-SHA256'
+  salt: string // base64, 16 bytes
+  iterations: number
+}
+
+/** POST /file-shares: a public link to one file (attachment format v2). */
+export interface CreateFileShareBody {
+  /** 11 characters of base64url, chosen by the browser. */
+  id: string
+  fileId: string
+  /** The file key under the link key: base64(iv || AES-GCM), AAD "fileshare:<id>". */
+  key: string
+  /** The link key under the data key (see ShareInfo.ownerKey). Absent for a password link. */
+  ownerKey?: string
+  /** A note to the recipient: base64(iv || AES-GCM(link key, UTF-8)), AAD "fileshare:<id>:message". */
+  message?: string
+  /** Set when the link key comes from a password; the link then carries no key. */
+  kdf?: ShareKdf
+  expiresAt: number | null
+  maxDownloads: number | null
+}
+
+export interface FileShareInfo {
+  id: string
+  fileId: string
+  expiresAt: number | null
+  maxDownloads: number | null
+  downloads: number
+  views: number
+  lastDownloadAt: number | null
+  lastViewAt: number | null
+  createdAt: number
+  password: boolean
+  ownerKey?: string
+}
+
+/** GET /f/:id/info: what the public page needs to show and decrypt the file. */
+export interface PublicFileShare {
+  fileId: string
+  key: string
+  /** The file's encrypted header (name, type, size), under the file key. */
+  header: string
+  message?: string
+  kdf?: ShareKdf
+  /** Encrypted size in bytes. */
+  size: number
+  expiresAt: number | null
+  /** Downloads left before the limit; null without one. */
+  downloadsLeft: number | null
+}
+
+export const MAX_FILE_SHARES_PER_USER = 500
+export const FILE_SHARE_ID_RE = /^[A-Za-z0-9_-]{11}$/
+/** PBKDF2 rounds for a password link (OWASP's figure for SHA-256). */
+export const SHARE_PBKDF2_ITERATIONS = 600_000
+/** Most downloads a file link can allow, short of unlimited. */
+export const MAX_SHARE_DOWNLOADS = 10_000
 
 /** What the public share endpoint returns: ciphertext only. */
 export interface SharedNote {

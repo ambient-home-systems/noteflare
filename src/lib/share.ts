@@ -7,6 +7,7 @@
 import type { CreateShareBody, ShareInfo } from '../../shared/types'
 import { api, ApiError } from './api'
 import { fromB64 as fromStdB64, toB64 as b64 } from './crypto'
+import { sealOwnerKey } from './fileShare'
 
 type Days = CreateShareBody['days']
 
@@ -28,14 +29,16 @@ export interface SealedShare {
  * The id is only an address (8 random bytes); the key is a single-use AES-128-GCM key (16 random bytes).
  * Links made before v0.9 have a 16-byte id and a 32-byte key; openShare and the share page read both.
  */
-export async function sealShare(note: { id: string; title: string; body: string }, days: Days): Promise<SealedShare> {
+export async function sealShare(note: { id: string; title: string; body: string }, days: Days, dek?: CryptoKey): Promise<SealedShare> {
   const id = b64url(crypto.getRandomValues(new Uint8Array(8)))
   const raw = crypto.getRandomValues(new Uint8Array(16))
   const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt'])
   const iv = crypto.getRandomValues(new Uint8Array(12))
   const pt = new TextEncoder().encode(JSON.stringify({ title: note.title, body: note.body }))
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad(id) }, key, pt))
-  return { body: { id, noteId: note.id, ciphertext: b64(ct), iv: b64(iv), days }, key: b64url(raw) }
+  // With the data key, the owner keeps a copy of the link key, to copy the link again later.
+  const ownerKey = dek ? await sealOwnerKey(dek, id, raw) : undefined
+  return { body: { id, noteId: note.id, ciphertext: b64(ct), iv: b64(iv), days, ...(ownerKey && { ownerKey }) }, key: b64url(raw) }
 }
 
 /** Decrypt a shared snapshot (the share page does the same in plain JS). */
@@ -48,13 +51,18 @@ export async function openShare(id: string, key: string, ciphertext: string, iv:
 
 export const shareUrl = (id: string, key: string, origin = location.origin) => `${origin}/s/${id}#${key}`
 
+/** Where public links point: the share host when the deployment has one. Set from /me. */
+let linkOrigin: string | null = null
+export const setShareOrigin = (origin: string | undefined) => void (linkOrigin = origin ?? null)
+export const shareOrigin = () => linkOrigin ?? location.origin
+
 /** Create a link to a note and return it with its info. */
-export async function createShareLink(note: { id: string; title: string; body: string }, days: Days): Promise<{ url: string; info: ShareInfo }> {
+export async function createShareLink(note: { id: string; title: string; body: string }, days: Days, dek?: CryptoKey): Promise<{ url: string; info: ShareInfo }> {
   for (let attempt = 1; ; attempt++) {
-    const sealed = await sealShare(note, days)
+    const sealed = await sealShare(note, days, dek)
     try {
       const info = await api.createShare(sealed.body)
-      return { url: shareUrl(sealed.body.id, sealed.key), info }
+      return { url: shareUrl(sealed.body.id, sealed.key, shareOrigin()), info }
     } catch (e) {
       // The id is taken (the server never overwrites a link): seal again under a new one.
       const taken = e instanceof ApiError && e.status === 409 && (e.body as { error?: string } | null)?.error === 'conflict'
