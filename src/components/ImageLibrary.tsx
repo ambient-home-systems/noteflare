@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Paperclip, Play, StickyNote } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Paperclip, Play, Share2, StickyNote } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
@@ -23,6 +23,7 @@ import {
 import { inView } from '@/lib/inView'
 import { filterLibrary, libraryLabels, type Library, type LibraryItem } from '@/lib/library'
 import { ImagePlaceholder, type ImageFailure } from './ImagePlaceholder'
+import { useFileShare } from './FileShareDialog'
 import type { Note } from '@/lib/noteModel'
 import { cn } from '@/lib/utils'
 
@@ -132,6 +133,19 @@ function LibraryTile({ item, onOpen }: { item: LibraryItem; onOpen: () => void }
   )
 }
 
+/** Share by link: only files in the chunked format have a key of their own to give out. */
+function ShareButton({ item, variant = 'ghost' }: { item: LibraryItem; variant?: 'ghost' | 'outline' }) {
+  const { t } = useI18n()
+  const share = useFileShare()
+  const ref = attachmentRef(item.src)
+  if (!share || !ref?.v2) return null
+  return (
+    <Button variant={variant} size="icon" aria-label={t('fs.share')} title={t('fs.share')} onClick={() => share({ id: ref.id, name: item.name })}>
+      <Share2 />
+    </Button>
+  )
+}
+
 function FileRow({ item, onOpenNote }: { item: LibraryItem; onOpenNote: (id: string) => void }) {
   const { t } = useI18n()
   const dek = useAttachments()?.dek
@@ -168,6 +182,7 @@ function FileRow({ item, onOpenNote }: { item: LibraryItem; onOpenNote: (id: str
           <div className="truncate text-xs text-muted-foreground">{subtext}</div>
         </div>
       </button>
+      <ShareButton item={item} />
       <OpenNote notes={item.notes} onOpen={onOpenNote} />
     </li>
   )
@@ -316,7 +331,8 @@ export function ImageLibrary({
               >
                 <ChevronRight />
               </Button>
-              <div className="ml-auto">
+              <div className="ml-auto flex items-center gap-1">
+                <ShareButton item={current} />
                 <OpenNote
                   notes={current.notes}
                   onOpen={(id) => {
