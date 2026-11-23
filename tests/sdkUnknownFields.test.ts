@@ -45,6 +45,15 @@ describe('SDK: fields from a newer app version', () => {
     expect('extra' in note).toBe(true)
   }, 30_000)
 
+  it('keeps a note’s category when the note is edited', async () => {
+    const { client, write, read } = await setup()
+    const category = '0d2c6f4a-1111-4222-8333-444455556666'
+    await write({ title: 'Old', body: 'milk', color: 'default', labels: [], category })
+    await client.update(ID, { title: 'New' })
+    expect(await read()).toMatchObject({ title: 'New', category })
+    expect((await read()).extra).toBeUndefined()
+  }, 30_000)
+
   it('keeps a change made elsewhere through a 409 retry', async () => {
     const { client, write, read } = await setup()
     await write({ title: 'Groceries', body: 'milk', color: 'default', labels: [], extra })

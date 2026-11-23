@@ -9,6 +9,7 @@ import { NoteMarkdown } from './NoteMarkdown'
 import { NoteActions, PinButton } from './NoteActions'
 import { ReminderMenu } from './ReminderMenu'
 import { colorVar } from './noteColors'
+import { CategoryIcon } from './CategoryIcon'
 import { useI18n } from '@/i18n'
 
 export interface NoteCardProps {
@@ -34,6 +35,8 @@ export interface NoteCardProps {
   /** This card is picked (select mode). */
   selected?: boolean
   onSelect?: (id: string) => void
+  /** The note's category, shown as a chip; left out where the board shows that category already. */
+  category?: Note
 }
 
 export interface ReorderHandlers {
@@ -52,7 +55,7 @@ const isNoteDrag = (e: DragEvent<HTMLElement>) => Array.from(e.dataTransfer.type
 const reveal =
   'opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100'
 
-export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focused, onOpen, onChange, onDeleteForever, onCopy, reorder, dragging, dropTarget, selecting, selected, onSelect }: NoteCardProps) {
+export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focused, onOpen, onChange, onDeleteForever, onCopy, reorder, dragging, dropTarget, selecting, selected, onSelect, category }: NoteCardProps) {
   const { t } = useI18n()
   const activate = () => (selecting ? onSelect?.(note.id) : onOpen(note.id))
   const change = (patch: NotePatch) => onChange(note.id, patch, true)
@@ -75,7 +78,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
 
   useEffect(() => skipWhenOffscreen(cardRef.current!), [])
   // New content, new height: measure before the card may be skipped again.
-  useEffect(() => remeasure(cardRef.current!), [note.title, note.body, note.labels, note.reminder])
+  useEffect(() => remeasure(cardRef.current!), [note.title, note.body, note.labels, note.reminder, category])
 
   const style = {
     background: colorVar(note.color),
@@ -187,8 +190,14 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
           </div>
         )}
 
-        {note.labels.length > 0 && (
+        {(note.labels.length > 0 || category) && (
           <ul className="mt-3 flex flex-wrap gap-1.5">
+            {category && (
+              <li title={category.title} className="flex max-w-full items-center gap-1 truncate rounded-full bg-foreground/[0.07] py-0.5 pr-2 pl-0.5 text-xs font-medium">
+                <CategoryIcon icon={category.icon} color={category.color} className="size-4 rounded-full [&_svg]:size-2.5" />
+                <span className="truncate">{category.title}</span>
+              </li>
+            )}
             {note.labels.map((l) => (
               <li key={l} title={l} className="max-w-full truncate rounded-full bg-foreground/[0.07] px-2 py-0.5 text-xs">
                 {l}

@@ -15,6 +15,9 @@ import { NoteMarkdown } from './NoteMarkdown'
 import { NoteActions, PinButton } from './NoteActions'
 import { ReminderMenu } from './ReminderMenu'
 import { LabelMenu } from './LabelMenu'
+import { CategoryMenu } from './CategoryMenu'
+import { CategoryIcon } from './CategoryIcon'
+import type { Categories } from '@/lib/categories'
 import { ImagePlaceholder } from './ImagePlaceholder'
 import { colorVar } from './noteColors'
 import { AttachmentError, formatBytes, uploadAttachment, useAttachments } from '@/lib/attachments'
@@ -25,6 +28,9 @@ interface Props {
   /** View-transition name shared with the card/button that opened the editor, so it grows out of it. */
   transitionName?: string
   allLabels: string[]
+  categories: Categories
+  /** Make a category with this name; returns its id. */
+  onCreateCategory: (name: string) => string
   /** 'saving' while a change is being encrypted/pushed; 'local' when offline and saved only on this device. */
   saveState: 'saving' | 'local' | 'idle'
   onSave: (note: Note) => void
@@ -36,7 +42,7 @@ interface Props {
 /** Existing notes with text open in reading mode; new and empty ones open for typing. */
 const opensInPreview = (note: Note | null) => !!note?.body && note.version > 0
 
-export function NoteEditor({ note, transitionName, allLabels, saveState, onSave, onClose, onDeleteForever, onCopy }: Props) {
+export function NoteEditor({ note, transitionName, allLabels, categories, onCreateCategory, saveState, onSave, onClose, onDeleteForever, onCopy }: Props) {
   const { t } = useI18n()
   const [draft, setDraft] = useState<Note | null>(note)
   const [preview, setPreview] = useState(() => opensInPreview(note))
@@ -305,8 +311,24 @@ export function NoteEditor({ note, transitionName, allLabels, saveState, onSave,
           </div>
         )}
 
-        {draft.labels.length > 0 && (
+        {(draft.labels.length > 0 || (draft.category && categories.byId.has(draft.category))) && (
           <ul className="flex flex-wrap gap-1.5 px-5 pb-2">
+            {draft.category && categories.byId.has(draft.category) && (() => {
+              const c = categories.byId.get(draft.category)!
+              return (
+                <li className="max-w-full">
+                  <button
+                    type="button"
+                    className="flex max-w-full items-center gap-1 rounded-full bg-foreground/[0.07] py-0.5 pr-2 pl-0.5 text-xs font-medium hover:line-through"
+                    title={t('cat.removeFrom', { name: c.title })}
+                    onClick={() => change({ category: undefined })}
+                  >
+                    <CategoryIcon icon={c.icon} color={c.color} className="size-4 rounded-full [&_svg]:size-2.5" />
+                    <span className="truncate">{c.title}</span>
+                  </button>
+                </li>
+              )
+            })()}
             {draft.labels.map((l) => (
               <li key={l} className="max-w-full">
                 <button
@@ -348,6 +370,9 @@ export function NoteEditor({ note, transitionName, allLabels, saveState, onSave,
 
         <div className="flex flex-wrap items-center gap-0.5 px-3 pb-3 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none] max-sm:border-t max-sm:border-foreground/10 max-sm:pt-2 max-sm:pb-[calc(0.75rem+env(safe-area-inset-bottom))] [html[data-keyboard=open]_&]:pb-2">
           {!draft.trashedAt && <LabelMenu value={draft.labels} allLabels={allLabels} onChange={(labels) => change({ labels })} />}
+          {!draft.trashedAt && (
+            <CategoryMenu value={draft.category} categories={categories} onChange={(category) => change({ category })} onCreate={onCreateCategory} />
+          )}
           <NoteActions
             note={draft}
             onChange={(p) => change(p, 'trashedAt' in p || 'archived' in p)}

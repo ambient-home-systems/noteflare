@@ -15,9 +15,18 @@ export interface Note extends NotePayload {
 
 export type NotePatch = Partial<Omit<Note, 'id' | 'version' | 'createdAt' | 'updatedAt'>>
 
-/** A new note with the same content (new id, not pinned, not trashed, first in its section). */
+/** A new note with the same content (new id, not pinned, not trashed, first in its section, same category). */
 export function copyNote(n: Note): Note {
-  return { ...emptyNote(), title: n.title, body: n.body, color: n.color, labels: [...n.labels], archived: n.archived, ...(n.extra && { extra: n.extra }) }
+  return {
+    ...emptyNote(),
+    title: n.title,
+    body: n.body,
+    color: n.color,
+    labels: [...n.labels],
+    archived: n.archived,
+    ...(n.category && { category: n.category }),
+    ...(n.extra && { extra: n.extra }),
+  }
 }
 
 export function emptyNote(): Note {
@@ -65,7 +74,10 @@ export function contentChanged(a: NotePayload, b: NotePayload) {
     a.body !== b.body ||
     a.color !== b.color ||
     a.labels.join('\u0000') !== b.labels.join('\u0000') ||
-    a.reminder !== b.reminder
+    a.reminder !== b.reminder ||
+    a.category !== b.category ||
+    a.icon !== b.icon ||
+    a.parentId !== b.parentId
   )
 }
 
@@ -77,6 +89,10 @@ export function sameContent(a: Note, b: Note) {
     a.color === b.color &&
     a.labels.join('\u0000') === b.labels.join('\u0000') &&
     a.reminder === b.reminder &&
+    a.kind === b.kind &&
+    a.category === b.category &&
+    a.icon === b.icon &&
+    a.parentId === b.parentId &&
     JSON.stringify(a.extra) === JSON.stringify(b.extra) &&
     a.pinned === b.pinned &&
     a.archived === b.archived &&

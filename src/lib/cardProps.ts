@@ -16,6 +16,8 @@ export interface BoardState {
   reorder?: ReorderHandlers
   /** The unlock animation is still playing. */
   revealing: boolean
+  /** The category chip a note shows: its category item (the same object while it is unchanged), or none. */
+  categoryOf: (note: Note) => Note | undefined
 }
 
 export type CardHandlers = Pick<NoteCardProps, 'onOpen' | 'onChange' | 'onDeleteForever' | 'onCopy'> & { onSelect: (id: string) => void }
@@ -36,6 +38,7 @@ export function cardProps(note: Note, index: number, board: BoardState, handlers
     dropTarget: board.overId === note.id,
     selecting: board.selected !== null,
     selected: board.selected?.has(note.id) ?? false,
+    category: board.categoryOf(note),
     ...handlers,
   }
 }
