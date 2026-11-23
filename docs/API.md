@@ -304,6 +304,7 @@ and unwrap `recoveryDek` the same way.
 - Use a **new random IV for every write**. Never reuse one.
 - The AAD binds the ciphertext to the note id, so content can't be moved between notes.
 - `pinned`, `archived`, `trashedAt`, `position` are plaintext so the server can sort.
+- `trashedAt` is set by the server: send any number to move a note to the trash and `null` to restore it. The server records its own time when the note goes to the trash and keeps it while the note stays there; the daily cron deletes notes 30 days after it.
 
 **Python example** (`pip install argon2-cffi cryptography`)
 
