@@ -6,6 +6,7 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Added
 
+- Categories. Put each note in one, such as Work, Home or Recipes, with a color and an icon, and nest one level of subcategories. Wide screens list them down the side with counts; on phones they're a chip in the filter row. Choosing one shows only its notes, and new notes go into it. Move notes from the editor or several at once from the selection bar. Deleting a category keeps its notes, and Undo brings it all back. Categories are encrypted like notes, kept in backups, and become folders in a Markdown export.
 - Deploys run on GitHub Actions: every pull request is checked, and every change to `main` is checked and deployed, with database migrations applied before the new code goes live. A rollback is one click on the Actions tab.
 
 ### Removed

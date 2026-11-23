@@ -37,8 +37,8 @@ NoteFlare's whole promise is that the server can't read your notes. This file is
 | Visible to the server (and Cloudflare) | Encrypted, never visible |
 | --- | --- |
 | Your Cloudflare Access email | Note titles |
-| How many notes and attachments you have, their ids and ciphertext sizes. An image larger than 400 px is stored as two blobs, the image and a small thumbnail uploaded right after it | Note bodies, attached images, their thumbnails and files |
-| Created/updated timestamps and version numbers | Labels, the name and type of each attachment, and which note an attachment or thumbnail belongs to |
+| How many notes, categories and attachments you have (together: a category looks like a note), their ids and ciphertext sizes. An image larger than 400 px is stored as two blobs, the image and a small thumbnail uploaded right after it | Note bodies, attached images, their thumbnails and files |
+| Created/updated timestamps and version numbers | Labels, categories (names, colors, icons, which note is in which), the name and type of each attachment, and which note an attachment or thumbnail belongs to |
 | Pinned, archived and trashed flags, sort position | Colors |
 | Argon2id salt and parameters, wrapped (encrypted) keys | Your passphrase, recovery code and data key |
 | Passkey names, credential ids and PRF salts | The secret each passkey's PRF returns |

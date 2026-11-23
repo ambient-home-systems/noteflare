@@ -5,7 +5,7 @@ Status: **plan only**, nothing here is built yet. Written 2026-11-23 against ver
 | # | Feature | Size | Needs first |
 | --- | --- | --- | --- |
 | 0 | [Fix first](#0-fix-first) (from the code review): **done** | S–M | — |
-| 1 | [Categories](#1-categories) | M | item kinds |
+| 1 | [Categories](#1-categories): **done** | M | item kinds |
 | 2 | [Bookmarks, managed like linkding](#2-bookmarks-managed-like-linkding) | L | item kinds; categories help |
 | 3 | [Bigger uploads (250 MB) and animated media](#3-bigger-uploads-and-animated-media) | L | file format v2 |
 | 4 | [File share links with download counts and expiry](#4-file-share-links) | M | 3, a share hostname |
@@ -84,6 +84,17 @@ Worth knowing: changing the passphrase re-wraps the data key but doesn't rotate 
 ---
 
 ## 1. Categories
+
+**Done (2026-11-23).** As planned, with these differences and leftovers:
+
+- A category works as a scope rather than a separate view. Choosing one narrows Notes, labels, reminders and Archive to it and its subcategories; Trash stays global. A new note starts in the current category.
+- Categories sort by name. There is no manual order yet.
+- Not done yet:
+  - dragging a card onto a category in the sidebar;
+  - a Markdown import option that turns folders into categories (folders still become labels);
+  - a `category` field in Markdown front matter.
+- Already in: Markdown export writes one folder per category, and restoring an encrypted backup matches categories by name.
+- The "item kinds" groundwork is in. Paged initial sync is still to do before bookmarks.
 
 **What.** Every note (and bookmark) can sit in one category, for example Work, Home or Recipes, with an optional color and icon. Categories nest one level (Work → Clients). Labels stay as they are: free-form tags across categories.
 
