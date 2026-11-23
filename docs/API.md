@@ -195,7 +195,7 @@ never sent automatically by browsers, so this is safe).
 |---|---|---|---|
 | GET | `/health` | none | `{ "ok": true, "api": "v1", "version": "0.1.0" }` |
 | GET | `/openapi.json` | none | OpenAPI 3.1 description |
-| GET | `/me` | read | `{ email, hasVault, auth, scope, attachments }` |
+| GET | `/me` | read | `{ email, hasVault, auth, scope, attachments, maxUploadBytes }` |
 | GET | `/version` | read | `{ version, checkEnabled, latest, updateAvailable, checkedAt }`: this server's version and the newest release (`?refresh=1` skips the 6-hour cache) |
 | GET | `/vault` | read | KDF parameters and wrapped data key (needed to unlock) |
 | GET | `/notes?since=<ms>` | read | Notes with `updatedAt > since`, oldest first; `since=0` returns all. Optional `limit` (1–1000) and `after=<id>` page through them (see Syncing) |
@@ -206,7 +206,13 @@ never sent automatically by browsers, so this is safe).
 | DELETE | `/notes/{id}` | write | Delete forever; the note must already be in the trash |
 | GET | `/blobs/{id}` | read | An encrypted attachment (binary) |
 | PUT | `/blobs/{id}` | write | Store an encrypted attachment: raw bytes, `Content-Type: application/octet-stream`, at most 10 MB before encryption |
-| DELETE | `/blobs/{id}` | write | Delete an attachment |
+| DELETE | `/blobs/{id}` | write | Delete an attachment of either format |
+| POST | `/files` | write | Start storing a file in format v2: `{ id, size, key, header }` → `{ id, partSize, parts }` |
+| PUT | `/files/{id}/parts/{n}` | write | Part n (from 1): exactly `partSize` bytes, the last part what is left → `{ n, etag }` |
+| POST | `/files/{id}/complete` | write | `{ parts: [{ n, etag }, …] }`, every part in order |
+| GET | `/files/{id}` | read | The encrypted file, whole or a `Range`; its key and header in `X-File-Key` / `X-File-Header` |
+| DELETE | `/files/{id}` | write | Delete a file, or cancel its upload |
+| GET | `/storage` | read | `{ used, bucket, freeTier, partial }`: bytes in R2, for a storage meter |
 | GET | `/backups` | read | `{ "backups": [{ "date": "2026-11-16", "size": 12345 }] }`, newest first; empty without the R2 binding |
 | GET | `/backups/{date}` | read | One daily backup (`YYYY-MM-DD`): the encrypted JSON file the app exports. `501` without the R2 binding |
 
@@ -252,6 +258,20 @@ const { bytes, file } = await nf.getAttachment(pdf.id) // file = { name, type }
 With the same bucket, the daily cron saves each user's encrypted backup under `backups/<email>/<date>.json` and keeps the newest 14. They are ciphertext, like `GET /notes`.
 
 The server does not track which note uses which blob. Delete a blob yourself when you delete the last note that refers to it.
+
+### Format v2: large files
+
+The web app uploads everything as format v2, linked as `![alt](/api/files/<id>)` or `[name (size)](/api/files/<id>)`, up to `maxUploadBytes` from `/me` (`MAX_UPLOAD_MB`, 250 MB unless the deployment changes it). The link's fragment may also carry `t=<id>` (a v1 blob with a thumbnail or a still frame) and `anim=1` or `video=1`. Readers ignore what they don't know.
+
+- **Key.** A random 256-bit file key. Stored as `key` = base64 of `iv (12) || AES-256-GCM(file key)` under the data key, AAD `filekey:<id>`.
+- **Header.** UTF-8 JSON `{ "name"?, "type", "size", "chunk" }`, where `size` is the plaintext size and `chunk` the plaintext bytes per chunk (4 MiB). Stored as `header` = base64 of AES-256-GCM under the file key, nonce `00 00 00 01` then 8 zero bytes, AAD `file:<id>:header`.
+- **Body.** The file in chunks of `chunk` bytes (at least one; the last may be shorter or empty). Chunk n is AES-256-GCM under the file key, with nonce = 4 zero bytes then n as a 64-bit big-endian number, and AAD `file:<id>:<n>:1` for the last chunk or `file:<id>:<n>:0` otherwise. The stored object is the chunks back to back, each with its 16-byte tag. A reader knows where each chunk ends from `size` and `chunk`, and must refuse data that ends early or goes on.
+
+Upload: `POST /files`, then the parts, then `complete`. Parts are cut from the ciphertext stream at `partSize` bytes and need not line up with chunks. The SDK reads these files with `nf.getFile(id)` → `{ bytes, header }`. It still uploads with format v1 (`uploadAttachment`, `uploadFile`, up to 10 MB).
+
+```ts
+const { bytes, header } = await nf.getFile(id) // header = { name, type, size, chunk }
+```
 
 ## Syncing
 
