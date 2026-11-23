@@ -6,7 +6,7 @@ Status: **plan only**, nothing here is built yet. Written 2026-11-23 against ver
 | --- | --- | --- | --- |
 | 0 | [Fix first](#0-fix-first) (from the code review) | S–M | — |
 | 1 | [Categories](#1-categories) | M | item kinds |
-| 2 | [Bookmarks, replacing linkding](#2-bookmarks-replacing-linkding) | L | item kinds; categories help |
+| 2 | [Bookmarks, managed like linkding](#2-bookmarks-managed-like-linkding) | L | item kinds; categories help |
 | 3 | [Bigger uploads (250 MB) and animated media](#3-bigger-uploads-and-animated-media) | L | file format v2 |
 | 4 | [File share links with download counts and expiry](#4-file-share-links) | M | 3, a share hostname |
 | 5 | [Notes shared with other people, editable by all](#5-shared-notes-for-several-people) | XL | identity keys; 3 for attachments |
@@ -107,9 +107,9 @@ Worth knowing: changing the passphrase re-wraps the data key but doesn't rotate 
 
 ---
 
-## 2. Bookmarks, replacing linkding
+## 2. Bookmarks, managed like linkding
 
-**Goal.** Everything linkding is used for, inside the same encrypted vault:
+**Goal.** Add, store and manage links the way linkding does, inside the same encrypted vault. Nothing is imported from linkding: bookmarks start fresh here. It covers:
 
 - save a link with a title, description, notes and tags
 - read-later (unread)
@@ -117,7 +117,6 @@ Worth knowing: changing the passphrase re-wraps the data key but doesn't rotate 
 - fast search
 - bulk edit
 - capture from the desktop browser and the phone
-- import the existing linkding bookmarks
 
 **Data.** A bookmark is an encrypted item: `{ kind: 'bookmark', url, title, description, body (your notes, Markdown), labels, category, unread, siteName?, favicon?: fileId, preview?: fileId }`.
 
@@ -159,18 +158,11 @@ Clicking a bookmark opens the site in a new tab with `noopener noreferrer`. Sele
   - Saving would work; "already bookmarked?" checks and listing wouldn't. Only worth it if the extension matters more than the bookmarklet.
   - The extension's source shows the calls it makes: `GET /api/bookmarks/check/?url=`, `POST /api/bookmarks/`, `GET /api/tags/`, `GET /api/user/profile/`, plus get, delete and search on bookmarks. It authenticates with `Authorization: Token <token>`. The exact create fields should be checked against linkding's API docs before building.
 
-**Importing from linkding.**
-
-- In linkding, export bookmarks as HTML (Netscape format, the same file browsers export).
-- Drop it onto the app. A new `src/lib/importBookmarks.ts` keeps URL, title, description, tags and the original date where the file has them, and uses the existing batch import (40 items per request).
-- Look at your own export file first: linkding's docs don't say whether it includes notes and unread/archived state. If they're missing, a one-off CLI import through linkding's API (`noteflare import-linkding --url … --token …`) can bring them across. The CLI already unlocks the vault, so it can encrypt.
-- Check the counts, run in parallel for a week, then switch linkding off.
-
 **Later, optional: archived copies.** Save a copy of the page as an encrypted file: the Worker's fetched HTML, without scripts. Or offer an opt-in link to the Internet Archive, as linkding does.
 
-**Scale.** Several thousand bookmarks are decrypted at unlock along with the notes. Measure with 10 000 items. If unlock gets slow, decrypt bookmarks in the background after the notes. Paged initial sync (foundations) is a must here.
+**Scale.** Bookmarks pile up over the years, and all of them are decrypted at unlock along with the notes. Test with 10 000 generated items. If unlock gets slow, decrypt bookmarks in the background after the notes. Paged initial sync (foundations) is a must here.
 
-**Files.** New: `src/components/Bookmarks.tsx`, `BookmarkEditor.tsx`, `src/lib/bookmarks.ts` (normalize, dedupe, search), `src/lib/importBookmarks.ts`, `worker/unfurl.ts`. Changed: `src/lib/launch.ts`, `public/manifest.webmanifest`, `Notebook.tsx` (the tab), i18n, `SECURITY.md` (the unfurl trade-off). Tests: import parser, URL normalization, unfurl guard rails.
+**Files.** New: `src/components/Bookmarks.tsx`, `BookmarkEditor.tsx`, `src/lib/bookmarks.ts` (normalize, dedupe, search), `worker/unfurl.ts`. Changed: `src/lib/launch.ts`, `public/manifest.webmanifest`, `Notebook.tsx` (the tab), i18n, `SECURITY.md` (the unfurl trade-off). Tests: URL normalization and duplicates, search, unfurl guard rails.
 
 ---
 
