@@ -55,7 +55,29 @@ Details: [SECURITY.md](SECURITY.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE
 2. In `wrangler.jsonc`, set `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and `ALLOWED_EMAILS`, and the custom domain under `routes` with `"workers_dev": false`. Because these are set by hand, the in-app setup screen never turns on.
 3. Run `bun install`, then `bunx wrangler login`, then `bun run deploy` (build → deploy the Worker → apply D1 migrations). The first deploy writes the D1 `database_id` into `wrangler.jsonc`; commit it.
 
-To update: pull, read the diff, then `bun install && bun run test && bun run deploy`. Read the diff before every deploy: the app's JavaScript sees your passphrase, so whoever writes that code can read your notes.
+To update, merge into `main`: GitHub Actions deploys it (below). Read what you merge: the app's JavaScript sees your passphrase, so whoever writes that code can read your notes.
+
+## Deploy with GitHub Actions
+
+`.github/workflows/deploy.yml` runs on GitHub's machines, so nothing needs to run on your own server.
+
+- **Every pull request** is type-checked, tested and built, so problems show up on the pull request before you merge.
+- **Every change to `main`** (a merged pull request) is checked again, then deployed: D1 migrations first, then the Worker. If any check fails, nothing is deployed.
+- **By hand:** on the **Actions** tab, open **Deploy → Run workflow** on `main` and choose **deploy** to redeploy, or **rollback** to put the previous Worker version back. Rollback leaves database migrations applied, which is safe because they only ever add.
+
+Deploys run one at a time, in order. Each one is labelled in Cloudflare with its commit.
+
+### One-time setup
+
+1. **Create a Cloudflare API token.** In the dashboard, go to **My Profile → API Tokens → Create Token**, start from the **Edit Cloudflare Workers** template and add **Account → D1 → Edit**. Limit it to your account and the `mallownetwork.com` zone. If a deploy later fails with a permissions error on the custom domain, also add **Zone → DNS → Edit**.
+2. **Add two repository secrets** under **Settings → Secrets and variables → Actions → New repository secret**:
+   - `CLOUDFLARE_API_TOKEN`: the token.
+   - `CLOUDFLARE_ACCOUNT_ID`: the long hex string after `dash.cloudflare.com/` in the dashboard's address bar.
+3. If workflows don't start, check that Actions is allowed under **Settings → Actions → General**.
+
+Without the secrets, the checks still run, and the deploy job stops with a message saying which secret is missing.
+
+Anyone who can push to `main` or start a workflow in this repository can deploy, so keep write access to yourself. A private repository on GitHub's free plan gets 2,000 Actions minutes a month; a check plus a deploy takes a few minutes.
 
 ## Attachments and backups
 
@@ -67,12 +89,13 @@ Backups are written by the daily cron to `backups/<email>/<date>.json` in the sa
 
 Add a line here for each feature or change, so it's clear what differs from the base version (0.10.0).
 
-- The CI, release and auto-update GitHub workflows and Dependabot were removed.
+- The original CI, release and auto-update GitHub workflows and Dependabot were removed. The only workflow is this copy's own deploy workflow.
 - `wrangler.jsonc` serves the app only at `notes.mallownetwork.com`, with workers.dev and preview URLs off. Access values are set by hand from the Zero Trust application.
 - Encrypted attachments and daily backups are on (R2 bucket `noteflare-attachments`).
 - The release check is off (`UPDATE_CHECK_REPO` is `"off"`), so the Worker makes no outbound requests. The "Update now" button, the donation links and the links to the original project's website are gone. In-app links (source, problem reports, guides) live in `src/lib/links.ts` and point at this repository.
 - `dev.vars.sample` empties the Access values, so local login works even though `wrangler.jsonc` sets them.
 - A new logo (the card stack, see [branding/](branding/)) replaces the note-with-a-cloud, in every icon and screenshot.
+- `.github/workflows/deploy.yml` checks pull requests and deploys `main` with GitHub Actions, applying migrations before the new code goes live.
 
 ## Documentation
 

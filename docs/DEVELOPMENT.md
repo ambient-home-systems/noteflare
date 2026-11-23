@@ -31,7 +31,7 @@ bun run build
 bun run build:client
 ```
 
-`bun run test:critical` runs only the tests whose failure would lose notes or lock you out:
+The Deploy workflow runs the same checks on every pull request and before every deploy. `bun run test:critical` runs only the tests whose failure would lose notes or lock you out:
 
 | Critical test file | A failure means |
 | --- | --- |
@@ -75,7 +75,6 @@ Write what changed under **Unreleased** in `CHANGELOG.md` as you go (Added, Chan
 ```bash
 bun run release -- patch          # or minor, major, or an exact version; add --dry-run to preview
 git commit -am "chore: release vX.Y.Z" && git tag vX.Y.Z && git push && git push origin vX.Y.Z
-bun run deploy
 ```
 
-`bun run release` moves the Unreleased notes under a dated heading and bumps the version in every package. After a deploy, the app compares the version with the one each browser last ran and offers the new notes.
+`bun run release` moves the Unreleased notes under a dated heading and bumps the version in every package. Pushing to `main` deploys it: the Deploy workflow (`.github/workflows/deploy.yml`) checks, applies migrations and deploys the Worker. After a deploy, the app compares the version with the one each browser last ran and offers the new notes.

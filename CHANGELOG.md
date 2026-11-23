@@ -4,6 +4,10 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Added
+
+- Deploys run on GitHub Actions: every pull request is checked, and every change to `main` is checked and deployed, with database migrations applied before the new code goes live. A rollback is one click on the Actions tab.
+
 ### Removed
 
 - The donation link, the "Update now" button and the links to the original project's website. Source and problem reports now open this copy's own repository.
