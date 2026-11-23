@@ -26,6 +26,7 @@ import {
   type Visit,
 } from './fileShares'
 import { fileSharePage } from './fileSharePage'
+import * as spaces from './spaces'
 import {
   BATCH_MAX_BYTES,
   BATCH_MAX_NOTES,
@@ -567,6 +568,48 @@ api.get('/share-events/:id', sessionOnly, async (c) => {
   return events ? c.json(events) : c.json({ error: 'not_found' }, 404)
 })
 
+// ---------- Shared notebooks (web app only; see worker/spaces.ts) ----------
+
+const send = (c: Ctx, r: { status: number; body: unknown }) => (r.status === 204 ? c.body(null, 204) : c.json(r.body, r.status as 200))
+const jsonBody = (c: Ctx) => c.req.json().catch(() => null)
+
+api.get('/keys/me', sessionOnly, async (c) => send(c, await spaces.getMyKey(c.env.DB, c.get('user'))))
+api.put('/keys/me', sessionOnly, async (c) => send(c, await spaces.putMyKey(c.env.DB, c.get('user'), await jsonBody(c))))
+api.get('/keys/:email', sessionOnly, async (c) => send(c, await spaces.getUserKey(c.env.DB, decodeURIComponent(c.req.param('email') ?? ''))))
+
+api.get('/spaces', sessionOnly, async (c) => c.json(await spaces.listSpaces(c.env.DB, c.get('user'))))
+api.post('/spaces', sessionOnly, async (c) => send(c, await spaces.createSpace(c.env.DB, c.get('user'), await jsonBody(c))))
+api.patch('/spaces/:id', sessionOnly, async (c) => send(c, await spaces.updateSpaceMeta(c.env.DB, c.get('user'), c.req.param('id') ?? '', await jsonBody(c))))
+api.delete('/spaces/:id', sessionOnly, async (c) => send(c, await spaces.deleteSpace(c.env.DB, c.get('user'), c.req.param('id') ?? '')))
+api.post('/spaces/:id/members', sessionOnly, async (c) => send(c, await spaces.addMember(c.env.DB, c.get('user'), c.req.param('id') ?? '', await jsonBody(c))))
+// Leaving is DELETE …/members/me; removing someone else is part of a key rotation.
+api.delete('/spaces/:id/members/me', sessionOnly, async (c) => send(c, await spaces.leaveSpace(c.env.DB, c.get('user'), c.req.param('id') ?? '')))
+api.patch('/spaces/:id/members/:email', sessionOnly, async (c) =>
+  send(c, await spaces.setMemberRole(c.env.DB, c.get('user'), c.req.param('id') ?? '', decodeURIComponent(c.req.param('email') ?? ''), await jsonBody(c))),
+)
+api.post('/spaces/:id/rotate', sessionOnly, async (c) => send(c, await spaces.rotateSpace(c.env.DB, c.get('user'), c.req.param('id') ?? '', await jsonBody(c))))
+api.get('/spaces/:id/keys', sessionOnly, async (c) => send(c, await spaces.keyChain(c.env.DB, c.get('user'), c.req.param('id') ?? '')))
+
+api.get('/spaces/:id/items', sessionOnly, async (c) => {
+  const since = Number(c.req.query('since') ?? 0) || 0
+  const limitParam = c.req.query('limit')
+  const after = c.req.query('after')
+  const limit = limitParam === undefined ? null : Number(limitParam)
+  if ((limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > MAX_NOTES_PAGE)) || (after !== undefined && !ID_RE.test(after))) {
+    return c.json({ error: 'bad_request' }, 400)
+  }
+  return send(c, await spaces.listItems(c.env.DB, c.get('user'), c.req.param('id') ?? '', since, limit ? { limit, after } : undefined))
+})
+api.get('/spaces/:id/items/index', sessionOnly, async (c) => send(c, await spaces.itemIndex(c.env.DB, c.get('user'), c.req.param('id') ?? '')))
+api.get('/spaces/:id/items/:item', sessionOnly, async (c) => send(c, await spaces.getItem(c.env.DB, c.get('user'), c.req.param('id') ?? '', c.req.param('item') ?? '')))
+api.put('/spaces/:id/items/:item', sessionOnly, async (c) =>
+  send(c, await spaces.putItem(c.env.DB, c.get('user'), c.req.param('id') ?? '', c.req.param('item') ?? '', await jsonBody(c))),
+)
+api.delete('/spaces/:id/items/:item', sessionOnly, async (c) => send(c, await spaces.deleteItem(c.env.DB, c.get('user'), c.req.param('id') ?? '', c.req.param('item') ?? '')))
+api.put('/spaces/:id/items/:item/flags', sessionOnly, async (c) =>
+  send(c, await spaces.putFlags(c.env.DB, c.get('user'), c.req.param('id') ?? '', c.req.param('item') ?? '', await jsonBody(c))),
+)
+
 // ---------- Bookmarks: what a page is (web app only) ----------
 // The Worker fetches the page for its title, description and icon; it sees the link then and
 // stores nothing. See worker/unfurl.ts for the guard rails.
@@ -978,6 +1021,7 @@ export default {
       .run()
     await purgeShares(env.DB).catch(() => {}) // the shares table may not exist yet
     await purgeFileShares(env.DB).catch(() => {})
+    await spaces.purgeSpaceTrash(env.DB).catch(() => {})
     if (env.ATTACHMENTS) await purgeStaleUploads(env.DB, env.ATTACHMENTS).catch(() => {})
     await runScheduledBackups(env)
   },

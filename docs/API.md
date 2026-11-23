@@ -216,6 +216,8 @@ never sent automatically by browsers, so this is safe).
 | GET | `/backups` | read | `{ "backups": [{ "date": "2026-11-16", "size": 12345 }] }`, newest first; empty without the R2 binding |
 | GET | `/backups/{date}` | read | One daily backup (`YYYY-MM-DD`): the encrypted JSON file the app exports. `501` without the R2 binding |
 
+Identity keys and shared notebooks (`/api/keys/…`, `/api/spaces/…`) are web-app only too: tokens get `403`. The format is in `packages/client/src/keys.ts`.
+
 Shared links are managed by the web app only (`/api/shares`, `/api/file-shares`, `/api/share-events`; Access session; tokens get `403`). Their public side is on the share host and needs no auth:
 
 - `GET /api/share/{id}` returns only `{ ciphertext, iv, expiresAt }` for a note link, or `404` when it is revoked, expired or its note is in the trash.

@@ -6,6 +6,7 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Added
 
+- Account → Your key: the fingerprint of the key that shared notebooks will be encrypted for, to compare with the people you share with. The key is made on your first unlock; sharing notebooks itself comes next.
 - Share files by link. "Share by link" beside a file in a note, in the Files tab or in the image viewer makes a public link on `share.mallownetwork.com` (`SHARE_HOST`). You can set an expiry from 1 hour to never, a download limit, a password and a message. The recipient's browser decrypts the file: the key is in the link, or comes from the password, and never reaches the server. Downloads count against the limit even when two people try at once.
 - Account → Shared links: every note and file link that hasn't expired, with downloads, views, last use and the visit log (country and browser only, no IP address), and Copy, Add 7 days and Revoke.
 - Attachments up to 250 MB (set with `MAX_UPLOAD_MB`). Files are encrypted on your device in 4 MB chunks under a key of their own and uploaded in parts, so a dropped part is retried and memory use stays low; downloads are decrypted as they arrive, straight to disk in Chrome and Edge.

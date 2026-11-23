@@ -337,6 +337,16 @@ Note links get view counts the same way.
 
 ## 5. Shared notes for several people
 
+**In progress.** Three parts:
+
+1. **Keys and storage: done (2026-11-23).**
+   - Identity keys are made on the first unlock and shown under Account → Your key.
+   - Spaces, members, roles and the key rotation that removes members are in place on the Worker, with every write checked against role and key version.
+   - Rotation keeps a key chain: each new key seals the previous one, so remaining members read old notes before they're re-encrypted, without wrapping every old key for every member.
+   - Removing someone happens only through a rotation. Leaving marks the space for the owner's app to rotate.
+2. **Sync:** the engine keeps each space alongside your own notes, with live updates through a Durable Object per space. Not started.
+3. **Screens:** Share with people, members, "Edited by", leave and remove. Not started.
+
 **What.** Share a note, or a whole category as a **shared notebook**, with other people on this deployment. Each person can view or edit. Edits merge like edits from two of your own devices do today, and show up live.
 
 **Who.**

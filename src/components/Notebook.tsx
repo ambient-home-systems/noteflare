@@ -24,6 +24,8 @@ import { PasskeysDialog } from './PasskeysDialog'
 import { StorageDialog } from './StorageDialog'
 import { FileShareContext, FileShareDialog, type ShareableFile } from './FileShareDialog'
 import { SharedLinksDialog } from './SharedLinksDialog'
+import { YourKeyDialog } from './YourKeyDialog'
+import { IdentityContext, useIdentitySetup } from '@/lib/identity'
 import { IntegrationsDialog } from './IntegrationsDialog'
 import { BackupDialog } from './BackupDialog'
 import { AttachmentsContext, clearAttachments, itemBlobIds, uploadAttachment } from '@/lib/attachments'
@@ -99,6 +101,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const [storageOpen, setStorageOpen] = useState(false)
   const [shareFile, setShareFile] = useState<ShareableFile | null>(null)
   const [linksOpen, setLinksOpen] = useState(false)
+  const [keyOpen, setKeyOpen] = useState(false)
+  const identity = useIdentitySetup(dek)
   const [layout, setLayoutState] = useState<Layout>(readLayout)
   // What part of the notebook shows: everything, one category (with its subcategories), or uncategorized.
   const [scope, setScopeState] = useState<Scope>({ kind: 'all' })
@@ -644,6 +648,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
   return (
     <AttachmentsContext.Provider value={attachmentsState}>
+    <IdentityContext.Provider value={identity}>
     <FileShareContext.Provider value={canShareFiles ? setShareFile : null}>
     <TooltipProvider delayDuration={400}>
     <div className="min-h-dvh">
@@ -818,6 +823,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 {passkeySupport && (
                   <DropdownMenuItem onSelect={() => setPkOpen(true)}>
                     <Fingerprint /> {t('nb.passkeys')}
+                  </DropdownMenuItem>
+                )}
+                {import.meta.env.VITE_DEMO !== '1' && (
+                  <DropdownMenuItem onSelect={() => setKeyOpen(true)}>
+                    <KeyRound /> {t('key.title')}
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem onSelect={() => setKeysOpen(true)} className="max-md:hidden">
@@ -1025,7 +1035,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
       <ImportDropzone
         ref={importer}
-        enabled={!editing && !pwOpen && !pkOpen && !intOpen && !backupOpen && !aboutOpen && !keysOpen && !storageOpen && !linksOpen && !shareFile}
+        enabled={!editing && !pwOpen && !pkOpen && !intOpen && !backupOpen && !aboutOpen && !keysOpen && !storageOpen && !linksOpen && !shareFile && !keyOpen}
         images={{ enabled: attachments, upload: (file) => uploadAttachment(dek, file, { maxBytes: maxUploadBytes }) }}
         onImport={importMany}
         onDone={() => {
@@ -1071,6 +1081,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       <PasskeysDialog open={pkOpen} onOpenChange={setPkOpen} />
       <StorageDialog open={storageOpen} onOpenChange={setStorageOpen} maxUploadBytes={maxUploadBytes} />
       <FileShareDialog file={shareFile} onOpenChange={(o) => !o && setShareFile(null)} />
+      <YourKeyDialog open={keyOpen} onOpenChange={setKeyOpen} email={email} />
       <SharedLinksDialog open={linksOpen} onOpenChange={setLinksOpen} notes={store.byId} fileNames={fileNames} />
       <IntegrationsDialog open={intOpen} onOpenChange={setIntOpen} />
       <BackupDialog open={backupOpen} onOpenChange={setBackupOpen} dek={dek} items={store.items} onImport={(found) => importMany(found)} />
@@ -1087,6 +1098,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     </div>
     </TooltipProvider>
     </FileShareContext.Provider>
+    </IdentityContext.Provider>
     </AttachmentsContext.Provider>
   )
 }

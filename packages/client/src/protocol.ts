@@ -306,3 +306,110 @@ export const SHARE_DAYS = [1, 7, 30, null] as const
 export const MAX_SHARES_PER_USER = 200
 /** A shared link's id: 11 characters; links made before v0.9 have 22. */
 export const SHARE_ID_RE = /^(?:[A-Za-z0-9_-]{11}|[A-Za-z0-9_-]{22})$/
+
+// ---------------------------------------------------------------- shared notebooks (spaces)
+
+/** Your identity key as stored: the public half, and the private half under your data key. */
+export interface MyKey {
+  publicKey: string
+  wrappedPrivate: string
+}
+
+/** Someone else's public key, to share with them. */
+export interface UserKey {
+  email: string
+  publicKey: string
+}
+
+export type SpaceRole = 'owner' | 'editor' | 'viewer'
+
+export interface SpaceMember {
+  email: string
+  role: SpaceRole
+  addedBy: string
+  addedAt: number
+}
+
+/** A shared notebook you belong to, with its key wrapped for you. */
+export interface SpaceInfo {
+  id: string
+  /** Its name, color and icon, under the space key: base64(iv || AES-GCM), AAD "space:<id>:meta". */
+  meta: string
+  keyVersion: number
+  /** The current space key, wrapped for your public key (see keys.ts). */
+  wrappedKey: string
+  role: SpaceRole
+  owner: string
+  members: SpaceMember[]
+  /** A member left: the owner's app should move the space to a new key. */
+  rotateNeeded: boolean
+  createdAt: number
+}
+
+export interface CreateSpaceBody {
+  id: string
+  meta: string
+  /** The new space key (version 1), wrapped for your own public key. */
+  wrappedKey: string
+}
+
+export interface AddMemberBody {
+  email: string
+  role: 'editor' | 'viewer'
+  /** The current space key wrapped for their public key. */
+  wrappedKey: string
+  keyVersion: number
+}
+
+/**
+ * Move a space to a new key, removing members at the same time. `keys` must cover every member
+ * who stays (you included); `previous` is the old key sealed under the new one, so items not yet
+ * re-encrypted stay readable: base64(iv || AES-GCM), AAD "space:<id>:prev:<old version>".
+ */
+export interface RotateSpaceBody {
+  keyVersion: number
+  meta: string
+  previous: string
+  keys: { email: string; wrappedKey: string }[]
+  remove?: string[]
+}
+
+/** One version's key, sealed under the next version's. */
+export interface SpaceKeyLink {
+  version: number
+  sealed: string
+}
+
+/** A shared note as stored, with your own pin, archive and order. */
+export interface SpaceItem {
+  id: string
+  ciphertext: string
+  iv: string
+  trashedAt: number | null
+  version: number
+  keyVersion: number
+  createdAt: number
+  updatedAt: number
+  updatedBy: string
+  pinned: boolean
+  archived: boolean
+  position: number
+}
+
+export interface PutSpaceItemBody {
+  ciphertext: string
+  iv: string
+  /** The space key version it is encrypted under: always the current one. */
+  keyVersion: number
+  baseVersion: number
+  trashedAt: number | null
+}
+
+export interface SpaceItemFlags {
+  pinned: boolean
+  archived: boolean
+  position: number
+}
+
+export const MAX_SPACES_PER_USER = 50
+export const MAX_SPACE_MEMBERS = 50
