@@ -55,36 +55,48 @@ First.
 describe('update check', () => {
   beforeEach(() => resetUpdateCache())
 
+  const REPO = { UPDATE_CHECK_REPO: 'me/noteflare' }
+
   const github = (tag: string, calls: string[] = []) =>
     (async (url: string) => {
       calls.push(String(url))
       return new Response(
-        JSON.stringify({ tag_name: tag, name: `NoteFlare ${tag}`, html_url: `https://github.com/homielab/noteflare/releases/tag/${tag}`, published_at: '2026-12-01T00:00:00Z', body: '- New' }),
+        JSON.stringify({ tag_name: tag, name: `NoteFlare ${tag}`, html_url: `https://github.com/me/noteflare/releases/tag/${tag}`, published_at: '2026-12-01T00:00:00Z', body: '- New' }),
         { headers: { 'Content-Type': 'application/json' } },
       )
     }) as unknown as typeof fetch
 
   it('reports a newer release', async () => {
-    const info = await versionInfo({}, { fetcher: github('v99.0.0') })
+    const info = await versionInfo(REPO, { fetcher: github('v99.0.0') })
     expect(info).toMatchObject({ version: APP_VERSION, checkEnabled: true, updateAvailable: true })
     expect(info.latest).toMatchObject({ version: '99.0.0', notes: '- New' })
   })
 
   it('says up to date when the release is this version', async () => {
-    const info = await versionInfo({}, { fetcher: github(`v${APP_VERSION}`) })
+    const info = await versionInfo(REPO, { fetcher: github(`v${APP_VERSION}`) })
     expect(info.updateAvailable).toBe(false)
   })
 
   it('caches the answer and limits forced refreshes', async () => {
     const calls: string[] = []
     const fetcher = github('v99.0.0', calls)
-    await versionInfo({}, { fetcher, now: 0 })
-    await versionInfo({}, { fetcher, now: 1000 })
-    await versionInfo({}, { fetcher, now: 30_000, force: true })
+    await versionInfo(REPO, { fetcher, now: 0 })
+    await versionInfo(REPO, { fetcher, now: 1000 })
+    await versionInfo(REPO, { fetcher, now: 30_000, force: true })
     expect(calls).toHaveLength(1)
-    await versionInfo({}, { fetcher, now: 61_000, force: true })
+    await versionInfo(REPO, { fetcher, now: 61_000, force: true })
     expect(calls).toHaveLength(2)
-    expect(calls[0]).toBe('https://api.github.com/repos/homielab/noteflare/releases/latest')
+    expect(calls[0]).toBe('https://api.github.com/repos/me/noteflare/releases/latest')
+  })
+
+  it('is off unless a repository is set, and then never calls GitHub', async () => {
+    const calls: string[] = []
+    for (const env of [{}, { UPDATE_CHECK_REPO: '' }, { UPDATE_CHECK_REPO: 'off' }]) {
+      expect(updateRepo(env)).toBeNull()
+      const info = await versionInfo(env, { fetcher: github('v99.0.0', calls) })
+      expect(info).toMatchObject({ checkEnabled: false, latest: null, updateAvailable: false })
+    }
+    expect(calls).toHaveLength(0)
   })
 
   it('can point at a fork or be turned off', async () => {
@@ -97,9 +109,9 @@ describe('update check', () => {
 
   it('survives GitHub errors and rejects odd answers', async () => {
     const failing = (async () => new Response('nope', { status: 403 })) as unknown as typeof fetch
-    expect((await versionInfo({}, { fetcher: failing })).latest).toBeNull()
+    expect((await versionInfo(REPO, { fetcher: failing })).latest).toBeNull()
     resetUpdateCache()
     const odd = (async () => Response.json({ tag_name: 'latest', html_url: 'https://evil.example/' })) as unknown as typeof fetch
-    expect((await versionInfo({}, { fetcher: odd })).latest).toBeNull()
+    expect((await versionInfo(REPO, { fetcher: odd })).latest).toBeNull()
   })
 })

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Archive, Bell, Check, Coffee, Download, FileInput, Fingerprint, FileUp, FolderUp, HardDriveDownload, Images, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, Lock, LogOut, Moon, Pencil, Plug, Plus, RefreshCw, Rows3, Search, SquareCheckBig, StickyNote, Sun, Tag, Trash2, X } from 'lucide-react'
+import { Archive, Bell, Check, Download, FileInput, Fingerprint, FileUp, FolderUp, HardDriveDownload, Images, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, Lock, LogOut, Moon, Pencil, Plug, Plus, RefreshCw, Rows3, Search, SquareCheckBig, StickyNote, Sun, Tag, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -28,7 +28,7 @@ import { SaveIndicator, useSyncLabel } from './SaveIndicator'
 import { AboutDialog, type AboutTab } from './AboutDialog'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { InstallHelpDialog } from './InstallHelpDialog'
-import { DONATE_URL, takeNewReleases, useUpdates } from '@/lib/updates'
+import { takeNewReleases, useUpdates } from '@/lib/updates'
 import { onLaunch, type LaunchAction } from '@/lib/launch'
 import { themeTransition } from '@/lib/motion'
 import { ImportDropzone, type ImportHandle } from './ImportDropzone'
@@ -675,11 +675,6 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                   {updates.updateAvailable && (
                     <span className="ml-auto rounded-full bg-primary/15 px-1.5 py-0.5 text-[11px] font-medium text-link">{t('nb.updateReady')}</span>
                   )}
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <a href={DONATE_URL} target="_blank" rel="noopener noreferrer">
-                    <Coffee /> {t('nb.support')}
-                  </a>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => transition(lock)}>

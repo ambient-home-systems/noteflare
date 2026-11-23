@@ -1,22 +1,13 @@
 import { useState, type ReactNode } from 'react'
-import { ArrowUpRight, Bug, CheckCircle2, CircleAlert, Code, Coffee, Download, Loader2, RefreshCw, Sparkles } from 'lucide-react'
-import { toast } from 'sonner'
+import { ArrowUpRight, Bug, CheckCircle2, CircleAlert, Code, Loader2, RefreshCw, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Segmented } from '@/components/ui/segmented'
 import { useI18n } from '@/i18n'
-import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { relativeTime, shortDate } from '@/lib/time'
-import {
-  APP_VERSION,
-  CHANGELOG,
-  DONATE_URL,
-  ISSUES_URL,
-  REPO_URL,
-  UPDATE_GUIDE_URL,
-  type UpdateState,
-} from '@/lib/updates'
+import { DEPLOY_GUIDE_URL, ISSUES_URL, REPO_URL } from '@/lib/links'
+import { APP_VERSION, CHANGELOG, type UpdateState } from '@/lib/updates'
 import { NoteMarkdown } from './NoteMarkdown'
 
 export type AboutTab = 'updates' | 'changelog'
@@ -61,21 +52,6 @@ export function AboutDialog({ open, onOpenChange, tab, onTabChange, updates, onC
         </div>
 
         <footer className="-mx-6 -mb-6 grid gap-3 border-t bg-foreground/[0.025] px-6 py-4">
-          <a
-            href={DONATE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="group flex items-center gap-3 rounded-xl border bg-surface p-3 outline-none transition-[border-color,box-shadow,transform] duration-200 ease-[var(--ease-out)] hover:-translate-y-px hover:border-primary/50 hover:shadow-sm focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          >
-            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/12 text-primary">
-              <Coffee className="size-5 transition-transform duration-300 ease-[var(--ease-spring)] group-hover:-rotate-12" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-medium">{t('about.donate')}</span>
-              <span className="block text-xs text-muted-foreground">{t('about.donateBody')}</span>
-            </span>
-            <ArrowUpRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-          </a>
           <nav className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
             <ExtLink href={REPO_URL} icon={<Code className="size-4" />}>{t('about.source')}</ExtLink>
             <ExtLink href={ISSUES_URL} icon={<Bug className="size-4" />}>{t('about.report')}</ExtLink>
@@ -91,17 +67,6 @@ function UpdateStatus({ state, onCheck }: { state: UpdateState; onCheck: () => v
   const { t } = useI18n()
   const checking = state.status === 'checking' || state.status === 'idle'
   const info = state.status === 'done' ? state.info : null
-  const [updating, setUpdating] = useState<'no' | 'starting' | 'started'>('no')
-  const startUpdate = async () => {
-    setUpdating('starting')
-    try {
-      await api.startUpdate()
-      setUpdating('started')
-    } catch {
-      setUpdating('no')
-      toast.error(t('up.updateFailed'))
-    }
-  }
 
   let icon = <Loader2 className="size-5 animate-spin text-muted-foreground" />
   let title = t('up.checking')
@@ -120,11 +85,6 @@ function UpdateStatus({ state, onCheck }: { state: UpdateState; onCheck: () => v
     title = t('up.available', { v: info.latest.version })
     body = t('up.availableBody', { current: APP_VERSION })
     tone = 'accent'
-    if (updating === 'started') {
-      icon = <Loader2 className="size-5 animate-spin text-primary" />
-      title = t('up.updating')
-      body = t('up.updatingBody')
-    }
   } else if (info?.latest) {
     icon = <CheckCircle2 className="size-5 text-success" />
     title = t('up.latest')
@@ -156,19 +116,11 @@ function UpdateStatus({ state, onCheck }: { state: UpdateState; onCheck: () => v
           <div className="mt-3 flex flex-wrap gap-2">
             {info?.updateAvailable && info.latest && (
               <>
-                {info.canUpdate ? (
-                  updating !== 'started' && (
-                    <Button size="sm" disabled={updating === 'starting'} onClick={() => void startUpdate()}>
-                      {updating === 'starting' ? <Loader2 className="animate-spin" /> : <Download />} {t('up.updateNow')}
-                    </Button>
-                  )
-                ) : (
-                  <Button size="sm" asChild>
-                    <a href={UPDATE_GUIDE_URL} target="_blank" rel="noopener noreferrer">
-                      {t('up.howTo')}
-                    </a>
-                  </Button>
-                )}
+                <Button size="sm" asChild>
+                  <a href={DEPLOY_GUIDE_URL} target="_blank" rel="noopener noreferrer">
+                    {t('up.howTo')}
+                  </a>
+                </Button>
                 <Button size="sm" variant="outline" asChild>
                   <a href={info.latest.url} target="_blank" rel="noopener noreferrer">
                     {t('up.viewRelease')} <ArrowUpRight />

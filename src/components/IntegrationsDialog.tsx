@@ -9,8 +9,8 @@ import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useI18n } from '@/i18n'
 import { relativeTime as relative, shortDate } from '@/lib/time'
+import { API_DOCS_URL } from '@/lib/links'
 
-const DOCS_URL = 'https://github.com/homielab/noteflare/blob/main/docs/API.md'
 const EXPIRY_OPTIONS = [
   { days: 30, key: 'int.days30' },
   { days: 90, key: 'int.days90' },
@@ -49,7 +49,7 @@ export function IntegrationsDialog({ open, onOpenChange }: { open: boolean; onOp
             <CopyButton value={apiUrl} />
           </div>
           <a
-            href={DOCS_URL}
+            href={API_DOCS_URL}
             target="_blank"
             rel="noopener noreferrer"
             className="mt-2 inline-flex items-center gap-1.5 self-start py-1 text-sm text-link underline-offset-4 hover:underline [@media(pointer:coarse)]:py-2.5"

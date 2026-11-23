@@ -1,0 +1,81 @@
+# Development
+
+## Set up
+
+You need [Bun](https://bun.sh) and Node.js 20 or newer. A Cloudflare account is only needed to deploy.
+
+```bash
+git clone https://github.com/ambient-home-systems/noteflare
+cd noteflare
+bun install
+cp dev.vars.sample .dev.vars       # sets DEV_USER_EMAIL for local login
+bun run db:migrate:local
+bun run dev:api                    # terminal 1: Worker + local D1 on :8787
+bun run dev                        # terminal 2: Vite on :5173
+```
+
+Open http://localhost:5173. Locally you're signed in as `DEV_USER_EMAIL`. This only works while the Access variables are empty and only on `localhost`, so use `localhost` rather than a LAN IP when testing from another device. Because `wrangler.jsonc` sets the Access variables for production, put empty values for `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `.dev.vars` too.
+
+To try offline mode, run `bun run build && bun run dev:api` and open http://localhost:8787. The service worker exists only in production builds.
+
+The demo runs with no server: the API is answered from the browser's IndexedDB (see `src/lib/demo/`). Start it with `bun run dev:demo` and open http://localhost:5173/demo/. It's the quickest way to work on UI. Demo code sits behind `import.meta.env.VITE_DEMO === '1'` checks, so the normal build leaves it out.
+
+[ARCHITECTURE.md](ARCHITECTURE.md) explains how the pieces fit together.
+
+## Before you deploy
+
+```bash
+bun run typecheck
+bun run test
+bun run build
+bun run build:client
+```
+
+`bun run test:critical` runs only the tests whose failure would lose notes or lock you out:
+
+| Critical test file | A failure means |
+| --- | --- |
+| `crypto`, `passkeys` | Notes can't be decrypted, or are readable by the server |
+| `sync`, `merge` | Edits are lost or overwritten between devices or offline |
+| `auth`, `setup`, `tokens` | Someone else gets in, or the owner is locked out; API clients break |
+| `shares` | A shared link leaks more than its note, or outlives its expiry |
+| `backups`, `export` | A backup or export can't be restored |
+| `attachments` | Images and files are lost, or served to someone else |
+| `sdkUnknownFields` | An SDK edit deletes note fields added by a newer version |
+
+A new test file joins `test:critical` in `package.json` only when it guards one of these.
+
+## Rules that keep data safe
+
+- **Change the database only through a new migration** in `migrations/`, numbered after the last one. Never edit a migration that has been applied.
+- **Keep `/api/v1` compatible.** The CLI, the SDK and any scripts use it. Add fields rather than renaming or removing them, and update `worker/openapi.ts` and `docs/API.md` with the change.
+- **Keep unknown note fields.** A note's ciphertext is JSON. Fields this version doesn't know are kept on edit (`extra` on `NotePayload`), so an older device never deletes what a newer one added. New per-note fields (categories, for example) rely on this.
+- **Add every UI string to `src/i18n/en.ts`** and to the other language files. Put the English text there if you don't translate it: the `i18n` test fails when a key is missing.
+- **Update `CHANGELOG.md`** under "Unreleased" for anything you'd notice in the app. The app shows it under **About → What's new**.
+
+Changes to `packages/client/src/crypto.ts`, `worker/auth.ts`, `worker/tokens.ts`, `worker/shares.ts` or the note wire format need extra care:
+
+- Never send plaintext note content, the passphrase or the data key to the server, logs or analytics.
+- Don't lower the KDF floor or change AAD strings without a migration path for existing vaults.
+- Prefer WebCrypto over new dependencies.
+- Re-read [SECURITY.md](../SECURITY.md) and update its tables when what the server can see changes.
+
+## Style
+
+- TypeScript, strict. Match the surrounding code: two-space indent, single quotes, no semicolons.
+- UI components follow shadcn/ui conventions and the Tailwind tokens in `src/index.css`. Use the existing color tokens rather than hard-coded colors.
+- Motion goes through `src/lib/motion.ts`, which respects `prefers-reduced-motion`.
+- The board must stay fast with hundreds of notes. A card's props come from `cardProps` (`src/lib/cardProps.ts`) and stay identical while its note doesn't change. `transition()` names only the cards on or near the screen, and off-screen cards skip rendering (`src/lib/offscreen.ts`).
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`fix: …`, `feat: …`, `docs: …`).
+
+## Releases
+
+Write what changed under **Unreleased** in `CHANGELOG.md` as you go (Added, Changed, Fixed, Breaking). Then:
+
+```bash
+bun run release -- patch          # or minor, major, or an exact version; add --dry-run to preview
+git commit -am "chore: release vX.Y.Z" && git tag vX.Y.Z && git push && git push origin vX.Y.Z
+bun run deploy
+```
+
+`bun run release` moves the Unreleased notes under a dated heading and bumps the version in every package. After a deploy, the app compares the version with the one each browser last ran and offers the new notes.

@@ -1,5 +1,6 @@
 import { CloudAlert, HardDrive, ImageOff, LockKeyhole, Paperclip, WifiOff, X, type LucideIcon } from 'lucide-react'
 import { useI18n, type MessageKey } from '@/i18n'
+import { ATTACHMENTS_GUIDE_URL } from '@/lib/links'
 import { cn } from '@/lib/utils'
 
 export type ImageFailure = 'offline' | 'network' | 'deleted' | 'disabled' | 'undecryptable'
@@ -113,7 +114,7 @@ export function ImagePlaceholder({ state, alt, width, height, preview, progress 
         )}
         {state === 'disabled' && (
           <a
-            href="https://noteflare.homielab.com/guides/images/"
+            href={ATTACHMENTS_GUIDE_URL}
             target="_blank"
             rel="noopener noreferrer"
             className="underline"

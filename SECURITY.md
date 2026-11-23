@@ -1,25 +1,6 @@
 # Security
 
-NoteFlare's whole promise is that the server can't read your notes. If you find a way it can, or any other vulnerability, we want to hear about it.
-
-## Reporting a vulnerability
-
-**Please don't open a public issue.** Report privately through GitHub:
-[Security → Report a vulnerability](https://github.com/homielab/noteflare/security/advisories/new).
-
-Include what you found, how to reproduce it and the impact you expect. We aim to:
-
-| Step | Target |
-| --- | --- |
-| Acknowledge your report | 3 days |
-| Confirm or decline it, with reasoning | 10 days |
-| Ship a fix for a confirmed issue | 30 days, sooner for anything that exposes note content |
-
-We credit reporters in the advisory and the changelog unless you'd rather stay anonymous. There is no bug bounty.
-
-## Supported versions
-
-NoteFlare is pre-1.0. Only the latest release on `main` gets security fixes, so keep your deployment up to date (re-run `bun run deploy` after pulling).
+NoteFlare's whole promise is that the server can't read your notes. This file is the threat model for this deployment: what it protects, what it doesn't, and what the server can see. Read it again before changing anything in `packages/client/src/crypto.ts`, `worker/auth.ts`, `worker/tokens.ts`, `worker/shares.ts` or the note wire format.
 
 ## Threat model
 
@@ -49,7 +30,6 @@ NoteFlare is pre-1.0. Only the latest release on `main` gets security fixes, so 
 - **Exports you download.** A Markdown export is plain text and decrypted images. The encrypted backup stays encrypted, but anyone holding it can try passphrases offline, like a copy of the database.
 - **Someone else finishing a new deployment's setup.** Until its login exists, NoteFlare's first screen accepts a Cloudflare API token to create it. The token is accepted only if it can read a random code kept in this deployment's D1 database; the code never leaves the Worker, so a token for another account can't finish the setup. The token is used once and never stored.
 - **Anyone holding a shared link.** A shared link carries its own key after `#`, so whoever has the whole link can read that snapshot of the note until it expires or you revoke it. Send links only to people you trust; revoke them when they are no longer needed. The key never reaches the server, the share page loads no scripts or images from elsewhere and sends no referrer, but a link pasted into a chat or a browser history is readable by whoever sees it there.
-- **A stolen "Update now" token.** If you set `GITHUB_UPDATE_TOKEN`, it is kept as a Worker secret and never sent to the browser; only a signed-in Access session can use it, never an API token. Anyone who gets it can run your repository's workflows, which deploy whatever the workflow pulls. Scope it to that one repository with Actions access only, give it an expiry, and delete it on GitHub if you suspect a leak.
 - **Abuse by people you let in.** NoteFlare has no per-user quotas. Anyone your Access policy (and `ALLOWED_EMAILS`) admits can store notes until the D1 free tier runs out, so keep the policy narrow.
 
 ### What the server can and can't see
@@ -66,7 +46,7 @@ NoteFlare is pre-1.0. Only the latest release on `main` gets security fixes, so 
 | Shared links: which note each one points to, when it was created and expires | The shared snapshot (title and text) and its key |
 | Request IPs and times, as for any Cloudflare Worker | |
 
-The Worker makes one kind of outbound request: every few hours it asks the GitHub API for the latest NoteFlare release, so the app can show an update notice. The request contains no user data. Set `UPDATE_CHECK_REPO` to `"off"` to disable it.
+The Worker makes no outbound requests by default. If `UPDATE_CHECK_REPO` names a public repository, it asks the GitHub API for that repository's latest release every few hours, so the app can show an update notice; the request contains no user data.
 
 ### What a token can do
 
@@ -89,7 +69,7 @@ Tokens are accepted only on `/api/v1`, never as cookies, so they can't be used f
 - [ ] Only `/s/*` and `/api/share/*` are public (Bypass) for shared links; everything else stays behind your Access policy. Revoke shared links you no longer need.
 - [ ] Tokens have an expiry and the narrowest scope that works; revoke the ones you no longer use.
 - [ ] Your passphrase is long (a sentence of 5+ words), and the recovery code is stored somewhere separate from it.
-- [ ] You pull releases regularly; **About and updates** in the app tells you when one is out.
+- [ ] You read every diff before `bun run deploy`: the app's JavaScript sees your passphrase.
 
 ## Cryptography at a glance
 
@@ -104,4 +84,4 @@ Tokens are accepted only on `/api/v1`, never as cookies, so they can't be used f
 - In the browser the data key is a non-extractable `CryptoKey` held only in memory.
 - Random 96-bit IVs are safe for far more saves than a person makes (the limit is around 2³² encryptions per key).
 
-The implementation lives in [`packages/client/src/crypto.ts`](packages/client/src/crypto.ts), about 250 lines using WebCrypto and `hash-wasm`. **It has not been independently audited.** Review is very welcome; findings go through the private report above.
+The implementation lives in [`packages/client/src/crypto.ts`](packages/client/src/crypto.ts), about 250 lines using WebCrypto and `hash-wasm`. **It has not been independently audited.**

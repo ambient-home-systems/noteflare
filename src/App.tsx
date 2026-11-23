@@ -6,6 +6,7 @@ import { AccessSetupScreen, UnlockScreen } from '@/components/UnlockScreen'
 import { lazy, Suspense } from 'react'
 
 import { loadNotebook } from '@/lib/lazy'
+import { DEPLOY_GUIDE_URL } from '@/lib/links'
 
 const DemoBanner = import.meta.env.VITE_DEMO === '1' ? lazy(() => import('@/lib/demo').then((m) => ({ default: m.DemoBanner }))) : null
 
@@ -30,7 +31,7 @@ function Gate() {
     return (
       <Centered>
         {t('gate.accessMissing')}{' '}
-        <a className="text-link underline" href={t('gate.accessGuideUrl')} target="_blank" rel="noopener">
+        <a className="text-link underline" href={DEPLOY_GUIDE_URL} target="_blank" rel="noopener">
           {t('gate.accessGuide')}
         </a>
       </Centered>

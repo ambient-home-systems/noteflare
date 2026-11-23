@@ -3,7 +3,8 @@ import { detectLang, useI18n } from '@/i18n'
 import { localStore } from '../sync/localStore'
 import { blobCache } from '../blobCache'
 import { createDemoServer } from './server'
-import { bannerText, DEMO_PASSPHRASE, DEPLOY_GUIDE_URL } from './content'
+import { DEPLOY_GUIDE_URL } from '../links'
+import { bannerText, DEMO_PASSPHRASE } from './content'
 
 export { DEMO_PASSPHRASE }
 

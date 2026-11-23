@@ -4,6 +4,14 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Removed
+
+- The donation link, the "Update now" button and the links to the original project's website. Source and problem reports now open this copy's own repository.
+
+### Changed
+
+- The release check is off unless `UPDATE_CHECK_REPO` names a public repository, so the Worker no longer contacts GitHub by default.
+
 ## [0.10.0] - 2026-11-19
 
 ### Changed
@@ -176,15 +184,3 @@ First public release.
 
 - One-click Deploy to Cloudflare button; D1 is created automatically.
 - Runs on the Workers and D1 free tiers.
-
-[Unreleased]: https://github.com/homielab/noteflare/compare/v0.10.0...HEAD
-[0.10.0]: https://github.com/homielab/noteflare/compare/v0.9.0...v0.10.0
-[0.9.0]: https://github.com/homielab/noteflare/compare/v0.8.0...v0.9.0
-[0.8.0]: https://github.com/homielab/noteflare/compare/v0.7.0...v0.8.0
-[0.7.0]: https://github.com/homielab/noteflare/compare/v0.6.0...v0.7.0
-[0.6.0]: https://github.com/homielab/noteflare/compare/v0.5.0...v0.6.0
-[0.5.0]: https://github.com/homielab/noteflare/compare/v0.4.0...v0.5.0
-[0.4.0]: https://github.com/homielab/noteflare/compare/v0.3.0...v0.4.0
-[0.3.0]: https://github.com/homielab/noteflare/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/homielab/noteflare/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/homielab/noteflare/releases/tag/v0.1.0
