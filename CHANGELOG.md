@@ -16,6 +16,17 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 - A new logo: three fanned note cards, in the browser tab, the app, and the icon on your home screen.
 - The release check is off unless `UPDATE_CHECK_REPO` names a public repository, so the Worker no longer contacts GitHub by default.
+- The editor warns when a note gets close to the largest size the server saves (about 384 KB of text).
+
+### Fixed
+
+- A change the server refused was dropped, and could then be overwritten from another device. It now stays on this device, listed in a banner with Try again, Copy text and Undo my change, and the header says "not saved". A note too large to save is held back instead of being sent.
+- Delete forever and Empty trash deleted a note's images straight away, so a note that came back (restored on another device, or after a conflicting edit) had lost them. Images now go only once the server has deleted the note, and only if no note still uses them.
+- A device whose clock was behind could get trashed notes purged early. The server now records when a note went to the trash.
+- Sharing a long note failed in Chrome, Edge and on Android.
+- A change from another device could be missed when its server time fell just before this device's last sync. It is now fetched when the app reopens or comes back online.
+- Uploads are streamed to storage instead of held in the Worker's memory.
+- Downloaded attachments stayed in the browser's cache after signing out. They're no longer cached there, and signing out clears what was.
 
 ## [0.10.0] - 2026-11-19
 
