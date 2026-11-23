@@ -27,7 +27,14 @@ export type OutboxEntry =
       /** Set when the change can't be sent as it is. It stays queued until retried, edited or undone. */
       failed?: Refusal
     }
-  | { id: string; kind: 'delete'; seq: number; failed?: Refusal }
+  | {
+      id: string
+      kind: 'delete'
+      seq: number
+      failed?: Refusal
+      /** Attachments the note used: freed once the server confirms the delete, if no note uses them then. */
+      blobs?: string[]
+    }
 
 export interface Meta {
   email: string

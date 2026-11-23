@@ -4,6 +4,7 @@ import { api } from './api'
 import { localStore } from './sync/localStore'
 import { NoteSync } from './sync/engine'
 import { startLiveSync } from './sync/live'
+import { attachmentBlobIds, deleteAttachments } from './attachments'
 import { t } from '../i18n'
 
 export { copyNote, emptyNote, isEmptyNote, toggleTask, type Note, type NotePatch } from './noteModel'
@@ -17,17 +18,21 @@ const RETRY_MS = 5_000
  * on-device cache first, edits are queued and pushed when a connection exists.
  */
 export function useNotes(dek: CryptoKey) {
-  const engine = useMemo(
-    () =>
-      new NoteSync(dek, api, localStore, {
-        onConflict: () => toast(t('store.conflict')),
-        onMerged: () => toast(t('store.merged')),
-        onRejected: () => toast.error(t('store.saveFailed')),
-        onLoadFailed: () => toast.error(t('store.loadFailed')),
-        conflictTitle: (title) => (title ? t('store.conflictCopy', { title }) : t('store.conflictUntitled')),
-      }),
-    [dek],
-  )
+  const engine = useMemo(() => {
+    const engine: NoteSync = new NoteSync(dek, api, localStore, {
+      onConflict: () => toast(t('store.conflict')),
+      onMerged: () => toast(t('store.merged')),
+      onRejected: () => toast.error(t('store.saveFailed')),
+      // The server deleted the note: free its attachments, unless a note here uses them by now (a copy, say).
+      onDeletedForever: (blobs) => {
+        const used = new Set([...engine.getSnapshot().notes.values()].flatMap((n) => attachmentBlobIds(n.body)))
+        deleteAttachments(blobs.filter((id) => !used.has(id)))
+      },
+      onLoadFailed: () => toast.error(t('store.loadFailed')),
+      conflictTitle: (title) => (title ? t('store.conflictCopy', { title }) : t('store.conflictUntitled')),
+    })
+    return engine
+  }, [dek])
   const snap = useSyncExternalStore(engine.subscribe, engine.getSnapshot)
 
   useEffect(() => {

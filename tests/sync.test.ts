@@ -62,7 +62,9 @@ class FakeServer implements SyncApi {
   }
   async deleteNote(id: string) {
     this.check()
-    if (!this.rows.delete(id)) throw new ApiError(404, { error: 'not_found' })
+    // Like the Worker: only a note in the trash can be deleted forever.
+    if (this.rows.get(id)?.trashedAt == null) throw new ApiError(404, { error: 'not_found' })
+    this.rows.delete(id)
   }
   async createNotes(items: BatchNoteItem[]) {
     this.check()
@@ -80,7 +82,10 @@ let server: FakeServer
 let store: LocalStore
 let dbCount = 0
 const events: string[] = []
+/** Attachments the engine reported as freed by a confirmed delete-forever. */
+const freed: string[][] = []
 const hooks = {
+  onDeletedForever: (blobs: string[]) => freed.push(blobs),
   onConflict: () => events.push('conflict'),
   onMerged: () => events.push('merged'),
   onRejected: () => events.push('rejected'),
@@ -110,10 +115,12 @@ async function until(condition: () => Promise<boolean>, timeoutMs = 5000) {
 async function remoteEdit(id: string, title: string) {
   const cur = server.rows.get(id)!
   const { ciphertext, iv } = await encryptNote(dek, id, { title, body: '', color: 'default', labels: [] })
-  const refuse = server.refuse
+  const { refuse, gate } = server
   server.refuse = null
+  server.gate = null
   await server.putNote(id, { ciphertext, iv, pinned: cur.pinned, archived: cur.archived, trashedAt: cur.trashedAt, position: cur.position, baseVersion: cur.version })
   server.refuse = refuse
+  server.gate = gate
 }
 
 async function remoteEditBody(id: string, title: string, body: string) {
@@ -127,6 +134,7 @@ beforeEach(async () => {
   server = new FakeServer()
   store = createLocalStore(`test-${++dbCount}`)
   events.length = 0
+  freed.length = 0
 })
 
 describe('offline-first sync', () => {
@@ -478,6 +486,73 @@ describe('re-importing an export', () => {
     const res2 = await e.importMany(parsed, undefined, attach)
     expect(res2).toMatchObject({ created: 0, queued: 0, duplicates: 1 })
     expect(attach).not.toHaveBeenCalled()
+  })
+})
+
+describe('deleting forever and attachments', () => {
+  const IMG = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+
+  /** A note in the trash, saved on the server. */
+  async function trashedNote(e: NoteSync, title = 'old') {
+    const n = { ...emptyNote(), title, body: `![x](/api/blobs/${IMG})`, trashedAt: 5 }
+    e.upsert(n, { immediate: true })
+    await settle(e)
+    expect(server.rows.get(n.id)?.trashedAt).not.toBeNull()
+    return n.id
+  }
+
+  it('frees a note’s attachments only once the server confirms the delete', async () => {
+    const e = newEngine()
+    await e.start()
+    const id = await trashedNote(e)
+    server.mode = 'offline'
+    await e.destroy(id, { blobs: [IMG] })
+    await settle(e)
+    expect(freed).toEqual([])
+
+    // Still queued after a restart, with what to free.
+    server.mode = 'up'
+    const again = newEngine()
+    await again.start()
+    await settle(again)
+    expect(server.rows.has(id)).toBe(false)
+    expect(freed).toEqual([[IMG]])
+  })
+
+  it('keeps the attachments, and the note, when another device restored it first', async () => {
+    const e = newEngine()
+    await e.start()
+    const id = await trashedNote(e)
+    server.mode = 'offline'
+    await e.destroy(id, { blobs: [IMG] })
+    // Meanwhile another device takes it out of the trash.
+    const cur = server.rows.get(id)!
+    server.rows.set(id, { ...cur, trashedAt: null, version: cur.version + 1, updatedAt: ++server.clock })
+    server.mode = 'up'
+    await e.sync()
+    await settle(e)
+    expect(freed).toEqual([])
+    expect(server.rows.has(id)).toBe(true)
+    expect(e.getSnapshot().notes.get(id)?.trashedAt).toBeNull()
+  })
+
+  it('does not let an edit that conflicts in flight undo a delete forever', async () => {
+    const e = newEngine()
+    await e.start()
+    const id = await trashedNote(e)
+    // An edit is on its way when another device changes the note: it will come back 409.
+    let release!: () => void
+    server.gate = new Promise((r) => (release = r))
+    e.update(id, { title: 'edited here' }, { immediate: true })
+    await until(async () => server.puts >= 2)
+    await remoteEdit(id, 'edited there')
+    await e.destroy(id, { blobs: [IMG] })
+    server.gate = null
+    release()
+    await settle(e)
+    expect(e.getSnapshot().notes.has(id)).toBe(false)
+    expect(server.rows.has(id)).toBe(false)
+    expect(freed).toEqual([[IMG]])
   })
 })
 

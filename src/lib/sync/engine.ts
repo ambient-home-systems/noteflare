@@ -70,6 +70,8 @@ export interface SyncHooks {
   onMerged(): void
   /** A change was refused by the server (4xx) or is too large to send. It stays on this device. */
   onRejected(): void
+  /** The server confirmed a delete forever: these attachments of the note may be freed, unless a note still uses them. */
+  onDeletedForever(blobs: string[]): void
   /** Nothing cached and the first load failed. */
   onLoadFailed(): void
   conflictTitle(title: string): string
@@ -330,8 +332,11 @@ export class NoteSync {
     this.refreshPending()
   }
 
-  /** Delete forever (used from the trash). Works offline; the delete is queued. */
-  destroy = async (id: string) => {
+  /**
+   * Delete forever (used from the trash). Works offline; the delete is queued. `blobs` are the
+   * note's attachments: reported to onDeletedForever only once the server has deleted the note.
+   */
+  destroy = async (id: string, opts: { blobs?: string[] } = {}) => {
     const note = this.snap.notes.get(id)
     this.clearLocalWork(id)
     this.synced.delete(id)
@@ -344,7 +349,7 @@ export class NoteSync {
       this.refreshPending()
       return
     }
-    const entry: OutboxEntry = { id, kind: 'delete', seq: ++this.seq }
+    const entry: OutboxEntry = { id, kind: 'delete', seq: ++this.seq, ...(opts.blobs?.length && { blobs: opts.blobs }) }
     this.outbox.set(id, entry)
     this.refreshPending()
     await this.store.putOutbox(entry)
@@ -476,12 +481,16 @@ export class NoteSync {
         const saved = await this.api.putNote(e.id, e.body)
         await this.onPushed(e, saved)
       } else {
+        let deleted = true
         try {
           await this.api.deleteNote(e.id)
         } catch (err) {
-          if (!(err instanceof ApiError && err.status === 404)) throw err // already gone is fine
+          if (!(err instanceof ApiError && err.status === 404)) throw err
+          // 404: already gone, or no longer in the trash (restored on another device). Look.
+          deleted = !(await this.bringBack(e.id))
         }
         await this.removeEntry(e.id, e)
+        if (deleted && e.blobs?.length) this.hooks.onDeletedForever(e.blobs)
       }
       this.markSynced()
       return true
@@ -551,7 +560,32 @@ export class NoteSync {
     })
   }
 
+  /**
+   * A delete forever the server refused because the note still exists (restored elsewhere):
+   * show the server's copy again. Returns false when the note really is gone.
+   */
+  private async bringBack(id: string): Promise<boolean> {
+    let row: EncryptedNote
+    try {
+      row = await this.api.getNote(id)
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) return false
+      throw err
+    }
+    const note = await this.decryptRow(row)
+    if (!note) return true // there, but unreadable here: never free its attachments
+    this.synced.set(id, row)
+    this.setNotes((m) => new Map(m).set(id, note))
+    await this.store.putNotes([row])
+    return true
+  }
+
   private async resolveConflict(sent: Extract<OutboxEntry, { kind: 'put' }>, current?: EncryptedNote) {
+    // Deleted forever while this edit was on its way: the delete stands and is sent next.
+    if (this.outbox.get(sent.id)?.kind === 'delete') {
+      if (current) this.synced.set(sent.id, current)
+      return
+    }
     const local = this.snap.notes.get(sent.id)
     const server = current ? await this.decryptRow(current) : null
     if (!server) {
