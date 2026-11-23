@@ -89,6 +89,8 @@ const DEBOUNCE_MS = 700
 /** Re-read a little before the last sync point so same-millisecond writes are never missed. */
 const SINCE_OVERLAP_MS = 2000
 const MAX_FLUSH_ROUNDS = 8
+/** Repairing more notes than this one by one costs more than pulling everything once. */
+const REPAIR_ONE_BY_ONE = 40
 
 export class NoteSync {
   private snap: Snapshot = {
@@ -111,6 +113,8 @@ export class NoteSync {
   private inflightId: string | null = null
   private started: Promise<void> | null = null
   private stopped = false
+  /** `id@version` of server copies that wouldn't decrypt here, so repairs don't fetch them again and again. */
+  private unreadable = new Set<string>()
 
   constructor(
     private readonly dek: CryptoKey,
@@ -257,9 +261,27 @@ export class NoteSync {
     ])
 
     const newer = rows.filter((r) => !isBusy(r.id) && (this.snap.notes.get(r.id)?.version ?? 0) < r.version)
-    const decoded = (await Promise.all(newer.map(async (r) => ({ r, n: await this.decryptRow(r) })))).filter(
-      (d): d is { r: EncryptedNote; n: Note } => !!d.n,
-    )
+    // The pull goes by time and can miss a write whose server timestamp fell before our sync point.
+    // The index has every note's version: fetch the ones this device has older, or not at all.
+    if (index) {
+      const pulled = new Map(rows.map((r) => [r.id, r.version]))
+      const stale = index.filter(
+        (x) =>
+          !isBusy(x.id) &&
+          Math.max(this.snap.notes.get(x.id)?.version ?? 0, pulled.get(x.id) ?? 0) < x.version &&
+          !this.unreadable.has(`${x.id}@${x.version}`),
+      )
+      if (stale.length) newer.push(...(await this.fetchRows(stale.map((x) => x.id))))
+    }
+    const decoded = (
+      await Promise.all(
+        newer.map(async (r) => {
+          const n = await this.decryptRow(r)
+          if (!n) this.unreadable.add(`${r.id}@${r.version}`)
+          return { r, n }
+        }),
+      )
+    ).filter((d): d is { r: EncryptedNote; n: Note } => !!d.n)
 
     // Deleted forever on another device, or purged from the trash by the server.
     let removed: string[] = []
@@ -290,6 +312,23 @@ export class NoteSync {
       this.lastSync = Math.max(this.lastSync, ...rows.map((r) => r.updatedAt))
       await this.store.setMeta({ lastSync: this.lastSync })
     }
+  }
+
+  /** The server's current copies of these notes; ones deleted meanwhile are left out. */
+  private async fetchRows(ids: string[]): Promise<EncryptedNote[]> {
+    if (ids.length > REPAIR_ONE_BY_ONE) {
+      const wanted = new Set(ids)
+      return (await this.api.listNotes(0)).filter((r) => wanted.has(r.id))
+    }
+    const rows = await Promise.all(
+      ids.map((id) =>
+        this.api.getNote(id).catch((err) => {
+          if (err instanceof ApiError && err.status === 404) return null
+          throw err
+        }),
+      ),
+    )
+    return rows.filter((r): r is EncryptedNote => !!r)
   }
 
   // ------------------------------------------------------------ edits

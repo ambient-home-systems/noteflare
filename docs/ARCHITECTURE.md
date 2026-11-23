@@ -102,7 +102,9 @@ The web app is offline-first. The UI reads and writes IndexedDB; NoteSync moves 
 - Text is merged line by line. If both sides changed the same lines, the server's version wins and the local version is saved as a separate "conflict copy" note.
 - Labels are merged as sets. For pin, archive and color, the local change wins.
 
-**Pulling.** The engine asks for notes changed since the last pull (with a 2-second overlap for clock skew) and reconciles deletions against `/notes/index`.
+**Pulling.** The engine asks for notes changed since the last pull (with a 2-second overlap for clock skew). On start, when the app comes back to the foreground or online, it also reconciles against `/notes/index`, which lists every note's id and version. Notes missing from the index were deleted elsewhere and go. Notes the index has at a newer version, or that this device has never seen, are fetched (`GET /notes/:id`, or one full pull when there are more than 40). That catches a write whose server timestamp fell before the last pull. Notes with unsent local edits are left alone until their push merges.
+
+**Refused changes.** A change the server refuses (a 4xx other than 401, 404, 409 and 429), or one larger than it accepts, stays in the outbox, marked failed. It isn't retried by itself, pulls don't overwrite it, and the app lists it in a banner with Try again, Copy text and Undo my change. Editing the note sends it again.
 
 **Live updates.** The app opens a WebSocket to `/api/live` (session only, same origin only). It is served by `LiveSync`, a Durable Object with one instance per user, so a socket only hears about its owner's notes. After each successful write the Worker sends `{ id, version }` pairs (version 0 = deleted), never content or titles; the app then runs a normal pull. If the socket is down or the `LIVE` binding is missing, polling and the visibility check still sync.
 

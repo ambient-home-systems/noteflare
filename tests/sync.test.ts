@@ -489,6 +489,89 @@ describe('re-importing an export', () => {
   })
 })
 
+describe('repairing missed changes', () => {
+  // Real server clocks are far past the 2-second overlap a pull re-reads.
+  beforeEach(() => {
+    server.clock = 1_000_000
+  })
+
+  /** An edit the server committed with a timestamp older than this device's sync point, so `since` skips it. */
+  async function backdatedEdit(id: string, title: string) {
+    await remoteEdit(id, title)
+    const row = server.rows.get(id)!
+    server.rows.set(id, { ...row, updatedAt: 1 })
+  }
+
+  it('fetches a note whose server version is newer, even when the time-based pull missed it', async () => {
+    const e = newEngine()
+    await e.start()
+    const n = { ...emptyNote(), title: 'v1' }
+    e.upsert(n, { immediate: true })
+    await settle(e)
+    await e.sync()
+    await backdatedEdit(n.id, 'v2 from another device')
+
+    await e.sync() // a plain pull doesn't see it
+    expect(e.getSnapshot().notes.get(n.id)?.title).toBe('v1')
+    await e.sync({ reconcile: true })
+    expect(e.getSnapshot().notes.get(n.id)?.title).toBe('v2 from another device')
+    expect(e.getSnapshot().notes.get(n.id)?.version).toBe(server.rows.get(n.id)!.version)
+  })
+
+  it('fetches a note this device never received', async () => {
+    const e = newEngine()
+    await e.start()
+    const n = { ...emptyNote(), title: 'mine' }
+    e.upsert(n, { immediate: true })
+    await settle(e)
+    await e.sync()
+    // Created elsewhere, committed with an old timestamp.
+    const id = crypto.randomUUID()
+    const { ciphertext, iv } = await encryptNote(dek, id, { title: 'from elsewhere', body: '', color: 'default', labels: [] })
+    server.rows.set(id, { id, ciphertext, iv, pinned: false, archived: false, trashedAt: null, position: 1, version: 1, createdAt: 1, updatedAt: 1 })
+
+    await e.sync({ reconcile: true })
+    expect(e.getSnapshot().notes.get(id)?.title).toBe('from elsewhere')
+  })
+
+  it('repairs many missed notes with one full pull', async () => {
+    const e = newEngine()
+    await e.start()
+    await e.sync()
+    const ids = await Promise.all(
+      Array.from({ length: 45 }, async (_, i) => {
+        const id = crypto.randomUUID()
+        const { ciphertext, iv } = await encryptNote(dek, id, { title: `missed ${i}`, body: '', color: 'default', labels: [] })
+        server.rows.set(id, { id, ciphertext, iv, pinned: false, archived: false, trashedAt: null, position: i, version: 1, createdAt: 1, updatedAt: 1 })
+        return id
+      }),
+    )
+    const getNote = vi.spyOn(server, 'getNote')
+    await e.sync({ reconcile: true })
+    expect(ids.every((id) => e.getSnapshot().notes.has(id))).toBe(true)
+    expect(getNote).not.toHaveBeenCalled()
+  })
+
+  it('leaves a note with local edits alone', async () => {
+    const e = newEngine()
+    await e.start()
+    const n = { ...emptyNote(), title: 'v1' }
+    e.upsert(n, { immediate: true })
+    await settle(e)
+    await backdatedEdit(n.id, 'theirs')
+    server.mode = 'offline'
+    e.update(n.id, { title: 'mine, not sent yet' }, { immediate: true })
+    await settle(e)
+    server.mode = 'up'
+    // The repair must not overwrite the unsent edit; the push merges or makes a conflict copy instead.
+    await e.sync({ reconcile: true })
+    await settle(e)
+    const titles = [...e.getSnapshot().notes.values()].map((x) => x.title)
+    expect(titles.some((t) => t.startsWith('mine, not sent yet'))).toBe(true)
+    expect(titles).toContain('theirs')
+  })
+})
+
 describe('deleting forever and attachments', () => {
   const IMG = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 
