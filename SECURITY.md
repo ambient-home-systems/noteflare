@@ -45,6 +45,7 @@ NoteFlare's whole promise is that the server can't read your notes. This file is
 | Pinned, archived and trashed flags, sort position | Colors |
 | Argon2id salt and parameters, wrapped (encrypted) keys | Your passphrase, recovery code and data key |
 | Passkey names, credential ids and PRF salts | The secret each passkey's PRF returns |
+| Your public identity key; shared notebooks: who is in which, with what role, who added whom, and who last changed each shared note and when | Your private identity key, every notebook key, and shared notes' content |
 | API token names, scopes, prefixes and last-used times (token values are stored only as SHA-256 hashes) | |
 | Shared links: which note or file each one points to, when it was created and expires, its download limit, and how often and when it was opened and downloaded, with the visitor's country and browser family (no IP address is stored) | The shared snapshot (title and text), a file link's message, and every link key (in the link, from a password, or in the owner's copy under the data key) |
 | Request IPs and times, as for any Cloudflare Worker | |
@@ -86,6 +87,7 @@ Tokens are accepted only on `/api/v1`, never as cookies, so they can't be used f
 - Only PNG, JPEG, GIF, WebP and AVIF images, and MP4 and WebM videos, are ever displayed (from blob URLs, which the CSP allows for images and media). Any other file is only saved as a download, never opened inside the app.
 - A thumbnail is an attachment like any other: its own id, IV and AAD. Its id is written only inside the encrypted note.
 - On your device the app keeps notes, the wrapped keys and downloaded attachments in IndexedDB as the same ciphertext the server holds; decrypted notes and images exist only in memory. Signing out deletes all of it.
+- Shared notebooks: each person has an **ECDH P-256** identity key, its private half wrapped by their data key. A notebook's **AES-256** key is wrapped for each member's public key with an ephemeral ECDH exchange, then HKDF-SHA256 and AES-GCM. The wrapping is bound to the notebook, the key version and the member's email. Removing a member moves the notebook to a new key, which seals the old one so remaining members can still read older notes. The server refuses writes under an old key. Account → Your key shows a fingerprint of your public key: compare it with the people you share with to rule out a server handing out a different key.
 - In the browser the data key is a non-extractable `CryptoKey` held only in memory.
 - Random 96-bit IVs are safe for far more saves than a person makes (the limit is around 2³² encryptions per key).
 

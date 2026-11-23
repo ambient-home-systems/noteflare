@@ -48,6 +48,7 @@ flowchart LR
 | `src/lib/exportNotes.ts`, `zip.ts` | Markdown export, encrypted backup and restore |
 | `src/lib/attachments.tsx` | Encrypted attachments (images, animated images, videos and files): links, upload, decrypt, render, download. Links may end with `#w=<width>&h=<height>&t=<id>` and `anim=1` or `video=1`: the size reserves the box, `t` names the thumbnail or still frame, and the marks say it moves. A failed load says why (offline, deleted, storage off, can't decrypt, network) |
 | `src/lib/files.ts`, `packages/client/src/fileCrypto.ts` | Attachment format v2: chunked encryption under a key per file, upload in parts with retries, decryption as it downloads |
+| `packages/client/src/keys.ts`, `worker/spaces.ts`, `src/lib/identity.ts` | Shared notebooks: identity keys, space keys wrapped per member, the key chain; the Worker's spaces, members and shared notes; setting up your key at unlock |
 | `worker/fileShares.ts`, `worker/fileSharePage.ts` | Public file links: the owner routes, counted downloads with tickets, and the self-contained page that decrypts the file |
 | `src/lib/fileShare.ts`, `src/components/FileShareDialog.tsx`, `SharedLinksDialog.tsx` | Making file links in the browser (the link key wraps the file key), and the screens to share and manage links |
 | `worker/files.ts` | The files API: uploads in parts (R2 multipart past one part), downloads with Range, the storage meter, clearing abandoned uploads |
@@ -70,6 +71,11 @@ D1 holds the data in these tables (plus `settings` for the app's own setup).
 - **`shares`**: read-only links to one note. Per link: a random id, the note id, the snapshot's `ciphertext` and `iv`, an expiry and a timestamp. The snapshot is `{ title, body }` encrypted with AES-GCM under a fresh random 128-bit key per link (additional data `share:<id>`); the key exists only in the link's `#fragment`. A link is `/s/<11-character id>#<22-character key>`; links made before v0.9 (22-character id, 256-bit key in 43 characters) keep working.
 - **`api_tokens`**: token name, scope, prefix, SHA-256 hash, expiry and last use. The token itself is never stored.
 - **`file_shares`**: public links to one file: the file key wrapped under the link key, the owner's copy of the link key (under the data key), an optional encrypted message, the password's PBKDF2 salt and rounds, expiry, download limit, and counts. **`file_share_tickets`** holds downloads in progress (6 hours each). **`share_events`** logs each view and download of a note or file link with its country and browser family; no IP address.
+- **Shared notebooks** (`0008_spaces.sql`):
+  - `user_keys` holds each person's public identity key and their private key wrapped by their data key.
+  - `spaces` holds the encrypted name and the current key version; `space_members` holds roles and the current space key wrapped for each member; `space_keys` is the key chain.
+  - `space_items` holds shared notes, encrypted under the space key, with `updated_by` and `key_version`. `space_item_flags` holds each person's own pin, archive and order.
+  - Every route checks membership. Every write checks the role and the current key version in the statement that writes.
 - **`files`**: one row per attachment in format v2: its encrypted size, the file key wrapped by the data key, the encrypted header, and whether its upload finished (with the R2 multipart upload id while it runs). The bytes are in R2.
 
 Inside a note's ciphertext is JSON: `{ title, body, color, labels, reminder?, category? }`, plus `importedCreatedAt` / `importedUpdatedAt` for imported notes (their original dates; the row's `updated_at` stays the server's clock, because it is the sync cursor). Any other top-level key is kept as it is when a note is edited, copied, merged or backed up (`extra` on `NotePayload`, never shown), so a field added by a newer version survives edits from this one. See [SECURITY.md](../SECURITY.md) for exactly what is and isn't visible to the server.

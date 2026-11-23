@@ -20,6 +20,8 @@ import type {
   FileShareInfo,
   ShareEvent,
   UpdateShareBody,
+  MyKey,
+  UserKey,
 } from '../../shared/types'
 import type { VersionInfo } from '../../shared/release'
 
@@ -126,6 +128,10 @@ export const api = {
   updateFileShare: (id: string, body: UpdateShareBody) => req<FileShareInfo>(`/file-shares/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   revokeFileShare: (id: string) => req<void>(`/file-shares/${id}`, { method: 'DELETE' }),
   shareEvents: (id: string) => req<ShareEvent[]>(`/share-events/${id}`),
+  // Identity keys, for shared notebooks.
+  getMyKey: () => req<MyKey>('/keys/me'),
+  putMyKey: (key: MyKey) => req<MyKey>('/keys/me', { method: 'PUT', body: JSON.stringify(key) }),
+  getUserKey: (email: string) => req<UserKey>(`/keys/${encodeURIComponent(email)}`),
   removePasskey: (id: string) => req<void>(`/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   listNotes: (since = 0, page?: { limit: number; after?: string }) =>
     req<EncryptedNote[]>(`/notes?since=${since}${page ? `&limit=${page.limit}${page.after ? `&after=${page.after}` : ''}` : ''}`),
