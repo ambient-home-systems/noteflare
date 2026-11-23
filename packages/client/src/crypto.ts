@@ -198,13 +198,14 @@ async function derivePasskeyKek(prfOutput: BufferSource, credentialId: string): 
 
 // ---------------------------------------------------------------- notes
 
-export async function encryptNote(dek: CryptoKey, id: string, payload: NotePayload) {
+export function encryptNote(dek: CryptoKey, id: string, payload: NotePayload) {
+  return encryptPayload(dek, `note:${id}`, payload)
+}
+
+/** A note's payload under any key and additional data: your own notes use `note:<id>`, shared ones `space:<spaceId>:item:<id>`. */
+export async function encryptPayload(key: CryptoKey, aad: string, payload: NotePayload) {
   const iv = randomBytes(IV_BYTES)
-  const ct = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv, additionalData: enc(`note:${id}`) },
-    dek,
-    enc(JSON.stringify(plaintext(payload))),
-  )
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc(aad) }, key, enc(JSON.stringify(plaintext(payload))))
   return { ciphertext: toB64(new Uint8Array(ct)), iv: toB64(iv) }
 }
 
@@ -216,17 +217,12 @@ export function noteCiphertextLength(payload: NotePayload): number {
   return Math.ceil((enc(JSON.stringify(plaintext(payload))).length + 16) / 3) * 4
 }
 
-export async function decryptNote(
-  dek: CryptoKey,
-  id: string,
-  ciphertext: string,
-  iv: string,
-): Promise<NotePayload> {
-  const pt = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: fromB64(iv), additionalData: enc(`note:${id}`) },
-    dek,
-    fromB64(ciphertext),
-  )
+export function decryptNote(dek: CryptoKey, id: string, ciphertext: string, iv: string): Promise<NotePayload> {
+  return decryptPayload(dek, `note:${id}`, ciphertext, iv)
+}
+
+export async function decryptPayload(key: CryptoKey, aad: string, ciphertext: string, iv: string): Promise<NotePayload> {
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(iv), additionalData: enc(aad) }, key, fromB64(ciphertext))
   const raw = JSON.parse(new TextDecoder().decode(pt)) as Partial<NotePayload> & Record<string, unknown>
   const extra = Object.fromEntries(Object.entries(raw).filter(([k]) => !KNOWN_FIELDS.has(k)))
   return {
