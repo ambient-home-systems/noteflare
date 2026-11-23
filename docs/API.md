@@ -216,7 +216,12 @@ never sent automatically by browsers, so this is safe).
 | GET | `/backups` | read | `{ "backups": [{ "date": "2026-11-16", "size": 12345 }] }`, newest first; empty without the R2 binding |
 | GET | `/backups/{date}` | read | One daily backup (`YYYY-MM-DD`): the encrypted JSON file the app exports. `501` without the R2 binding |
 
-Shared links are managed by the web app only (`/api/shares`, Access session; tokens get `403`). Their public side, `GET /api/share/{id}`, needs no auth and returns only `{ ciphertext, iv, expiresAt }`, or `404` when the link is revoked, expired or its note is in the trash.
+Shared links are managed by the web app only (`/api/shares`, `/api/file-shares`, `/api/share-events`; Access session; tokens get `403`). Their public side is on the share host and needs no auth:
+
+- `GET /api/share/{id}` returns only `{ ciphertext, iv, expiresAt }` for a note link, or `404` when it is revoked, expired or its note is in the trash.
+- A file link has `GET /f/{id}/info`, `POST /f/{id}/start` (counts a download and returns `{ ticket, downloadsLeft }`) and `GET /f/{id}/data?t=<ticket>`. They answer `410` with `expired` or `used_up` when the link can no longer be used.
+
+The format is in `src/lib/fileShare.ts`.
 
 A note as stored on the server:
 

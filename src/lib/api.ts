@@ -16,6 +16,10 @@ import type {
   CreateFileResponse,
   FilePart,
   StorageInfo,
+  CreateFileShareBody,
+  FileShareInfo,
+  ShareEvent,
+  UpdateShareBody,
 } from '../../shared/types'
 import type { VersionInfo } from '../../shared/release'
 
@@ -116,6 +120,12 @@ export const api = {
   listShares: () => req<ShareInfo[]>('/shares'),
   createShare: (body: CreateShareBody) => req<ShareInfo>('/shares', { method: 'POST', body: JSON.stringify(body) }),
   revokeShare: (id: string) => req<void>(`/shares/${id}`, { method: 'DELETE' }),
+  updateShare: (id: string, body: UpdateShareBody) => req<ShareInfo>(`/shares/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  listFileShares: () => req<FileShareInfo[]>('/file-shares'),
+  createFileShare: (body: CreateFileShareBody) => req<FileShareInfo>('/file-shares', { method: 'POST', body: JSON.stringify(body) }),
+  updateFileShare: (id: string, body: UpdateShareBody) => req<FileShareInfo>(`/file-shares/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  revokeFileShare: (id: string) => req<void>(`/file-shares/${id}`, { method: 'DELETE' }),
+  shareEvents: (id: string) => req<ShareEvent[]>(`/share-events/${id}`),
   removePasskey: (id: string) => req<void>(`/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   listNotes: (since = 0, page?: { limit: number; after?: string }) =>
     req<EncryptedNote[]>(`/notes?since=${since}${page ? `&limit=${page.limit}${page.after ? `&after=${page.after}` : ''}` : ''}`),

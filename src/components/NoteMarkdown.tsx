@@ -32,7 +32,7 @@ export const NoteMarkdown = memo(function NoteMarkdown({ source, onToggleTask, c
     a: (props: ComponentProps<'a'>) => {
       const file = images ? attachmentRef(props.href) : null
       return file ? (
-        <AttachmentFile id={file.id} v2={file.v2}>
+        <AttachmentFile id={file.id} v2={file.v2} shareable={!preview}>
           {props.children}
         </AttachmentFile>
       ) : (

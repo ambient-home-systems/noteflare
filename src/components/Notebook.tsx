@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Archive, Bell, Bookmark, Check, Download, FileInput, Fingerprint, FileUp, FolderUp, HardDrive, HardDriveDownload, Images, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, Lock, LogOut, Moon, Pencil, Plug, Plus, RefreshCw, Rows3, Search, SquareCheckBig, StickyNote, Sun, Tag, Trash2, X } from 'lucide-react'
+import { Archive, Bell, Bookmark, Check, Download, FileInput, Fingerprint, FileUp, FolderUp, HardDrive, HardDriveDownload, Images, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, Link2, Lock, LogOut, Moon, Pencil, Plug, Plus, RefreshCw, Rows3, Search, SquareCheckBig, StickyNote, Sun, Tag, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -22,6 +22,8 @@ import { RenameLabelDialog } from './RenameLabelDialog'
 import { ChangePassphraseDialog } from './ChangePassphraseDialog'
 import { PasskeysDialog } from './PasskeysDialog'
 import { StorageDialog } from './StorageDialog'
+import { FileShareContext, FileShareDialog, type ShareableFile } from './FileShareDialog'
+import { SharedLinksDialog } from './SharedLinksDialog'
 import { IntegrationsDialog } from './IntegrationsDialog'
 import { BackupDialog } from './BackupDialog'
 import { AttachmentsContext, clearAttachments, itemBlobIds, uploadAttachment } from '@/lib/attachments'
@@ -95,6 +97,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const [aboutTab, setAboutTab] = useState<AboutTab>('updates')
   const [keysOpen, setKeysOpen] = useState(false)
   const [storageOpen, setStorageOpen] = useState(false)
+  const [shareFile, setShareFile] = useState<ShareableFile | null>(null)
+  const [linksOpen, setLinksOpen] = useState(false)
   const [layout, setLayoutState] = useState<Layout>(readLayout)
   // What part of the notebook shows: everything, one category (with its subcategories), or uncategorized.
   const [scope, setScopeState] = useState<Scope>({ kind: 'all' })
@@ -205,6 +209,12 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const reminderCount = useMemo(() => withReminders(scoped).length, [scoped])
 
   const library = useMemo(() => scanLibrary(store.notes), [store.notes])
+  // Names of files in the chunked format, for the Shared links screen; only those can be shared.
+  const fileNames = useMemo(
+    () => new Map([...library.images, ...library.files].filter((i) => i.src.startsWith('/api/files/')).map((i) => [i.id, i.name] as const)),
+    [library],
+  )
+  const canShareFiles = attachments && import.meta.env.VITE_DEMO !== '1'
   const showLibrary = attachments || library.images.length + library.files.length > 0
 
   const visible = useMemo(() => {
@@ -634,6 +644,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
   return (
     <AttachmentsContext.Provider value={attachmentsState}>
+    <FileShareContext.Provider value={canShareFiles ? setShareFile : null}>
     <TooltipProvider delayDuration={400}>
     <div className="min-h-dvh">
       <header ref={headerRef} className="sticky top-0 z-30 border-b bg-background/85 pt-[env(safe-area-inset-top)] backdrop-blur-md" style={{ viewTransitionName: 'site-header' }}>
@@ -771,6 +782,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 {attachments && import.meta.env.VITE_DEMO !== '1' && (
                   <DropdownMenuItem onSelect={() => setStorageOpen(true)}>
                     <HardDrive /> {t('st.title')}
+                  </DropdownMenuItem>
+                )}
+                {import.meta.env.VITE_DEMO !== '1' && (
+                  <DropdownMenuItem onSelect={() => setLinksOpen(true)}>
+                    <Link2 /> {t('links.title')}
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuSub>
@@ -1009,7 +1025,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
       <ImportDropzone
         ref={importer}
-        enabled={!editing && !pwOpen && !pkOpen && !intOpen && !backupOpen && !aboutOpen && !keysOpen && !storageOpen}
+        enabled={!editing && !pwOpen && !pkOpen && !intOpen && !backupOpen && !aboutOpen && !keysOpen && !storageOpen && !linksOpen && !shareFile}
         images={{ enabled: attachments, upload: (file) => uploadAttachment(dek, file, { maxBytes: maxUploadBytes }) }}
         onImport={importMany}
         onDone={() => {
@@ -1054,6 +1070,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       <ChangePassphraseDialog open={pwOpen} onOpenChange={setPwOpen} />
       <PasskeysDialog open={pkOpen} onOpenChange={setPkOpen} />
       <StorageDialog open={storageOpen} onOpenChange={setStorageOpen} maxUploadBytes={maxUploadBytes} />
+      <FileShareDialog file={shareFile} onOpenChange={(o) => !o && setShareFile(null)} />
+      <SharedLinksDialog open={linksOpen} onOpenChange={setLinksOpen} notes={store.byId} fileNames={fileNames} />
       <IntegrationsDialog open={intOpen} onOpenChange={setIntOpen} />
       <BackupDialog open={backupOpen} onOpenChange={setBackupOpen} dek={dek} items={store.items} onImport={(found) => importMany(found)} />
       <AboutDialog
@@ -1068,6 +1086,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       <InstallHelpDialog open={iosHelpOpen} onOpenChange={setIosHelpOpen} />
     </div>
     </TooltipProvider>
+    </FileShareContext.Provider>
     </AttachmentsContext.Provider>
   )
 }

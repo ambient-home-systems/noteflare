@@ -23,7 +23,7 @@
  * when the deployment has an R2 bucket bound (see wrangler.jsonc).
  */
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import { Paperclip, Play } from 'lucide-react'
+import { Paperclip, Play, Share2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { ATTACHMENT_TYPES, DEFAULT_MAX_UPLOAD_BYTES, VIDEO_TYPES } from '../../shared/types'
 import { api, ApiError } from './api'
@@ -36,6 +36,7 @@ import { prefersReducedMotion } from './motion'
 import { cn } from './utils'
 import { useI18n } from '../i18n'
 import { ImagePlaceholder, type ImageFailure } from '../components/ImagePlaceholder'
+import { useFileShare } from '../components/FileShareDialog'
 
 const ID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 const URL_RE = new RegExp(`/api/(blobs|files)/(${ID})(?:#([\\w=&.-]*))?`, 'gi')
@@ -682,6 +683,10 @@ function MovingMedia({ src, motion, alt, size, preview }: { src: string; motion:
   )
 }
 
+/** The plain text of a link's rendered children (its name and size). */
+const textOf = (node: ReactNode): string =>
+  typeof node === 'string' || typeof node === 'number' ? String(node) : Array.isArray(node) ? node.map(textOf).join('') : ''
+
 /**
  * Download, decrypt and save a file attachment. `label` names it when the file carries no name.
  * A v2 file is decrypted as it arrives. Throws when it can't be loaded; false when the user
@@ -701,9 +706,10 @@ export async function downloadAttachment(dek: CryptoKey, ref: string | Attachmen
  * A file attachment inside rendered Markdown: a chip showing the link's text (name and size).
  * Clicking it downloads, decrypts and saves the file under the name stored inside it.
  */
-export function AttachmentFile({ id, v2 = false, children }: { id: string; v2?: boolean; children?: ReactNode }) {
+export function AttachmentFile({ id, v2 = false, shareable = false, children }: { id: string; v2?: boolean; shareable?: boolean; children?: ReactNode }) {
   const { t } = useI18n()
   const dek = useAttachments()?.dek
+  const share = useFileShare()
   const [progress, setProgress] = useState<number | null>(null)
 
   const download = async (label: string) => {
@@ -718,7 +724,7 @@ export function AttachmentFile({ id, v2 = false, children }: { id: string; v2?: 
     }
   }
 
-  return (
+  const chip = (
     <button
       type="button"
       className="relative inline-flex max-w-full items-center gap-1.5 overflow-hidden rounded-md bg-foreground/[0.07] px-2 py-1 align-middle text-sm hover:bg-foreground/[0.12] disabled:opacity-60"
@@ -738,6 +744,25 @@ export function AttachmentFile({ id, v2 = false, children }: { id: string; v2?: 
         </span>
       )}
     </button>
+  )
+  // In a note (not on a card), a file in the chunked format can be shared by link.
+  if (!(shareable && v2 && share)) return chip
+  return (
+    <span className="inline-flex max-w-full items-center gap-0.5 align-middle">
+      {chip}
+      <button
+        type="button"
+        className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground"
+        aria-label={t('fs.share')}
+        title={t('fs.share')}
+        onClick={(e) => {
+          e.stopPropagation()
+          share({ id, name: textOf(children).replace(/\s*\([^()]*\)\s*$/, '') })
+        }}
+      >
+        <Share2 className="size-3.5" aria-hidden />
+      </button>
+    </span>
   )
 }
 

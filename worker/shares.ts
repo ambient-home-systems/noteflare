@@ -16,14 +16,26 @@ export interface ShareRow {
   iv: string
   expires_at: number | null
   created_at: number
+  views: number
+  last_view_at: number | null
+  owner_key: string | null
 }
 
-export const toShareInfo = (r: Pick<ShareRow, 'id' | 'note_id' | 'expires_at' | 'created_at'>): ShareInfo => ({
+export const toShareInfo = (r: Pick<ShareRow, 'id' | 'note_id' | 'expires_at' | 'created_at' | 'views' | 'last_view_at' | 'owner_key'>): ShareInfo => ({
   id: r.id,
   noteId: r.note_id,
   expiresAt: r.expires_at,
   createdAt: r.created_at,
+  views: r.views ?? 0,
+  lastViewAt: r.last_view_at ?? null,
+  ...(r.owner_key && { ownerKey: r.owner_key }),
 })
+
+/** A note link was opened and decrypted: count it and log the visit. */
+export async function countShareView(db: D1Database, id: string, visit: { country: string | null; browser: string | null }, now = Date.now()) {
+  await db.prepare('UPDATE shares SET views = views + 1, last_view_at = ? WHERE id = ?').bind(now, id).run()
+  await db.prepare('INSERT INTO share_events (share_id, kind, at, country, browser) VALUES (?, ?, ?, ?, ?)').bind(id, 'view', now, visit.country, visit.browser).run()
+}
 
 /** The shared ciphertext, or null when the link is unknown, revoked, expired, or its note is in the trash or gone. */
 export async function publicShare(db: D1Database, id: string, now = Date.now()): Promise<SharedNote | null> {
@@ -43,7 +55,7 @@ export async function revokeNoteShares(db: D1Database, user: string, noteId: str
   await db.prepare('DELETE FROM shares WHERE user_id = ? AND note_id = ?').bind(user, noteId).run()
 }
 
-/** Daily cron: remove expired links and links whose note no longer exists. */
+/** Daily cron: remove expired links and links whose note no longer exists (their visit log goes with purgeFileShares). */
 export async function purgeShares(db: D1Database, now = Date.now()) {
   await db.prepare('DELETE FROM shares WHERE expires_at IS NOT NULL AND expires_at <= ?').bind(now).run()
   await db
@@ -51,11 +63,15 @@ export async function purgeShares(db: D1Database, now = Date.now()) {
     .run()
 }
 
-/** Security headers for the share page: only its own inline script and style, no referrer, no framing. */
-export function sharePageHeaders(nonce: string): Record<string, string> {
+/**
+ * Security headers for a share page: only its own inline script and style, no referrer, no
+ * framing. `media`: the file page shows a decrypted image or video, from a blob: URL only.
+ */
+export function sharePageHeaders(nonce: string, opts: { media?: boolean } = {}): Record<string, string> {
+  const media = opts.media ? "img-src blob:; media-src blob:" : "img-src 'none'"
   return {
     'Content-Type': 'text/html; charset=utf-8',
-    'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; ${media}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
     'Cache-Control': 'no-store',
     'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff',

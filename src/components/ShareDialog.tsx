@@ -10,6 +10,7 @@ import type { Note } from '@/lib/notes'
 import { createShareLink } from '@/lib/share'
 import { shortDate } from '@/lib/time'
 import { useI18n } from '@/i18n'
+import { useVault } from '@/lib/vault'
 import type { ShareInfo } from '../../shared/types'
 
 type Expiry = '1' | '7' | '30' | 'never'
@@ -17,6 +18,7 @@ type Expiry = '1' | '7' | '30' | 'never'
 /** Create, copy and revoke read-only links to one note. */
 export function ShareDialog({ note, open, onOpenChange }: { note: Note; open: boolean; onOpenChange: (o: boolean) => void }) {
   const { t } = useI18n()
+  const { dek } = useVault()
   const [expiry, setExpiry] = useState<Expiry>('7')
   const [url, setUrl] = useState<string | null>(null)
   const [links, setLinks] = useState<ShareInfo[]>([])
@@ -34,7 +36,7 @@ export function ShareDialog({ note, open, onOpenChange }: { note: Note; open: bo
   const create = async () => {
     setBusy(true)
     try {
-      const res = await createShareLink(note, expiry === 'never' ? null : (Number(expiry) as 1 | 7 | 30))
+      const res = await createShareLink(note, expiry === 'never' ? null : (Number(expiry) as 1 | 7 | 30), dek ?? undefined)
       setUrl(res.url)
       setLinks((l) => [res.info, ...l])
       await copy(res.url)

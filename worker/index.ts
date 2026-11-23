@@ -10,7 +10,22 @@ import { notifyLive } from './live'
 import { isRateLimited, rateLimitedBody, RETRY_AFTER_S, type RateLimiter } from './rateLimit'
 import { unfurl, UnfurlError } from './unfurl'
 import { completeFile, createFile, deleteStored, getFile, maxUploadBytes, purgeStaleUploads, putPart, storageInfo } from './files'
-import { publicShare, purgeShares, revokeNoteShares, sharePage, sharePageHeaders, toShareInfo, type ShareRow } from './shares'
+import { countShareView, publicShare, purgeShares, revokeNoteShares, sharePage, sharePageHeaders, toShareInfo, type ShareRow } from './shares'
+import {
+  browserFamily,
+  createFileShare,
+  listFileShares,
+  listShareEvents,
+  openFileShare,
+  purgeFileShares,
+  revokeFileShare,
+  revokeFileSharesOf,
+  shareData,
+  startDownload,
+  updateFileShare,
+  type Visit,
+} from './fileShares'
+import { fileSharePage } from './fileSharePage'
 import {
   BATCH_MAX_BYTES,
   BATCH_MAX_NOTES,
@@ -27,6 +42,7 @@ import {
   type CreateTokenResponse,
   type CreateShareBody,
   type ShareInfo,
+  type UpdateShareBody,
   type EncryptedNote,
   type MeResponse,
   type PasskeyRecord,
@@ -49,6 +65,14 @@ interface Env extends AccessEnv, UpdateEnv {
   UNFURL_LIMITER?: RateLimiter
   /** Largest file, in MB before encryption (default 250). */
   MAX_UPLOAD_MB?: string
+  /**
+   * The hostname public links are served on (no Access application in front of it). That host
+   * serves only the shared-link pages and their API; the vault never loads there. Unset: links
+   * are served on this deployment's own host, as before.
+   */
+  SHARE_HOST?: string
+  /** Per-IP limit on the public link routes. */
+  SHARE_LIMITER?: RateLimiter
 }
 
 export { LiveSync } from './liveObject'
@@ -157,6 +181,7 @@ api.get('/me', async (c) => {
     scope: c.get('scope'),
     attachments: !!c.env.ATTACHMENTS,
     maxUploadBytes: maxUploadBytes(c.env.MAX_UPLOAD_MB),
+    ...(c.env.SHARE_HOST && { shareOrigin: `https://${c.env.SHARE_HOST}` }),
   })
 })
 
@@ -442,7 +467,7 @@ api.delete('/notes/:id', needWrite, async (c) => {
 
 api.get('/shares', sessionOnly, async (c) => {
   const { results } = await c.env.DB.prepare(
-    `SELECT id, note_id, expires_at, created_at FROM shares
+    `SELECT id, note_id, expires_at, created_at, views, last_view_at, owner_key FROM shares
      WHERE user_id = ? AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at DESC`,
   )
     .bind(c.get('user'), Date.now())
@@ -460,7 +485,8 @@ api.post('/shares', sessionOnly, async (c) => {
     !ID_RE.test(body.noteId) ||
     !isB64(body.ciphertext, MAX_CIPHERTEXT) ||
     !isB64(body.iv, 24) ||
-    !(SHARE_DAYS as readonly unknown[]).includes(body.days)
+    !(SHARE_DAYS as readonly unknown[]).includes(body.days) ||
+    (body.ownerKey !== undefined && !isB64(body.ownerKey, 200))
   ) {
     return c.json({ error: 'bad_request' }, 400)
   }
@@ -479,22 +505,66 @@ api.post('/shares', sessionOnly, async (c) => {
     iv: body.iv,
     expires_at: body.days ? now + body.days * DAY_MS : null,
     created_at: now,
+    views: 0,
+    last_view_at: null,
+    owner_key: body.ownerKey ?? null,
   }
   const res = await c.env.DB.prepare(
-    `INSERT INTO shares (id, user_id, note_id, ciphertext, iv, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
+    `INSERT INTO shares (id, user_id, note_id, ciphertext, iv, expires_at, created_at, owner_key)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
   )
-    .bind(row.id, user, row.note_id, row.ciphertext, row.iv, row.expires_at, row.created_at)
+    .bind(row.id, user, row.note_id, row.ciphertext, row.iv, row.expires_at, row.created_at, row.owner_key)
     .run()
   if (!res.meta.changes) return c.json({ error: 'conflict' }, 409)
   return c.json<ShareInfo>(toShareInfo(row), 201)
 })
 
 api.delete('/shares/:id', sessionOnly, async (c) => {
-  const res = await c.env.DB.prepare('DELETE FROM shares WHERE user_id = ? AND id = ?')
-    .bind(c.get('user'), c.req.param('id') ?? '')
-    .run()
+  const id = c.req.param('id') ?? ''
+  const res = await c.env.DB.prepare('DELETE FROM shares WHERE user_id = ? AND id = ?').bind(c.get('user'), id).run()
+  // Its visit log goes too (and the daily cron catches any left).
+  if (res.meta.changes) await c.env.DB.prepare('DELETE FROM share_events WHERE share_id = ?').bind(id).run().catch(() => {})
   return res.meta.changes ? c.body(null, 204) : c.json({ error: 'not_found' }, 404)
+})
+
+/** Extend a note link (or end it sooner): a new expiry, null for never. */
+api.patch('/shares/:id', sessionOnly, async (c) => {
+  const body = await c.req.json<UpdateShareBody>().catch(() => null)
+  const now = Date.now()
+  const at = body?.expiresAt
+  if (at === undefined || (at !== null && (!Number.isSafeInteger(at) || at <= now || at > now + 366 * DAY_MS))) return c.json({ error: 'bad_request' }, 400)
+  const user = c.get('user')
+  const id = c.req.param('id') ?? ''
+  const res = await c.env.DB.prepare('UPDATE shares SET expires_at = ? WHERE user_id = ? AND id = ?').bind(at, user, id).run()
+  if (!res.meta.changes) return c.json({ error: 'not_found' }, 404)
+  const row = await c.env.DB.prepare('SELECT id, note_id, expires_at, created_at, views, last_view_at, owner_key FROM shares WHERE id = ?').bind(id).first<ShareRow>()
+  return c.json<ShareInfo>(toShareInfo(row!))
+})
+
+// File links (web app only; the public side is /f/:id on the share host, see worker/fileShares.ts).
+
+api.get('/file-shares', sessionOnly, async (c) => c.json(await listFileShares(c.env.DB, c.get('user'))))
+
+api.post('/file-shares', sessionOnly, async (c) => {
+  const bucket = c.env.ATTACHMENTS
+  if (!bucket) return noAttachments(c)
+  const r = await createFileShare(c.env.DB, bucket, c.get('user'), await c.req.json().catch(() => null))
+  return c.json(r.body, r.status as 201)
+})
+
+api.patch('/file-shares/:id', sessionOnly, async (c) => {
+  const r = await updateFileShare(c.env.DB, c.get('user'), c.req.param('id') ?? '', await c.req.json().catch(() => null))
+  return c.json(r.body, r.status as 200)
+})
+
+api.delete('/file-shares/:id', sessionOnly, async (c) =>
+  (await revokeFileShare(c.env.DB, c.get('user'), c.req.param('id') ?? '')) ? c.body(null, 204) : c.json({ error: 'not_found' }, 404),
+)
+
+/** Recent visits to one of your links, note or file. */
+api.get('/share-events/:id', sessionOnly, async (c) => {
+  const events = await listShareEvents(c.env.DB, c.get('user'), c.req.param('id') ?? '')
+  return events ? c.json(events) : c.json({ error: 'not_found' }, 404)
 })
 
 // ---------- Bookmarks: what a page is (web app only) ----------
@@ -566,6 +636,7 @@ api.delete('/blobs/:id', needWrite, async (c) => {
   const id = c.req.param('id') ?? ''
   if (!ID_RE.test(id)) return c.json({ error: 'invalid_id' }, 400)
   await deleteStored(c.env.DB, bucket, c.get('user'), id)
+  await revokeFileSharesOf(c.env.DB, c.get('user'), id.toLowerCase()).catch(() => {})
   return c.body(null, 204)
 })
 
@@ -617,6 +688,7 @@ api.delete('/files/:id', needWrite, async (c) => {
   const id = c.req.param('id') ?? ''
   if (!ID_RE.test(id)) return c.json({ error: 'invalid_id' }, 400)
   await deleteStored(c.env.DB, bucket, c.get('user'), id)
+  await revokeFileSharesOf(c.env.DB, c.get('user'), id.toLowerCase()).catch(() => {})
   return c.body(null, 204)
 })
 
@@ -713,6 +785,17 @@ api.delete('/tokens/:id', sessionOnly, async (c) => {
 
 const app = new Hono<{ Bindings: Env; Variables: Vars }>()
 
+// The share host serves shared links and nothing else: not the app, its service worker or the
+// API, so a page there can never reach the vault, and Access needs no exceptions on the main host.
+const isShareHost = (c: Ctx) => !!c.env.SHARE_HOST && new URL(c.req.url).hostname === c.env.SHARE_HOST.toLowerCase()
+const PUBLIC_PATH = /^\/(?:f\/[A-Za-z0-9_-]{11}(?:\/(?:info|start|data))?|s\/[A-Za-z0-9_-]{11,22}|api\/share\/[A-Za-z0-9_-]{11,22})$/
+app.use('*', async (c, next) => {
+  if (isShareHost(c) && !PUBLIC_PATH.test(c.req.path)) {
+    return c.text('Not found', 404, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex, nofollow' })
+  }
+  await next()
+})
+
 // Hardening headers for API responses (the app's pages get theirs from public/_headers).
 app.use('/api/*', async (c, next) => {
   await next()
@@ -792,11 +875,19 @@ app.post('/api/signout', (c) => c.body(null, 204, { 'Clear-Site-Data': '"cache"'
 // The only routes open to anyone: ciphertext of one shared note, and the page that decrypts it.
 // The key is in the link's #fragment, which never reaches this server.
 
+const visitOf = (c: Ctx): Visit => ({
+  country: ((c.req.raw as { cf?: { country?: unknown } }).cf?.country as string | undefined) ?? null,
+  browser: browserFamily(c.req.header('User-Agent')),
+})
+
 app.get('/api/share/:id', async (c) => {
   c.header('Cache-Control', 'no-store')
+  if (await isRateLimited(c.env.SHARE_LIMITER, c.req.raw)) return tooMany(c)
   const id = c.req.param('id')
   const shared = SHARE_ID_RE.test(id) ? await publicShare(c.env.DB, id).catch(() => null) : null
-  return shared ? c.json(shared) : c.json({ error: 'not_found' }, 404)
+  if (!shared) return c.json({ error: 'not_found' }, 404)
+  await countShareView(c.env.DB, id, visitOf(c)).catch(() => {}) // before the views column exists, still serve the link
+  return c.json(shared)
 })
 
 app.get('/s/:id', (c) => {
@@ -804,9 +895,45 @@ app.get('/s/:id', (c) => {
   return c.body(sharePage(nonce), 200, sharePageHeaders(nonce))
 })
 
+// File links: the page, what it needs, a counted start, and the bytes for a started download.
+// Served on the share host (or here, when SHARE_HOST is unset).
+const fileLinksHere = (c: Ctx) => !c.env.SHARE_HOST || isShareHost(c)
+
+app.get('/f/:id', (c) => {
+  if (!fileLinksHere(c)) return c.notFound()
+  const nonce = crypto.randomUUID().replace(/-/g, '')
+  return c.body(fileSharePage(nonce), 200, sharePageHeaders(nonce, { media: true }))
+})
+
+app.get('/f/:id/info', async (c) => {
+  c.header('Cache-Control', 'no-store')
+  if (!fileLinksHere(c) || !c.env.ATTACHMENTS) return c.json({ error: 'not_found' }, 404)
+  if (await isRateLimited(c.env.SHARE_LIMITER, c.req.raw)) return tooMany(c)
+  const r = await openFileShare(c.env.DB, c.env.ATTACHMENTS, c.req.param('id'), visitOf(c))
+  return c.json(r.body, r.status as 200)
+})
+
+app.post('/f/:id/start', async (c) => {
+  c.header('Cache-Control', 'no-store')
+  if (!fileLinksHere(c) || !c.env.ATTACHMENTS) return c.json({ error: 'not_found' }, 404)
+  if (await isRateLimited(c.env.SHARE_LIMITER, c.req.raw)) return tooMany(c)
+  const r = await startDownload(c.env.DB, c.req.param('id'), visitOf(c))
+  return c.json(r.body, r.status as 200)
+})
+
+app.get('/f/:id/data', async (c) => {
+  if (!fileLinksHere(c) || !c.env.ATTACHMENTS) return c.json({ error: 'not_found' }, 404)
+  const r = await shareData(c.env.DB, c.env.ATTACHMENTS, c.req.param('id'), c.req.query('t'), c.req.header('Range'))
+  return r instanceof Response ? r : c.json(r.body, r.status as 403)
+})
+
 app.route('/api/v1', api)
 app.route('/api', api)
 app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404))
+
+// Everything else is the app itself (the Worker runs first for every path, so the share host
+// above can refuse it). Without an ASSETS binding (tests), there is nothing to serve.
+app.all('*', (c) => (c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : c.notFound()))
 
 app.onError((err, c) => {
   console.error(err)
@@ -850,6 +977,7 @@ export default {
       .bind(Date.now() - TRASH_TTL_MS)
       .run()
     await purgeShares(env.DB).catch(() => {}) // the shares table may not exist yet
+    await purgeFileShares(env.DB).catch(() => {})
     if (env.ATTACHMENTS) await purgeStaleUploads(env.DB, env.ATTACHMENTS).catch(() => {})
     await runScheduledBackups(env)
   },
