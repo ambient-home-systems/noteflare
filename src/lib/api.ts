@@ -112,7 +112,8 @@ export const api = {
   createShare: (body: CreateShareBody) => req<ShareInfo>('/shares', { method: 'POST', body: JSON.stringify(body) }),
   revokeShare: (id: string) => req<void>(`/shares/${id}`, { method: 'DELETE' }),
   removePasskey: (id: string) => req<void>(`/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  listNotes: (since = 0) => req<EncryptedNote[]>(`/notes?since=${since}`),
+  listNotes: (since = 0, page?: { limit: number; after?: string }) =>
+    req<EncryptedNote[]>(`/notes?since=${since}${page ? `&limit=${page.limit}${page.after ? `&after=${page.after}` : ''}` : ''}`),
   noteIndex: () => req<{ id: string; version: number }[]>('/notes/index'),
   getNote: (id: string) => req<EncryptedNote>(`/notes/${id}`),
   putNote: (id: string, body: PutNoteBody) =>

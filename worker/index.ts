@@ -51,6 +51,8 @@ type Vars = { user: string; scope: TokenScope; via: 'session' | 'token' }
 type Ctx = Context<{ Bindings: Env; Variables: Vars }>
 
 const MAX_CIPHERTEXT = MAX_NOTE_CIPHERTEXT // ~384 KB plaintext / note
+/** Largest page of GET /notes. */
+const MAX_NOTES_PAGE = 1000
 const ID_RE = /^[0-9a-f-]{36}$/i
 const B64_RE = /^[A-Za-z0-9+/]*={0,2}$/
 /** Encryption adds an IV, an auth tag and the hidden file name and type to each attachment. */
@@ -293,14 +295,28 @@ api.get('/live', sessionOnly, async (c) => {
 
 // ---------- Notes ----------
 
-/** Notes changed after `since` (server ms timestamp), oldest first. `since=0` returns everything. */
+/**
+ * Notes changed after `since` (server ms timestamp), oldest first. `since=0` returns everything.
+ * With `limit`, one page: for the next, pass the last row's `updatedAt` as `since` and its id as
+ * `after`. Rows are ordered by (updated_at, id), so rows sharing a time are never skipped or repeated.
+ */
 api.get('/notes', async (c) => {
   const since = Number(c.req.query('since') ?? 0) || 0
+  const limitParam = c.req.query('limit')
+  const after = c.req.query('after')
+  const limit = limitParam === undefined ? null : Number(limitParam)
+  if ((limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > MAX_NOTES_PAGE)) || (after !== undefined && !ID_RE.test(after))) {
+    return c.json({ error: 'bad_request' }, 400)
+  }
+  const user = c.get('user')
+  const where = after ? '(updated_at > ? OR (updated_at = ? AND id > ?))' : 'updated_at > ?'
+  const binds: (string | number)[] = after ? [user, since, since, after] : [user, since]
+  if (limit) binds.push(limit)
   const { results } = await c.env.DB.prepare(
     `SELECT id, ciphertext, iv, pinned, archived, trashed_at, position, version, created_at, updated_at
-     FROM notes WHERE user_id = ? AND updated_at > ? ORDER BY updated_at`,
+     FROM notes WHERE user_id = ? AND ${where} ORDER BY updated_at, id${limit ? ' LIMIT ?' : ''}`,
   )
-    .bind(c.get('user'), since)
+    .bind(...binds)
     .all<NoteRow>()
   return c.json<EncryptedNote[]>(results.map(toNote))
 })

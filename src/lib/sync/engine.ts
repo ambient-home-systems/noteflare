@@ -33,7 +33,8 @@ import type { LocalStore, OutboxEntry, Refusal } from './localStore'
 import { mergeNotes, type MergeSide } from './merge'
 
 export interface SyncApi {
-  listNotes(since: number): Promise<EncryptedNote[]>
+  /** One page when `page` is given (see GET /notes), else everything changed since `since`. */
+  listNotes(since: number, page?: { limit: number; after?: string }): Promise<EncryptedNote[]>
   noteIndex(): Promise<{ id: string; version: number }[]>
   getNote(id: string): Promise<EncryptedNote>
   putNote(id: string, body: PutNoteBody): Promise<EncryptedNote>
@@ -90,6 +91,8 @@ const DEBOUNCE_MS = 700
 /** Re-read a little before the last sync point so same-millisecond writes are never missed. */
 const SINCE_OVERLAP_MS = 2000
 const MAX_FLUSH_ROUNDS = 8
+/** Rows per request when pulling: a first sync of a large notebook comes in pages. */
+export const PULL_PAGE = 500
 /** Repairing more notes than this one by one costs more than pulling everything once. */
 const REPAIR_ONE_BY_ONE = 40
 
@@ -257,7 +260,7 @@ export class NoteSync {
     )
 
     const [rows, index] = await Promise.all([
-      this.api.listNotes(Math.max(0, this.lastSync - SINCE_OVERLAP_MS)),
+      this.listSince(Math.max(0, this.lastSync - SINCE_OVERLAP_MS)),
       reconcile ? this.api.noteIndex() : Promise.resolve(null),
     ])
 
@@ -315,11 +318,25 @@ export class NoteSync {
     }
   }
 
+  /** Everything changed after `since`, page by page. */
+  private async listSince(since: number): Promise<EncryptedNote[]> {
+    const rows: EncryptedNote[] = []
+    let after: string | undefined
+    for (;;) {
+      const page = await this.api.listNotes(since, { limit: PULL_PAGE, after })
+      rows.push(...page)
+      if (page.length < PULL_PAGE) return rows
+      const last = page[page.length - 1]
+      since = last.updatedAt
+      after = last.id
+    }
+  }
+
   /** The server's current copies of these notes; ones deleted meanwhile are left out. */
   private async fetchRows(ids: string[]): Promise<EncryptedNote[]> {
     if (ids.length > REPAIR_ONE_BY_ONE) {
       const wanted = new Set(ids)
-      return (await this.api.listNotes(0)).filter((r) => wanted.has(r.id))
+      return (await this.listSince(0)).filter((r) => wanted.has(r.id))
     }
     const rows = await Promise.all(
       ids.map((id) =>
