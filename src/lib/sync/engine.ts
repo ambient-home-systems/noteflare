@@ -27,7 +27,9 @@ import {
 import { ApiError } from '../api'
 import { decryptNote, encryptNote } from '../crypto'
 import { freshNotes, type ParsedNote } from '../importMarkdown'
-import { buildCategories, isCategory, isNote, planCategoryImport } from '../categories'
+import { buildCategories, planCategoryImport } from '../categories'
+import { isBookmark, isCategory, isNote } from '../kinds'
+import { freshBookmarks } from '../bookmarks'
 import { contentChanged, emptyNote, localRow, sameContent, toPayload, type Note, type NotePatch } from '../noteModel'
 import type { LocalStore, OutboxEntry, Refusal } from './localStore'
 import { mergeNotes, type MergeSide } from './merge'
@@ -768,7 +770,12 @@ export class NoteSync {
         const category = ids.get(p.category) ?? (cats.byId.has(p.category) ? p.category : undefined)
         return { ...p, category }
       })
-    let fresh = freshNotes(incoming, [...this.snap.notes.values()].filter((n) => !n.trashedAt && isNote(n)))
+    // Notes are duplicates by their text, bookmarks by their link.
+    const here = [...this.snap.notes.values()].filter((n) => !n.trashedAt)
+    let fresh = [
+      ...freshNotes(incoming.filter((p) => !isBookmark(p)), here.filter(isNote)),
+      ...freshBookmarks(incoming.filter(isBookmark), here),
+    ]
     const result: ImportResult = { created: 0, queued: 0, duplicates: incoming.length - fresh.length, failed: 0 }
     if (attach && fresh.length) fresh = await attach(fresh)
     if (!fresh.length) return result

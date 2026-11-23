@@ -1,0 +1,77 @@
+import { useEffect, useRef } from 'react'
+import { BookmarkPlus, Copy } from 'lucide-react'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { useI18n } from '@/i18n'
+import { bookmarkletCode } from '@/lib/bookmarks'
+
+/** How to save links from a browser, Android's share sheet and an iOS Shortcut. */
+export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { t } = useI18n()
+  const app = new URL(import.meta.env.BASE_URL, location.origin).href
+  const code = bookmarkletCode(app)
+  const link = useRef<HTMLAnchorElement>(null)
+  // React won't render a javascript: href (rightly, for content); this one is ours, so it's set by hand.
+  useEffect(() => {
+    if (open) requestAnimationFrame(() => link.current?.setAttribute('href', code))
+  }, [open, code])
+
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      toast.success(t('rej.copied'))
+    } catch {
+      toast.error(t('rej.copyFailed'))
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[calc(var(--vvh,100dvh)-2rem)] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{t('bm.captureTitle')}</DialogTitle>
+          <DialogDescription>{t('bm.captureLead')}</DialogDescription>
+        </DialogHeader>
+
+        <section className="grid gap-2">
+          <h3 className="text-sm font-semibold">{t('bm.desktopTitle')}</h3>
+          <p className="text-sm text-muted-foreground">{t('bm.desktopBody')}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              ref={link}
+              onClick={(e) => (e.preventDefault(), toast(t('bm.dragHint')))}
+              className="inline-flex h-9 cursor-grab items-center gap-2 rounded-lg bg-primary px-3.5 text-sm font-medium text-primary-foreground shadow-sm active:cursor-grabbing"
+            >
+              <BookmarkPlus className="size-4" /> {t('bm.bookmarkletName')}
+            </a>
+            <Button variant="ghost" size="sm" onClick={() => void copy(code)}>
+              <Copy /> {t('bm.copyCode')}
+            </Button>
+          </div>
+        </section>
+
+        <section className="grid gap-2">
+          <h3 className="text-sm font-semibold">{t('bm.androidTitle')}</h3>
+          <p className="text-sm text-muted-foreground">{t('bm.androidBody')}</p>
+        </section>
+
+        <section className="grid gap-2">
+          <h3 className="text-sm font-semibold">{t('bm.iosTitle')}</h3>
+          <ol className="grid list-decimal gap-1 pl-5 text-sm text-muted-foreground">
+            <li>{t('bm.ios1')}</li>
+            <li>{t('bm.ios2')}</li>
+            <li>
+              {t('bm.ios3')}{' '}
+              <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs break-all text-foreground">{`${app}?bookmark=`}</code>{' '}
+              <button type="button" className="inline-flex items-center gap-1 align-middle text-xs font-medium text-link underline" onClick={() => void copy(`${app}?bookmark=`)}>
+                <Copy className="size-3" /> {t('bm.copy')}
+              </button>
+            </li>
+            <li>{t('bm.ios4')}</li>
+          </ol>
+        </section>
+      </DialogContent>
+    </Dialog>
+  )
+}

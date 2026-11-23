@@ -53,6 +53,22 @@ export function urlKey(input: string): string {
   return `${host}${path}${query}`
 }
 
+/**
+ * The bookmarks in `incoming` (a restored backup) that aren't saved yet, judged by link against
+ * the bookmarks here and earlier in the list. Two pages can share a title, so the title isn't used.
+ */
+export function freshBookmarks<T extends Pick<Note, 'kind' | 'bookmark'>>(incoming: T[], existing: Iterable<Note>): T[] {
+  const seen = new Set<string>()
+  for (const n of existing) if (isBookmark(n) && !n.trashedAt && n.bookmark) seen.add(urlKey(n.bookmark.url))
+  return incoming.filter((p) => {
+    if (!p.bookmark) return true
+    const key = urlKey(p.bookmark.url)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
 /** A saved bookmark (not in the trash) for the same page, other than `exceptId`. */
 export function findDuplicate(url: string, items: Iterable<Note>, exceptId?: string): Note | undefined {
   const key = urlKey(url)
@@ -128,4 +144,13 @@ export function filterBookmarks(items: Iterable<Note>, opts: { filter: BookmarkF
     out.push(n)
   }
   return out.sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1))
+}
+
+/** The bookmarklet: opens this app (at `app`, ending in /) in a small window with the current page's link and title. */
+export function bookmarkletCode(app: string) {
+  return (
+    'javascript:(()=>{window.open(' +
+    `'${app}?popup=1&bookmark='+encodeURIComponent(location.href)+'&title='+encodeURIComponent(document.title),` +
+    `'noteflare-bookmark','width=600,height=760')})()`
+  )
 }

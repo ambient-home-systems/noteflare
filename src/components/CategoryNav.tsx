@@ -18,8 +18,10 @@ import { CategoryIcon } from './CategoryIcon'
 
 export interface CategoryNavProps {
   categories: Categories
-  /** Notes under Notes in each category (a parent counts its subcategories'), and in none. */
+  /** What the view lists in each category (a parent counts its subcategories'), and in none. */
   counts: { byId: Map<string, number>; none: number; all: number }
+  /** Names the "everything" row when the view isn't notes ("All bookmarks"). */
+  allLabel?: string
   scope: Scope
   onScope: (scope: Scope) => void
   onNew: (parentId?: string) => void
@@ -30,7 +32,7 @@ export interface CategoryNavProps {
 const sameScope = (a: Scope, b: Scope) => a.kind === b.kind && (a.kind !== 'category' || a.id === (b as { id: string }).id)
 
 /** The categories down the left side of the notebook on wide screens. */
-export function CategorySidebar({ categories, counts, scope, onScope, onNew, onEdit, onDelete, onHide }: CategoryNavProps & { onHide: () => void }) {
+export function CategorySidebar({ categories, counts, allLabel, scope, onScope, onNew, onEdit, onDelete, onHide }: CategoryNavProps & { onHide: () => void }) {
   const { t } = useI18n()
   const row = (target: Scope, content: ReactNode, count: number, menu?: Note, indent = false) => {
     const active = sameScope(scope, target)
@@ -78,7 +80,7 @@ export function CategorySidebar({ categories, counts, scope, onScope, onNew, onE
           { kind: 'all' },
           <>
             <span className="grid size-6 place-items-center [&_svg]:size-4"><Layers /></span>
-            <span className="truncate">{t('cat.all')}</span>
+            <span className="truncate">{allLabel ?? t('cat.all')}</span>
           </>,
           counts.all,
         )}
@@ -168,6 +170,7 @@ function CategoryActions({ category, topLevel, onNew, onEdit, onDelete }: { cate
 export function CategoryPicker({
   categories,
   counts,
+  allLabel,
   scope,
   onScope,
   onNew,
@@ -178,7 +181,7 @@ export function CategoryPicker({
 }: CategoryNavProps & { onShowSidebar?: () => void; /** The sidebar is on: hide this chip where the sidebar shows. */ wide?: boolean }) {
   const { t } = useI18n()
   const current = scope.kind === 'category' ? categories.byId.get(scope.id) : undefined
-  const label = current ? current.title : scope.kind === 'none' ? t('cat.none') : t('cat.all')
+  const label = current ? current.title : scope.kind === 'none' ? t('cat.none') : (allLabel ?? t('cat.all'))
   const item = (target: Scope, content: ReactNode, count: number, indent = false) => (
     <DropdownMenuItem onSelect={() => onScope(target)} aria-current={sameScope(scope, target) ? 'true' : undefined} className={cn(indent && 'pl-7', sameScope(scope, target) && 'bg-accent font-medium')}>
       {content}
@@ -205,7 +208,7 @@ export function CategoryPicker({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-64">
           <DropdownMenuLabel>{t('cat.title')}</DropdownMenuLabel>
-          {item({ kind: 'all' }, <><Layers /> {t('cat.all')}</>, counts.all)}
+          {item({ kind: 'all' }, <><Layers /> {allLabel ?? t('cat.all')}</>, counts.all)}
           {categories.tree.map((node) => (
             <Fragment key={node.category.id}>
               {item({ kind: 'category', id: node.category.id }, <><CategoryIcon icon={node.category.icon} color={node.category.color} className="size-5 [&_svg]:size-3" /> <span className="truncate">{node.category.title}</span></>, counts.byId.get(node.category.id) ?? 0)}

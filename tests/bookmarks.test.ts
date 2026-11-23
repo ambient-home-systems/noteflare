@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { decryptNote, encryptNote } from '../src/lib/crypto'
 import { mergeNotes, type MergeSide } from '../packages/client/src/merge'
-import { bookmarkMatches, filterBookmarks, findDuplicate, hostOf, newBookmark, normalizeUrl, urlKey } from '../src/lib/bookmarks'
+import { bookmarkletCode, bookmarkMatches, filterBookmarks, findDuplicate, hostOf, newBookmark, normalizeUrl, urlKey } from '../src/lib/bookmarks'
 import { buildCategories, categoryCounts, newCategory } from '../src/lib/categories'
 import { itemBlobIds } from '../src/lib/attachments'
 import { emptyNote, toPayload } from '../src/lib/noteModel'
+import { parseLaunchURL } from '../src/lib/launch'
 
 describe('bookmark links', () => {
   it('normalizes what was typed or shared', () => {
@@ -88,5 +89,18 @@ describe('bookmark items', () => {
     const b = newBookmark({ url: 'https://a.com/', favicon: 'icon-1', category: work.id, body: '![x](/api/blobs/00000000-0000-4000-8000-000000000001)' })
     expect(itemBlobIds(b)).toEqual(['00000000-0000-4000-8000-000000000001', 'icon-1'])
     expect(categoryCounts([b, { ...emptyNote(), category: work.id }], buildCategories([work])).byId.get(work.id)).toBe(2)
+  })
+})
+
+describe('the bookmarklet', () => {
+  it('opens the app, at its own path, with the page that is open', () => {
+    const code = bookmarkletCode('https://notes.example/demo/')
+    expect(code.startsWith('javascript:')).toBe(true)
+    const opened: string[] = []
+    const run = new Function('location', 'document', 'window', code.slice('javascript:'.length))
+    run({ href: 'https://site.example/a?b=1&c=2#d' }, { title: 'A “page” & more' }, { open: (u: string) => opened.push(u) })
+    expect(opened).toHaveLength(1)
+    expect(opened[0].startsWith('https://notes.example/demo/?popup=1&')).toBe(true)
+    expect(parseLaunchURL(opened[0])).toEqual({ kind: 'bookmark', url: 'https://site.example/a?b=1&c=2#d', title: 'A “page” & more', note: '', popup: true })
   })
 })

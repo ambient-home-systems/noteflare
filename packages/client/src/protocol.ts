@@ -122,6 +122,19 @@ export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 /** Image types clients show inside a note; any other attachment is only ever offered as a download. */
 export const ATTACHMENT_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'] as const
 
+// ---------------------------------------------------------------- bookmarks
+
+/** What POST /api/unfurl says about a page (web app only). */
+export interface UnfurlResult {
+  /** Where the page ended up, after redirects. */
+  url: string
+  title?: string
+  description?: string
+  siteName?: string
+  /** The site's icon, base64; the app turns it into a small PNG and encrypts it. */
+  icon?: { type: string; data: string }
+}
+
 // ---------------------------------------------------------------- shared links
 
 /** A read-only link to a snapshot of one note. The key is only in the link's #fragment. */

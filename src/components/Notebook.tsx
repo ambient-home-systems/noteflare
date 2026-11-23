@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Archive, Bell, Check, Download, FileInput, Fingerprint, FileUp, FolderUp, HardDriveDownload, Images, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, Lock, LogOut, Moon, Pencil, Plug, Plus, RefreshCw, Rows3, Search, SquareCheckBig, StickyNote, Sun, Tag, Trash2, X } from 'lucide-react'
+import { Archive, Bell, Bookmark, Check, Download, FileInput, Fingerprint, FileUp, FolderUp, HardDriveDownload, Images, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, Lock, LogOut, Moon, Pencil, Plug, Plus, RefreshCw, Rows3, Search, SquareCheckBig, StickyNote, Sun, Tag, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -35,13 +35,17 @@ import { themeTransition } from '@/lib/motion'
 import { ImportDropzone, type ImportHandle } from './ImportDropzone'
 import { ImageLibrary } from './ImageLibrary'
 import { scanLibrary } from '@/lib/library'
-import { categoryCounts, deleteCategoryChanges, isNote, newCategory, scopeFilter, validScope, type Scope } from '@/lib/categories'
+import { categoryCounts, deleteCategoryChanges, newCategory, scopeFilter, validScope, type Scope } from '@/lib/categories'
 import { CategoryPicker, CategorySidebar } from './CategoryNav'
 import { CategoryDialog, type CategoryDialogMode, type CategoryValues } from './CategoryDialog'
 import { CategoryMenu } from './CategoryMenu'
+import { Bookmarks } from './Bookmarks'
+import { BookmarkDialog, type BookmarkDialogMode } from './BookmarkDialog'
+import { CaptureDialog } from './CaptureDialog'
+import { isBookmark, isCategory, isFiled } from '@/lib/kinds'
 import { useReminderAlerts, withReminders } from '@/lib/reminders'
 
-type View = { kind: 'notes' } | { kind: 'archive' } | { kind: 'trash' } | { kind: 'label'; label: string } | { kind: 'images' } | { kind: 'reminders' }
+type View = { kind: 'notes' } | { kind: 'archive' } | { kind: 'trash' } | { kind: 'label'; label: string } | { kind: 'images' } | { kind: 'reminders' } | { kind: 'bookmarks' }
 
 const byPosition = (a: Note, b: Note) => b.position - a.position
 const sameView = (a: View, b: View) => a.kind === b.kind && (a.kind !== 'label' || a.label === (b as typeof a).label)
@@ -95,6 +99,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   // Wide screens show categories down the side; hidden, they're a chip in the filter row like on phones.
   const [sidebar, setSidebarState] = useState(readSidebar)
   const [catDialog, setCatDialog] = useState<CategoryDialogMode>(null)
+  const [bmDialog, setBmDialog] = useState<BookmarkDialogMode>(null)
+  const [captureOpen, setCaptureOpen] = useState(false)
   const headerRef = useRef<HTMLElement>(null)
   const [headerHeight, setHeaderHeight] = useState(0)
   // The grid follows the search box after a short pause, so results glide into place instead of flickering per keystroke.
@@ -169,14 +175,19 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const activeScope = useMemo(() => validScope(scope, cats), [scope, cats])
   const inScope = useMemo(() => scopeFilter(activeScope, cats), [activeScope, cats])
   const scoped = useMemo(() => store.notes.filter(inScope), [store.notes, inScope])
+  const scopedBookmarks = useMemo(() => store.bookmarks.filter((b) => !b.trashedAt && inScope(b)), [store.bookmarks, inScope])
+  // Notes and bookmarks share one trash.
+  const trashed = useMemo(() => store.items.filter((n) => isFiled(n) && n.trashedAt), [store.items])
   const scopedLabels = useMemo(
     () => (activeScope.kind === 'all' ? labels : [...new Set(scoped.filter((n) => !n.trashedAt).flatMap((n) => n.labels))].sort((a, b) => a.localeCompare(b))),
     [activeScope, labels, scoped],
   )
-  const catCounts = useMemo(
-    () => ({ ...categoryCounts(store.notes, cats), all: store.notes.filter((n) => !n.trashedAt && !n.archived).length }),
-    [store.notes, cats],
-  )
+  // The sidebar counts what the view lists: bookmarks on Bookmarks, notes everywhere else.
+  const bookmarkView = view.kind === 'bookmarks'
+  const catCounts = useMemo(() => {
+    const listed = bookmarkView ? store.bookmarks : store.notes
+    return { ...categoryCounts(listed, cats), all: listed.filter((n) => !n.trashedAt && !n.archived).length }
+  }, [bookmarkView, store.bookmarks, store.notes, cats])
 
   const counts = useMemo(() => {
     const live = scoped.filter((n) => !n.trashedAt)
@@ -184,9 +195,10 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       notes: live.filter((n) => !n.archived).length,
       archive: live.filter((n) => n.archived).length,
       // The trash is one place for every category.
-      trash: store.notes.filter((n) => n.trashedAt).length,
+      trash: trashed.length,
+      bookmarks: scopedBookmarks.filter((b) => !b.archived).length,
     }
-  }, [scoped, store.notes])
+  }, [scoped, trashed, scopedBookmarks])
 
   const reminderCount = useMemo(() => withReminders(scoped).length, [scoped])
 
@@ -200,7 +212,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         (n) => !q || `${n.title}\n${n.body}\n${n.labels.join(' ')}`.toLocaleLowerCase().includes(q),
       )
     }
-    return (view.kind === 'trash' ? store.notes : scoped)
+    return (view.kind === 'trash' ? trashed : scoped)
       .filter((n) => {
         switch (view.kind) {
           case 'notes': return !n.trashedAt && !n.archived
@@ -208,11 +220,12 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           case 'trash': return !!n.trashedAt
           case 'label': return !n.trashedAt && n.labels.includes(view.label)
           case 'images': return false
+          case 'bookmarks': return false
         }
       })
       .filter((n) => !q || `${n.title}\n${n.body}\n${n.labels.join(' ')}`.toLocaleLowerCase().includes(q))
       .sort(byPosition)
-  }, [store.notes, scoped, view, appliedQuery])
+  }, [store.notes, scoped, trashed, view, appliedQuery])
 
   const pinned = view.kind === 'trash' || view.kind === 'reminders' ? [] : visible.filter((n) => n.pinned)
   const others = view.kind === 'trash' || view.kind === 'reminders' ? visible : visible.filter((n) => !n.pinned)
@@ -225,6 +238,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const canReorder = view.kind !== 'trash' && !selecting
 
   const newNote = () => {
+    if (view.kind === 'bookmarks') return setBmDialog({ kind: 'new' })
     const n = emptyNote()
     if (activeScope.kind === 'category') n.category = activeScope.id
     if (view.kind === 'label') n.labels = [view.label]
@@ -255,6 +269,10 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const launchRef = useRef<(a: LaunchAction) => void>(() => {})
   launchRef.current = (a) => {
     if (a.kind === 'new') return newNote()
+    if (a.kind === 'bookmark') {
+      go({ kind: 'bookmarks' })
+      return setBmDialog({ kind: 'new', url: a.url, title: a.title, note: a.note, popup: a.popup })
+    }
     if (a.kind === 'files') return importer.current?.importFiles(a.files)
     const n = { ...emptyNote(), title: a.title, body: a.text, ...(activeScope.kind === 'category' && { category: activeScope.id }) }
     upsert(n) // saved straight away, so nothing shared is lost if the app closes
@@ -287,6 +305,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   }
   const open = (id: string) => {
     const n = store.byId.get(id)
+    if (n && isBookmark(n)) return setBmDialog({ kind: 'edit', id })
     // Nothing else moves when a note opens: only its card morphs into the editor.
     if (n) transition(() => setEditing(n), { id })
   }
@@ -531,6 +550,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const categoryNav = {
     categories: cats,
     counts: catCounts,
+    allLabel: bookmarkView ? t('bm.allBookmarks') : undefined,
     scope: activeScope,
     onScope: setScope,
     onNew: (parentId?: string) => setCatDialog({ kind: 'new', parentId }),
@@ -549,7 +569,6 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
   /** Delete everything in the trash forever, after asking. Images only those notes used go too. */
   const emptyTrash = async () => {
-    const trashed = store.notes.filter((n) => n.trashedAt)
     if (!trashed.length) return
     if (!window.confirm(trashed.length === 1 ? t('nb.emptyTrashConfirmOne') : t('nb.emptyTrashConfirm', { n: trashed.length }))) return
     const gone = new Set(trashed.map((n) => n.id))
@@ -557,7 +576,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     // Each note's images go once the server confirms its delete and no remaining note uses them.
     for (const n of trashed) await destroy(n.id, { blobs: itemBlobIds(n) })
     // Deleted categories wait in the trash unseen; they go with it.
-    for (const c of store.items.filter((x) => x.trashedAt && !isNote(x))) await destroy(c.id)
+    for (const c of store.items.filter((x) => x.trashedAt && isCategory(x))) await destroy(c.id)
     toast(t('nb.trashEmptied'))
   }
 
@@ -803,7 +822,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           </div>
         </div>
 
-        {/* Notes and labels scroll sideways; Images, Archive and Trash stay put, so they are always in reach. */}
+        {/* Notes and labels scroll sideways; Bookmarks, Images, Archive and Trash stay put, so they are always in reach. */}
         <nav aria-label={t('nb.filters')} className="mx-auto flex max-w-[84rem] items-start gap-2 px-3 pb-3 sm:px-6">
           <div
             ref={navRef}
@@ -825,6 +844,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           </ul>
           </div>
           <ul className="flex shrink-0 gap-1 sm:gap-2">
+            <Chip active={view.kind === 'bookmarks'} onClick={() => go({ kind: 'bookmarks' })} count={counts.bookmarks} icon={<Bookmark />} label={t('bm.view')} />
             {(reminderCount > 0 || view.kind === 'reminders') && (
               <Chip
                 active={view.kind === 'reminders'}
@@ -899,6 +919,18 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
         {store.loading ? (
           <Skeleton label={t('nb.decryptingNotes')} />
+        ) : view.kind === 'bookmarks' ? (
+          <Bookmarks
+            bookmarks={scopedBookmarks}
+            categories={cats}
+            scopeId={activeScope.kind === 'category' ? activeScope.id : undefined}
+            query={appliedQuery}
+            onAdd={() => setBmDialog({ kind: 'new' })}
+            onEdit={(id) => setBmDialog({ kind: 'edit', id })}
+            onChange={(id, patch) => update(id, patch, { immediate: true })}
+            onTrash={(id) => moveWithUndo(id, { trashedAt: Date.now() }, t('bm.trashed'), { trashedAt: null })}
+            onCapture={() => setCaptureOpen(true)}
+          />
         ) : view.kind === 'images' ? (
           <ImageLibrary library={library} query={appliedQuery} onOpenNote={openFromLibrary} />
         ) : !visible.length ? (
@@ -964,7 +996,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           )}
         >
           <Plus className="size-5 transition-transform duration-300 ease-[var(--ease-spring)] group-hover:rotate-90" />
-          {t('nb.newNote')}
+          {view.kind === 'bookmarks' ? t('bm.new') : t('nb.newNote')}
         </button>
       )}
 
@@ -991,6 +1023,25 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         onDeleteForever={deleteForever}
         onCopy={copy}
       />
+      <BookmarkDialog
+        mode={bmDialog}
+        items={store.items}
+        byId={store.byId}
+        categories={cats}
+        allLabels={labels}
+        defaultCategory={activeScope.kind === 'category' ? activeScope.id : undefined}
+        onCreateCategory={createCategory}
+        onClose={() => setBmDialog(null)}
+        onCreate={(b, { popup }) => {
+          upsert(b, { immediate: true })
+          toast.success(t('bm.saved'))
+          // Opened by the bookmarklet: close once the server has it (it stays queued on the device if not).
+          if (popup) void Promise.race([store.sync(), new Promise((r) => setTimeout(r, 4000))]).finally(() => window.close())
+        }}
+        onUpdate={(id, patch) => update(id, patch, { immediate: true })}
+        onEditExisting={(id) => setBmDialog({ kind: 'edit', id })}
+      />
+      <CaptureDialog open={captureOpen} onOpenChange={setCaptureOpen} />
       <CategoryDialog mode={catDialog} categories={cats} onClose={() => setCatDialog(null)} onSave={saveCategory} />
       <RenameLabelDialog label={renaming} labels={labels} onClose={() => setRenaming(null)} onRename={renameLabel} />
       <ChangePassphraseDialog open={pwOpen} onOpenChange={setPwOpen} />

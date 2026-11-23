@@ -462,6 +462,21 @@ describe('re-importing an export', () => {
     expect(await e.importMany(parseSimplenote('notes.json', raw)!)).toMatchObject({ created: 0, queued: 0, duplicates: 2 })
   })
 
+  it('restores bookmarks by link: two with one title both arrive, and a second restore adds none', async () => {
+    const e = newEngine()
+    await e.start()
+    const bm = (url: string, title: string): ParsedNote => ({
+      kind: 'bookmark', bookmark: { url, unread: true }, title, body: '', color: 'default', labels: [], pinned: false, archived: false, modifiedAt: 1, sourcePath: url,
+    })
+    const backup = [bm('https://github.com/a/one', 'GitHub'), bm('https://github.com/b/two', 'GitHub'), { ...emptyNote(), title: 'GitHub', body: '', modifiedAt: 1, sourcePath: 'n' } as ParsedNote]
+    expect(await e.importMany(backup)).toMatchObject({ created: 3, duplicates: 0 })
+    const items = [...e.getSnapshot().notes.values()]
+    expect(items.filter((n) => n.kind === 'bookmark').map((n) => n.bookmark?.url).sort()).toEqual(['https://github.com/a/one', 'https://github.com/b/two'])
+    expect(await e.importMany(backup)).toMatchObject({ created: 0, queued: 0, duplicates: 3 })
+    // The same page under another address form is the same bookmark.
+    expect(await e.importMany([bm('https://www.github.com/a/one/?utm_source=x', 'Other')])).toMatchObject({ created: 0, duplicates: 1 })
+  })
+
   it('calls attach only with fresh notes and imports what it returns', async () => {
     const e = newEngine()
     await e.start()

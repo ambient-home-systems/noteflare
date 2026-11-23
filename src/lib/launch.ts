@@ -1,8 +1,10 @@
 /**
  * How NoteFlare was opened, beyond a plain visit:
  *
- * - `/?new`                         home-screen shortcut "New note"
- * - `/?share_title=…&share_text=…`  something shared to NoteFlare (manifest share_target)
+ * - `/?new`, `/?bookmark`            home-screen shortcuts "New note" and "New bookmark"
+ * - `/?share_title=…&share_text=…`  something shared to NoteFlare (manifest share_target);
+ *                                   a shared link becomes a bookmark, other text a note
+ * - `/?bookmark=…&title=…&popup=1`  the bookmarklet (or an iOS Shortcut): save this link
  * - `.md` files                     opened with the installed app (manifest file_handlers)
  *
  * With `launch_handler: focus-existing`, an installed NoteFlare that's already open is
@@ -14,6 +16,8 @@ export type LaunchAction =
   | { kind: 'new' }
   | { kind: 'share'; title: string; text: string }
   | { kind: 'files'; files: File[] }
+  /** Save a link. `note` is text shared with it; `popup`: opened by the bookmarklet, close when done. */
+  | { kind: 'bookmark'; url: string; title: string; note: string; popup: boolean }
 
 interface LaunchParams {
   targetURL?: string
@@ -38,10 +42,18 @@ function deliver(a: LaunchAction) {
 export function parseLaunchURL(href: string): LaunchAction | null {
   const p = new URL(href, 'https://x.invalid').searchParams
   if (p.has('new')) return { kind: 'new' }
+  // An empty `bookmark` (the home-screen shortcut) opens a blank one.
+  const bookmark = (p.get('bookmark') ?? '').trim()
+  if (p.has('bookmark')) return { kind: 'bookmark', url: bookmark, title: (p.get('title') ?? '').trim().slice(0, 300), note: '', popup: p.has('popup') }
   const title = (p.get('share_title') ?? '').trim()
   let text = (p.get('share_text') ?? '').trim()
   const url = (p.get('share_url') ?? '').trim()
   if (!title && !text && !url) return null
+  // A shared link (or text that is only a link) is a bookmark; any other text shared with it is its note.
+  const link = url || (/^https?:\/\/\S+$/i.test(text) ? text : '')
+  if (link) {
+    return { kind: 'bookmark', url: link, title: title.slice(0, 300), note: text === link ? '' : text.replace(link, '').trim(), popup: false }
+  }
   // Many apps put the link inside the text already; don't add it twice.
   if (url && !text.includes(url)) text = text ? `${text}\n\n${url}` : url
   return { kind: 'share', title: title.slice(0, 300), text }

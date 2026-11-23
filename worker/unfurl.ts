@@ -14,15 +14,9 @@
  * Only the page's <head> matters, so it is read with a small parser rather than a DOM.
  */
 
-export interface UnfurlResult {
-  /** Where the page ended up, after redirects. */
-  url: string
-  title?: string
-  description?: string
-  siteName?: string
-  /** The site's icon, for the app to turn into a small PNG and encrypt. */
-  icon?: { type: string; data: string }
-}
+import type { UnfurlResult } from '../shared/types'
+
+export type { UnfurlResult }
 
 export type UnfurlErrorCode = 'bad_url' | 'blocked' | 'too_many_redirects' | 'fetch_failed'
 
