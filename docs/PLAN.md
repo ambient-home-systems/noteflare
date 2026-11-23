@@ -45,7 +45,7 @@ Today an attachment is one AES-GCM message under the vault's data key, uploaded 
 
 Shared links are served today from the vault's own origin. That origin holds the passphrase prompt, IndexedDB, the service worker and the Access cookie.
 
-Put every public page on its own hostname, for example `share.mallownetwork.com`:
+Put every public page on its own hostname, `share.mallownetwork.com`:
 
 - It's the same Worker, chosen by `Host`.
 - It has no Access application, so there's no path-based Bypass rule on the main hostname.
@@ -136,7 +136,7 @@ Clicking a bookmark opens the site in a new tab with `noopener noreferrer`. Sele
 
 - It fetches the page and reads `<title>`, the description and `og:` tags with `HTMLRewriter`.
 - It returns the favicon and preview image bytes too. The app encrypts those and stores them as files, so the list never loads anything from other sites and doesn't leak your IP.
-- Trade-off: the Worker sees the URL at the moment you save. It doesn't store it. One setting turns unfurling off; then you type titles yourself.
+- It runs automatically on every save, and you can edit what it fills in. Trade-off: the Worker sees the URL at the moment you save. It doesn't store it.
 - Guard rails:
   - `http(s)` only, standard ports
   - no IP-literal hosts and not our own hostnames
@@ -152,11 +152,7 @@ Clicking a bookmark opens the site in a new tab with `noopener noreferrer`. Sele
   - If the vault is locked, it asks for the passkey or passphrase first, then shows a quick save form (tags, category, unread) and closes itself.
 - **Android:** the manifest's `share_target` already receives `share_url`. When a URL is shared, open the bookmark form instead of a new note.
 - **iOS:** Safari hasn't supported web app share targets, so plan on an iOS Shortcut in the share sheet that opens the same `?bookmark=` link. If iOS adds share targets, the Android path covers it with no extra work.
-- **Later, optional:** a linkding-compatible endpoint for the linkding browser extension and mobile apps. Those clients send plaintext and expect the server to search and list it, which an end-to-end encrypted vault can't do. It would work as a write-only "sealed inbox":
-  - The Worker encrypts each incoming bookmark to an inbox public key whose private key lives in the vault.
-  - The app moves the items into the vault on the next unlock.
-  - Saving would work; "already bookmarked?" checks and listing wouldn't. Only worth it if the extension matters more than the bookmarklet.
-  - The extension's source shows the calls it makes: `GET /api/bookmarks/check/?url=`, `POST /api/bookmarks/`, `GET /api/tags/`, `GET /api/user/profile/`, plus get, delete and search on bookmarks. It authenticates with `Authorization: Token <token>`. The exact create fields should be checked against linkding's API docs before building.
+- **Not planned:** the linkding browser extension or a linkding-compatible API. They expect the server to read and search bookmarks, which an end-to-end encrypted vault can't do.
 
 **Later, optional: archived copies.** Save a copy of the page as an encrypted file: the Worker's fetched HTML, without scripts. Or offer an opt-in link to the Internet Archive, as linkding does.
 
@@ -196,7 +192,7 @@ Clicking a bookmark opens the site in a new tab with `noopener noreferrer`. Sele
   - The app decrypts chunk by chunk and saves through a streaming download: the service worker it already has, or `showSaveFilePicker` where available. Memory use stays flat.
   - Images and short videos are still decrypted in memory to show them.
 - **Compatibility.** Existing attachments stay at `/api/blobs/<id>` in v1 and keep working; new uploads go to `/api/files/<id>`.
-- **Limits.** `MAX_UPLOAD_MB` (default 250) in `wrangler.jsonc`, reported by `/me`. Account → Storage shows the total against R2's free 10 GB.
+- **Limits.** `MAX_UPLOAD_MB` (250) in `wrangler.jsonc`, reported by `/me`. Account → Storage shows the total used against R2's free 10 GB, and warns from 8 GB.
 - **On-device cache.** Files over 20 MB are never cached on the device, so one upload doesn't flush the 200 MB image cache.
 
 ### Animated media
@@ -315,7 +311,7 @@ Every space request checks membership in the same query. Viewers can read but th
 **Sync and live updates.**
 
 - The sync engine learns to sync several collections (your notes plus each space), each with its own key, reusing the outbox, merge and conflict copies.
-- After a write to a space, the Worker notifies each member's existing live-sync object, so no new Durable Object class is needed for a handful of people.
+- Each space gets its own Durable Object from the start. For now it only tells members' open apps which notes changed. Later it becomes the relay for real-time editing, so the live path doesn't have to be rebuilt.
 
 **What you'd see.**
 
@@ -326,22 +322,28 @@ Every space request checks membership in the same query. Viewers can read but th
 
 **What the server learns.** Who shares with whom, and who edited what and when. Never content. `SECURITY.md` gets a section on this.
 
-**Later, if merging on save isn't enough: real-time co-editing.**
+**Later: real-time co-editing.** Merge on save ships first. Real-time comes after, without migrating any notes:
 
-- Use a Yjs document per note.
-- A Durable Object per space relays and stores encrypted updates, which clients compact into encrypted snapshots.
-- Add live cursors and "Alex is typing".
-- This is a big step. Try the merge-based version with live updates first; most edits don't collide.
+- **Built in from the start:**
+  - Each shared note's payload carries `format: 'text'`.
+  - `space_items` keeps the note's full encrypted text as the source of truth.
+  - The space's Durable Object already exists.
+- **Added later:**
+  - A note switches to `format: 'yjs'` the first time someone opens it for live editing. Its Yjs document starts from the current text.
+  - From then on, encrypted Yjs updates go through the space's Durable Object and into a `space_updates` table. Clients compact them into an encrypted snapshot in `space_items`.
+  - Live cursors and "Alex is typing" come with it.
+  - Older clients still read the last snapshot's text.
 
 **Files.** New: `worker/spaces.ts`, `migrations/0008_spaces.sql`, `packages/client/src/keys.ts` (identity keys, wrapping), `src/lib/sync/spaces.ts`, `src/components/ShareWithPeopleDialog.tsx`, `src/components/Members.tsx`. Changed: `src/lib/sync/engine.ts`, `src/lib/vault.tsx`, `worker/live.ts`, `worker/backups.ts`, `src/lib/attachments.tsx` (a deleted note must not delete files other members still use), `SECURITY.md`. Tests: wrap/unwrap between two users, removal and rotation, viewer write refused, membership checks, merges between users.
 
 ---
 
-## Questions to settle before building
+## Decisions (2026-11-23)
 
-1. **The name.** Keep "NoteFlare", or rename now that it holds bookmarks and files? A rename changes the logo pick (see [branding/](../branding/)). Storage keys such as `noteflare:…` and the `nf_` token prefix would stay, so nothing on your devices is lost.
-2. **Bookmark titles.** Is it OK for the Worker to see a URL at the moment you save it, so it can fetch the title and icon? Otherwise titles are typed by hand.
-3. **linkding browser extension.** Is it needed, or are a bookmarklet, the Android share sheet and an iOS Shortcut enough?
-4. **Share hostname.** Is `share.mallownetwork.com` fine? It needs one more route in `wrangler.jsonc` and no Access application.
-5. **Upload cap.** 250 MB per file is fine for R2, but the free 10 GB fills after about 40 such files. Is a storage total and warning in Account enough?
-6. **Who shares notes**, and how many people? Is merge-on-save with live updates good enough, or is real-time typing together a must?
+1. **Name:** keep NoteFlare. The logo concepts that fit it best are B (keyhole note) and A (ember note); see [branding/](../branding/).
+2. **Bookmark titles and icons:** fetched automatically by the Worker on every save, like linkding. The Worker sees the URL at that moment and doesn't store it.
+3. **Capturing links:** a bookmarklet on desktop, the share sheet on Android, an iOS Shortcut. No linkding extension or linkding-compatible API.
+4. **Public links:** served from `share.mallownetwork.com`, with one more route in `wrangler.jsonc` and no Access application on it.
+5. **Upload cap:** 250 MB per file, with a storage meter in Account that warns as the free 10 GB fills.
+6. **Shared notes:** merge on save first, real-time co-editing later. Storage and the live path are designed so real-time needs no migration (see section 5).
+7. **No import from linkding.** Bookmarks start fresh.
