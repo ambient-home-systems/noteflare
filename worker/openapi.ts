@@ -165,8 +165,14 @@ export function openApiSpec(origin: string) {
       '/notes': {
         get: {
           summary: 'Notes changed after a point in time (all notes when since=0)',
-          parameters: [{ name: 'since', in: 'query', schema: { type: 'integer', default: 0 } }],
-          responses: { 200: json({ type: 'array', items: ref('Note') }) },
+          description:
+            'Oldest first, in (updatedAt, id) order. For a large notebook, page with `limit`: ask for the next page with the last row\'s `updatedAt` as `since` and its `id` as `after`, until a page has fewer than `limit` rows.',
+          parameters: [
+            { name: 'since', in: 'query', schema: { type: 'integer', default: 0 } },
+            { name: 'limit', in: 'query', description: 'At most this many notes (1–1000). Without it, all of them.', schema: { type: 'integer', minimum: 1, maximum: 1000 } },
+            { name: 'after', in: 'query', description: 'Continue after this note id, among notes with updatedAt equal to since.', schema: { type: 'string', format: 'uuid' } },
+          ],
+          responses: { 200: json({ type: 'array', items: ref('Note') }), 400: error('limit or after is not valid') },
         },
       },
       '/notes/index': {
