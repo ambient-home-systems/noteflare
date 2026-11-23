@@ -55,7 +55,87 @@ Details: [SECURITY.md](SECURITY.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE
 2. In `wrangler.jsonc`, set `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and `ALLOWED_EMAILS`, and the custom domain under `routes` with `"workers_dev": false`. Because these are set by hand, the in-app setup screen never turns on.
 3. Run `bun install`, then `bunx wrangler login`, then `bun run deploy` (build → deploy the Worker → apply D1 migrations). The first deploy writes the D1 `database_id` into `wrangler.jsonc`; commit it.
 
-To update: pull, read the diff, then `bun install && bun run test && bun run deploy`. Read the diff before every deploy: the app's JavaScript sees your passphrase, so whoever writes that code can read your notes.
+To update, use `scripts/deploy.sh` (below). Read the diff before every deploy: the app's JavaScript sees your passphrase, so whoever writes that code can read your notes.
+
+## Deploy from a shell
+
+`scripts/deploy.sh` does a whole deploy in one command, on the server or over SSH:
+
+1. Fetches `main` and lists what's new since the last deploy from this clone. It points out changed files that see your passphrase or guard the server, and any new database migrations.
+2. Asks before going on (`--yes` skips the question).
+3. Installs dependencies, type-checks, runs the tests and builds. Any failure stops it before anything reaches Cloudflare.
+4. Applies the D1 migrations, then deploys the Worker.
+5. Remembers which commit it deployed, so next time it shows only what's new.
+
+`scripts/deploy.sh --rollback` puts the previous Worker version back. Database migrations stay applied, which is safe because they only ever add.
+
+### One-time setup on the server
+
+1. **Clone with a read-only deploy key**, so the server can pull but never push:
+
+   ```bash
+   ssh-keygen -t ed25519 -f ~/.ssh/noteflare_deploy -N '' -C noteflare-deploy
+   cat ~/.ssh/noteflare_deploy.pub
+   ```
+
+   Add that public key on GitHub under the repository's **Settings → Deploy keys** (leave "Allow write access" off). Then add this to `~/.ssh/config`:
+
+   ```
+   Host github-noteflare
+     HostName github.com
+     User git
+     IdentityFile ~/.ssh/noteflare_deploy
+     IdentitiesOnly yes
+   ```
+
+   and clone:
+
+   ```bash
+   git clone github-noteflare:ambient-home-systems/noteflare.git ~/noteflare
+   ```
+
+   An existing clone that can already `git pull` works too.
+
+2. **Install [Bun](https://bun.sh)** if the server doesn't have it.
+
+3. **Create a Cloudflare API token** so Wrangler doesn't need a browser login. In the dashboard, go to **My Profile → API Tokens → Create Token**, start from the **Edit Cloudflare Workers** template and add **Account → D1 → Edit**. Limit it to your account and the `mallownetwork.com` zone. If a deploy later fails with a permissions error on the custom domain, also add **Zone → DNS → Edit**.
+
+4. **Save the token where only you can read it.** The account ID is the long hex string after `dash.cloudflare.com/` in the dashboard's address bar.
+
+   ```bash
+   mkdir -p ~/.config/noteflare
+   install -m 600 /dev/null ~/.config/noteflare/deploy.env
+   nano ~/.config/noteflare/deploy.env
+   ```
+
+   ```
+   CLOUDFLARE_API_TOKEN=your-token
+   CLOUDFLARE_ACCOUNT_ID=your-account-id
+   ```
+
+   The script refuses to run if this file is readable by other users.
+
+### Deploying
+
+On the server:
+
+```bash
+cd ~/noteflare && scripts/deploy.sh
+```
+
+From your own computer (`-t` lets the script ask before deploying; replace `server2` with your server's SSH name):
+
+```bash
+ssh -t server2 'cd ~/noteflare && scripts/deploy.sh'
+```
+
+To make that one word, add an alias to your shell profile:
+
+```bash
+alias nf-deploy="ssh -t server2 'cd ~/noteflare && scripts/deploy.sh'"
+```
+
+`--yes` deploys without asking, for scripts. Don't put it on a timer: deploying unread code is exactly the risk described above.
 
 ## Attachments and backups
 
@@ -73,6 +153,7 @@ Add a line here for each feature or change, so it's clear what differs from the 
 - The release check is off (`UPDATE_CHECK_REPO` is `"off"`), so the Worker makes no outbound requests. The "Update now" button, the donation links and the links to the original project's website are gone. In-app links (source, problem reports, guides) live in `src/lib/links.ts` and point at this repository.
 - `dev.vars.sample` empties the Access values, so local login works even though `wrangler.jsonc` sets them.
 - A new logo (the card stack, see [branding/](branding/)) replaces the note-with-a-cloud, in every icon and screenshot.
+- `scripts/deploy.sh` deploys in one command from a shell or over SSH, applying migrations before the new code goes live.
 
 ## Documentation
 

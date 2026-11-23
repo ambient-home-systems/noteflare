@@ -75,7 +75,7 @@ Write what changed under **Unreleased** in `CHANGELOG.md` as you go (Added, Chan
 ```bash
 bun run release -- patch          # or minor, major, or an exact version; add --dry-run to preview
 git commit -am "chore: release vX.Y.Z" && git tag vX.Y.Z && git push && git push origin vX.Y.Z
-bun run deploy
+scripts/deploy.sh                 # on the server, or: ssh -t server2 'cd ~/noteflare && scripts/deploy.sh'
 ```
 
 `bun run release` moves the Unreleased notes under a dated heading and bumps the version in every package. After a deploy, the app compares the version with the one each browser last ran and offers the new notes.

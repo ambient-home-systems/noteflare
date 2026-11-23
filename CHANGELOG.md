@@ -4,6 +4,10 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Added
+
+- `scripts/deploy.sh` deploys in one command from a shell or over SSH. It shows what's new, runs the checks, applies database migrations before the new code goes live, and can roll back.
+
 ### Removed
 
 - The donation link, the "Update now" button and the links to the original project's website. Source and problem reports now open this copy's own repository.
