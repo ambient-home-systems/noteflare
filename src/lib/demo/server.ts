@@ -4,7 +4,7 @@
  * Only bundled when VITE_DEMO=1 (see src/lib/api.ts).
  */
 import { deleteDB, openDB, type DBSchema, type IDBPDatabase } from 'idb'
-import type { BatchNoteItem, BatchResult, EncryptedNote, MeResponse, PutNoteBody, VaultRecord } from '../../../shared/types'
+import { DEFAULT_MAX_UPLOAD_BYTES, type BatchNoteItem, type BatchResult, type EncryptedNote, type MeResponse, type PutNoteBody, type VaultRecord } from '../../../shared/types'
 import type { VersionInfo } from '../../../shared/release'
 import { APP_VERSION } from '../../../shared/version'
 import { ApiError } from '../api'
@@ -91,7 +91,7 @@ export function createDemoServer(name = DEMO_SERVER_DB, lang: () => string = () 
     }
     await ensureSeeded()
     if (path === '/me') {
-      const me: MeResponse = { email: DEMO_EMAIL, hasVault: true, auth: 'session', scope: 'write', attachments: false }
+      const me: MeResponse = { email: DEMO_EMAIL, hasVault: true, auth: 'session', scope: 'write', attachments: false, maxUploadBytes: DEFAULT_MAX_UPLOAD_BYTES }
       return me
     }
     if (path === '/vault' && method === 'GET') return (await d.get('kv', 'vault')) ?? fail(404, { error: 'not_found' })
