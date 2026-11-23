@@ -48,12 +48,29 @@ export interface NotePayload {
   icon?: string
   /** A subcategory's parent: the id of a top-level category. */
   parentId?: string
+  /** A bookmark's link and details (kind `bookmark`): `title` is its title, `body` your notes about it. */
+  bookmark?: BookmarkFields
   /**
    * Top-level fields this version doesn't know (written by a newer app), kept as they are
    * so saving the note doesn't delete them. Not shown anywhere.
    */
   extra?: Record<string, unknown>
 }
+
+export interface BookmarkFields {
+  url: string
+  description?: string
+  /** Saved to read later. */
+  unread?: boolean
+  siteName?: string
+  /** The site's icon: the id of an encrypted file, like an attachment. */
+  favicon?: string
+  /** Keys a newer version added; kept as they are. */
+  [key: string]: unknown
+}
+
+/** Longest bookmark link accepted. */
+export const MAX_BOOKMARK_URL = 4096
 
 /** Fields of the encrypted JSON this version understands; every other key goes to `extra`. */
 const KNOWN_FIELDS: ReadonlySet<string> = new Set([
@@ -68,6 +85,7 @@ const KNOWN_FIELDS: ReadonlySet<string> = new Set([
   'category',
   'icon',
   'parentId',
+  'bookmark',
 ])
 
 export const NOTE_COLORS = ['default', 'sand', 'sage', 'sky', 'lilac', 'rose', 'clay', 'slate'] as const
@@ -223,6 +241,7 @@ export async function decryptNote(
     ...textField('category', raw.category, 64),
     ...textField('icon', raw.icon, 32),
     ...textField('parentId', raw.parentId, 64),
+    ...bookmarkField(raw.bookmark),
     ...extraField(extra),
   }
 }
@@ -241,6 +260,7 @@ export function notePayload(n: NotePayload): NotePayload {
     ...textField('category', n.category, 64),
     ...textField('icon', n.icon, 32),
     ...textField('parentId', n.parentId, 64),
+    ...bookmarkField(n.bookmark),
     ...extraField(n.extra),
   }
 }
@@ -257,6 +277,23 @@ function extraField(extra: Record<string, unknown> | undefined): { extra?: Recor
 /** The dates to show for a note: the original ones for an imported note. */
 export function noteDates(n: NotePayload & { createdAt: number; updatedAt: number }): { createdAt: number; updatedAt: number } {
   return { createdAt: n.importedCreatedAt ?? n.createdAt, updatedAt: n.importedUpdatedAt ?? n.updatedAt }
+}
+
+/** A bookmark object with a usable link; its known fields checked, other keys kept. */
+function bookmarkField(v: unknown): { bookmark?: BookmarkFields } {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
+  const { url, description, unread, siteName, favicon, ...rest } = v as Record<string, unknown>
+  if (typeof url !== 'string' || !url || url.length > MAX_BOOKMARK_URL) return {}
+  return {
+    bookmark: {
+      ...rest,
+      url,
+      ...textField('description', description, 2000),
+      ...(unread === true && { unread: true }),
+      ...textField('siteName', siteName, 200),
+      ...textField('favicon', favicon, 64),
+    },
+  }
 }
 
 /** A short optional string: only when set and not too long. */

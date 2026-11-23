@@ -94,7 +94,7 @@ Worth knowing: changing the passphrase re-wraps the data key but doesn't rotate 
   - a Markdown import option that turns folders into categories (folders still become labels);
   - a `category` field in Markdown front matter.
 - Already in: Markdown export writes one folder per category, and restoring an encrypted backup matches categories by name.
-- The "item kinds" groundwork is in. Paged initial sync is still to do before bookmarks.
+- The "item kinds" groundwork is in. Paged initial sync shipped with bookmarks.
 
 **What.** Every note (and bookmark) can sit in one category, for example Work, Home or Recipes, with an optional color and icon. Categories nest one level (Work → Clients). Labels stay as they are: free-form tags across categories.
 
@@ -121,6 +121,22 @@ Worth knowing: changing the passphrase re-wraps the data key but doesn't rotate 
 ---
 
 ## 2. Bookmarks, managed like linkding
+
+**Done (2026-11-23).** As planned, with these differences and leftovers:
+
+- Bookmarks have their own view, a chip next to Archive and Trash, and share the trash with notes. A category scopes them as it does notes, and the sidebar counts what the view lists.
+- The Worker reads the page's `<head>` with a small parser instead of `HTMLRewriter`. Only the head matters, and the parser can be tested without the Workers runtime.
+- The page is read while you type the link, not on save, so you see the title before you save. It never overwrites a field you typed. When it fails (offline, a blocked or slow site, the demo), you fill in the title yourself.
+- The browser redraws the site's icon as a 64 px PNG before encrypting it. Any format a browser shows (ICO, SVG) is stored as a plain image, and nothing from the site ever runs. Bookmarks of one site share one stored icon.
+- A second home-screen shortcut, New bookmark, opens a blank one.
+- Encrypted backups include bookmarks. A restore matches them by link, so two pages with the same title both come back and a second restore adds nothing. The Markdown export leaves them out.
+- At 10 000 bookmarks: about 0.5 s to decrypt them all (measured in Node; a phone is slower), 5 ms per search and 12 ms per duplicate check. Unlock still decrypts everything up front. Revisit if that gets slow on a phone.
+- Not done yet:
+  - selecting several bookmarks to tag, move or delete at once;
+  - a card view with preview images (no `preview` is stored yet);
+  - a filter by domain (search already matches the link);
+  - export as a browser bookmarks file (Netscape HTML), which browsers and linkding can import;
+  - archived copies of pages.
 
 **Goal.** Add, store and manage links the way linkding does, inside the same encrypted vault. Nothing is imported from linkding: bookmarks start fresh here. It covers:
 

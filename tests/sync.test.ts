@@ -8,7 +8,7 @@ import { emptyNote } from '../src/lib/noteModel'
 import { parseSimplenote } from '../src/lib/importSimplenote'
 import type { ParsedNote } from '../src/lib/importMarkdown'
 import { createLocalStore, type LocalStore } from '../src/lib/sync/localStore'
-import { NoteSync, type SyncApi } from '../src/lib/sync/engine'
+import { NoteSync, PULL_PAGE, type SyncApi } from '../src/lib/sync/engine'
 import { isCategory, newCategory } from '../src/lib/categories'
 
 /** In-memory server with the same version semantics as worker/index.ts. */
@@ -26,9 +26,17 @@ class FakeServer implements SyncApi {
     if (this.mode === 'offline') throw new TypeError('Failed to fetch')
     if (this.mode === 'expired') throw new ApiError(401, null)
   }
-  async listNotes(since: number) {
+  /** Pages the way the Worker does: (updatedAt, id) order, `after` continues within one timestamp. */
+  pages = 0
+  async listNotes(since: number, page?: { limit: number; after?: string }) {
     this.check()
-    return [...this.rows.values()].filter((r) => r.updatedAt > since).map((r) => ({ ...r }))
+    this.pages++
+    const after = page?.after
+    return [...this.rows.values()]
+      .filter((r) => r.updatedAt > since || (after !== undefined && r.updatedAt === since && r.id > after))
+      .sort((a, b) => a.updatedAt - b.updatedAt || (a.id < b.id ? -1 : 1))
+      .slice(0, page?.limit ?? Infinity)
+      .map((r) => ({ ...r }))
   }
   async noteIndex() {
     this.check()
@@ -454,6 +462,21 @@ describe('re-importing an export', () => {
     expect(await e.importMany(parseSimplenote('notes.json', raw)!)).toMatchObject({ created: 0, queued: 0, duplicates: 2 })
   })
 
+  it('restores bookmarks by link: two with one title both arrive, and a second restore adds none', async () => {
+    const e = newEngine()
+    await e.start()
+    const bm = (url: string, title: string): ParsedNote => ({
+      kind: 'bookmark', bookmark: { url, unread: true }, title, body: '', color: 'default', labels: [], pinned: false, archived: false, modifiedAt: 1, sourcePath: url,
+    })
+    const backup = [bm('https://github.com/a/one', 'GitHub'), bm('https://github.com/b/two', 'GitHub'), { ...emptyNote(), title: 'GitHub', body: '', modifiedAt: 1, sourcePath: 'n' } as ParsedNote]
+    expect(await e.importMany(backup)).toMatchObject({ created: 3, duplicates: 0 })
+    const items = [...e.getSnapshot().notes.values()]
+    expect(items.filter((n) => n.kind === 'bookmark').map((n) => n.bookmark?.url).sort()).toEqual(['https://github.com/a/one', 'https://github.com/b/two'])
+    expect(await e.importMany(backup)).toMatchObject({ created: 0, queued: 0, duplicates: 3 })
+    // The same page under another address form is the same bookmark.
+    expect(await e.importMany([bm('https://www.github.com/a/one/?utm_source=x', 'Other')])).toMatchObject({ created: 0, duplicates: 1 })
+  })
+
   it('calls attach only with fresh notes and imports what it returns', async () => {
     const e = newEngine()
     await e.start()
@@ -521,6 +544,23 @@ describe('restoring a backup with categories', () => {
     // Everything reached the server, encrypted like any note.
     expect(server.rows.size).toBe(4)
   })
+})
+
+describe('a first sync of a large notebook', () => {
+  it('pulls every note, page by page', async () => {
+    const total = PULL_PAGE * 2 + 203
+    for (let i = 0; i < total; i++) {
+      const id = crypto.randomUUID()
+      const { ciphertext, iv } = await encryptNote(dek, id, { title: `n${i}`, body: '', color: 'default', labels: [] })
+      // Many share a timestamp, as a batch import does.
+      const t = 1000 + Math.floor(i / 50)
+      server.rows.set(id, { id, ciphertext, iv, pinned: false, archived: false, trashedAt: null, position: i, version: 1, createdAt: t, updatedAt: t })
+    }
+    const e = newEngine()
+    await e.start()
+    expect(e.getSnapshot().notes.size).toBe(total)
+    expect(server.pages).toBeGreaterThanOrEqual(3)
+  }, 60_000)
 })
 
 describe('repairing missed changes', () => {

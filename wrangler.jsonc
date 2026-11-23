@@ -75,6 +75,15 @@
 				"limit": 10,
 				"period": 60
 			}
+		},
+		// Fetching pages for bookmark titles and icons: 30 a minute per IP.
+		{
+			"name": "UNFURL_LIMITER",
+			"namespace_id": "1003",
+			"simple": {
+				"limit": 30,
+				"period": 60
+			}
 		}
 	],
 	"vars": {

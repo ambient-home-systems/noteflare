@@ -11,6 +11,7 @@ import type {
   CreateShareBody,
   ShareInfo,
   VaultRecord,
+  UnfurlResult,
 } from '../../shared/types'
 import type { VersionInfo } from '../../shared/release'
 
@@ -112,9 +113,11 @@ export const api = {
   createShare: (body: CreateShareBody) => req<ShareInfo>('/shares', { method: 'POST', body: JSON.stringify(body) }),
   revokeShare: (id: string) => req<void>(`/shares/${id}`, { method: 'DELETE' }),
   removePasskey: (id: string) => req<void>(`/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  listNotes: (since = 0) => req<EncryptedNote[]>(`/notes?since=${since}`),
+  listNotes: (since = 0, page?: { limit: number; after?: string }) =>
+    req<EncryptedNote[]>(`/notes?since=${since}${page ? `&limit=${page.limit}${page.after ? `&after=${page.after}` : ''}` : ''}`),
   noteIndex: () => req<{ id: string; version: number }[]>('/notes/index'),
   getNote: (id: string) => req<EncryptedNote>(`/notes/${id}`),
+  unfurl: (url: string) => req<UnfurlResult>('/unfurl', { method: 'POST', body: JSON.stringify({ url }) }),
   putNote: (id: string, body: PutNoteBody) =>
     req<EncryptedNote>(`/notes/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   createNotes: (notes: BatchNoteItem[]) =>

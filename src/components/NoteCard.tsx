@@ -6,6 +6,7 @@ import { toggleTask } from '@/lib/notes'
 import { cipherNoise, VT_CLASS, vtName } from '@/lib/motion'
 import { remeasure, skipWhenOffscreen } from '@/lib/offscreen'
 import { NoteMarkdown } from './NoteMarkdown'
+import { hostOf } from '@/lib/bookmarks'
 import { NoteActions, PinButton } from './NoteActions'
 import { ReminderMenu } from './ReminderMenu'
 import { colorVar } from './noteColors'
@@ -170,7 +171,13 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
 
         {note.title && <h3 className="mb-1.5 pr-8 text-[1.0625rem] font-semibold leading-snug">{note.title}</h3>}
 
-        {note.body ? (
+        {note.bookmark ? (
+          // A bookmark (seen as a card only in the trash): its site and description, not Markdown.
+          <div className="grid gap-1 text-sm">
+            <p className="truncate text-muted-foreground">{hostOf(note.bookmark.url)}</p>
+            {note.bookmark.description && <p className="line-clamp-3">{note.bookmark.description}</p>}
+          </div>
+        ) : note.body ? (
           <div
             ref={bodyRef}
             className={cn('max-h-80 overflow-hidden', clipped && '[mask-image:linear-gradient(to_bottom,black_78%,transparent)]')}

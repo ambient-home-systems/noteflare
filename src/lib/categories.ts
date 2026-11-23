@@ -10,9 +10,10 @@
  */
 import type { NoteColor } from './crypto'
 import type { ParsedNote } from './importMarkdown'
+import { CATEGORY_KIND, isCategory, isFiled, isNote } from './kinds'
 import { emptyNote, type Note } from './noteModel'
 
-export const CATEGORY_KIND = 'category'
+export { CATEGORY_KIND, isCategory, isNote }
 export const MAX_CATEGORY_NAME = 60
 
 /** Icons a category can have, by name (the app maps them to lucide icons). */
@@ -35,10 +36,6 @@ export const CATEGORY_ICONS = [
   'camera',
 ] as const
 export type CategoryIconName = (typeof CATEGORY_ICONS)[number]
-
-/** A note: an item without a kind. Categories, and kinds from newer versions, aren't shown as notes. */
-export const isNote = (n: Pick<Note, 'kind'>) => n.kind === undefined
-export const isCategory = (n: Pick<Note, 'kind'>) => n.kind === CATEGORY_KIND
 
 export interface CategoryNode {
   category: Note
@@ -102,14 +99,14 @@ export const validScope = (scope: Scope, cats: Categories): Scope =>
   scope.kind === 'category' && !cats.byId.has(scope.id) ? { kind: 'all' } : scope
 
 /**
- * Notes in each category that would show under Notes (not archived, not in the trash).
- * A top-level category counts its subcategories' notes too; `none` counts uncategorized ones.
+ * Notes and bookmarks in each category (not archived, not in the trash). A top-level category
+ * counts its subcategories' too; `none` counts uncategorized ones.
  */
 export function categoryCounts(notes: Iterable<Note>, cats: Categories): { byId: Map<string, number>; none: number } {
   const byId = new Map<string, number>()
   let none = 0
   for (const n of notes) {
-    if (!isNote(n) || n.trashedAt || n.archived) continue
+    if (!isFiled(n) || n.trashedAt || n.archived) continue
     const c = n.category ? cats.byId.get(n.category) : undefined
     if (!c) {
       none++
@@ -147,7 +144,7 @@ export function deleteCategoryChanges(
   const notes: { id: string; category: string | undefined }[] = []
   const subcategories: string[] = []
   for (const n of items) {
-    if (isNote(n) && n.category === id) notes.push({ id: n.id, category: parent })
+    if (isFiled(n) && n.category === id) notes.push({ id: n.id, category: parent })
     else if (isCategory(n) && n.parentId === id && n.id !== id) subcategories.push(n.id)
   }
   return { notes, subcategories }

@@ -103,8 +103,15 @@ export function createDemoServer(name = DEMO_SERVER_DB, lang: () => string = () 
       return { version: cur.version + 1 }
     }
     if (path === '/notes' && method === 'GET') {
-      const since = Number(new URLSearchParams(query).get('since') ?? 0) || 0
-      return (await d.getAll('notes')).filter((n) => n.updatedAt > since).sort((a, b) => a.updatedAt - b.updatedAt)
+      // Same paging as the Worker: (updatedAt, id) order, `after` continues within one timestamp.
+      const q = new URLSearchParams(query)
+      const since = Number(q.get('since') ?? 0) || 0
+      const after = q.get('after')
+      const limit = Number(q.get('limit')) || Infinity
+      return (await d.getAll('notes'))
+        .filter((n) => n.updatedAt > since || (after !== null && n.updatedAt === since && n.id > after))
+        .sort((a, b) => a.updatedAt - b.updatedAt || (a.id < b.id ? -1 : 1))
+        .slice(0, limit)
     }
     if (path === '/notes/index') return (await d.getAll('notes')).map(({ id, version }) => ({ id, version }))
     if (path === '/notes/batch' && method === 'POST') {

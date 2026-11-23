@@ -32,6 +32,7 @@ flowchart LR
 | `worker/openapi.ts` | OpenAPI 3.1 description served at `/api/v1/openapi.json` |
 | `worker/live.ts`, `worker/liveObject.ts` | Live sync: `notifyLive` builds the message, `LiveSync` is the Durable Object that holds a user's WebSockets |
 | `worker/updates.ts` | Checks GitHub for a newer release (cached, can be turned off) |
+| `worker/unfurl.ts` | Reads a web page's title, description, site name and icon for a bookmark being saved (`POST /api/unfurl`, session only). The guard rails are listed at the top of the file |
 | `shared/release.ts` | Version comparison and changelog parsing, shared by the Worker, the app and the release scripts |
 | `scripts/` | `release.mjs` cuts a version; `release-notes.mjs` prints one version's notes |
 | `migrations/` | D1 schema, applied in order by Wrangler |
@@ -41,6 +42,8 @@ flowchart LR
 | `src/lib/vault.tsx` | Vault state: set up, unlock, lock, recovery, change passphrase |
 | `src/lib/sync/` | Offline-first sync: `engine.ts` (NoteSync), `localStore.ts` (IndexedDB), `merge.ts`, `live.ts` (WebSocket to `/api/live`) |
 | `src/lib/notes.ts` | React hook that connects the UI to NoteSync |
+| `src/lib/kinds.ts`, `categories.ts`, `bookmarks.ts` | Item kinds; category rules; bookmark links (normalizing, duplicates), search and filters |
+| `src/lib/bookmarkSave.ts` | Asks the Worker about a page and stores the site's icon as an encrypted 64 px PNG |
 | `src/lib/importMarkdown.ts`, `importKeep.ts`, `importEvernote.ts`, `importSimplenote.ts`, `importStandardNotes.ts` | Turn dropped folders and files (Markdown, Google Keep, Evernote, Simplenote, Standard Notes exports) into notes |
 | `src/lib/exportNotes.ts`, `zip.ts` | Markdown export, encrypted backup and restore |
 | `src/lib/attachments.tsx` | Encrypted attachments (images and files): upload with progress, decrypt, render, download. Image links may end with `#w=<width>&h=<height>&t=<thumbnail id>`: the size reserves the box before the image loads, `t` names the image's thumbnail. A failed load says why (offline, deleted, storage off, can't decrypt, network) |
@@ -65,7 +68,11 @@ D1 holds the data in these tables (plus `settings` for the app's own setup).
 
 Inside a note's ciphertext is JSON: `{ title, body, color, labels, reminder?, category? }`, plus `importedCreatedAt` / `importedUpdatedAt` for imported notes (their original dates; the row's `updated_at` stays the server's clock, because it is the sync cursor). Any other top-level key is kept as it is when a note is edited, copied, merged or backed up (`extra` on `NotePayload`, never shown), so a field added by a newer version survives edits from this one. See [SECURITY.md](../SECURITY.md) for exactly what is and isn't visible to the server.
 
-Not every row is a note. An encrypted `kind` says what an item is: absent for a note, `category` for a category (`title` is its name; `color`, `icon` and `parentId` optional). A note names its category by id in `category`. The server can't tell the kinds apart. The app and the SDK show notes only and keep items of kinds they don't know, so a newer version can add kinds. `src/lib/categories.ts` has the rules: one level of subcategories, a category as a scope over Notes, labels, reminders and Archive, what deleting one changes (its notes move to the parent or out of any category; nothing is deleted), and matching categories by name when a backup is restored.
+Not every row is a note. An encrypted `kind` says what an item is: absent for a note, `category` for a category (`title` is its name; `color`, `icon` and `parentId` optional), `bookmark` for a bookmark. A note or bookmark names its category by id in `category`. The server can't tell the kinds apart. The SDK lists notes only; the app shows bookmarks in their own view. Both keep items of kinds they don't know, so a newer version can add kinds.
+
+A bookmark uses the note fields for what it shares with a note (`title`, `body` for your notes about it, `labels`, `category`, archived and trashed) and adds a `bookmark` object: `url`, and optional `description`, `unread`, `siteName` and `favicon` (the id of the site's icon, an encrypted blob). Any other key in that object is kept as it is, like top-level ones. Two devices editing one bookmark merge key by key: one marks it read, the other retitles it, and both changes stay. `src/lib/bookmarks.ts` decides when two links are the same page (scheme, `www.`, a trailing slash, the fragment and `utm_*`-style parameters don't count) for the duplicate warning and for restoring backups.
+
+**Bookmark details.** The browser can't read other sites, so `POST /api/unfurl { url }` has the Worker fetch the page and return its title, description, site name and icon (as base64). The app draws the icon into a 64 px PNG, encrypts it and stores it as a blob, so the bookmark list never loads anything from other sites. Bookmarks of the same site share one icon; it is deleted with the last bookmark that uses it. The Worker stores nothing from the request. See [SECURITY.md](../SECURITY.md) for what it can see. `src/lib/categories.ts` has the rules: one level of subcategories, a category as a scope over Notes, labels, reminders and Archive, what deleting one changes (its notes move to the parent or out of any category; nothing is deleted), and matching categories by name when a backup is restored.
 
 Reminders: set from the bell on any card or editor (presets: later today, tomorrow, next week, or pick a date). The Reminders view in the navigation bar lists upcoming and due notes, overdue on top. When a reminder becomes due while NoteFlare is open or running, the app shows an in-app toast and a desktop notification (asking permission only on the first reminder set). Older clients that do not support reminders simply ignore the field.
 
@@ -104,7 +111,7 @@ The web app is offline-first. The UI reads and writes IndexedDB; NoteSync moves 
 - Text is merged line by line. If both sides changed the same lines, the server's version wins and the local version is saved as a separate "conflict copy" note.
 - Labels are merged as sets. For pin, archive and color, the local change wins.
 
-**Pulling.** The engine asks for notes changed since the last pull (with a 2-second overlap for clock skew). On start, when the app comes back to the foreground or online, it also reconciles against `/notes/index`, which lists every note's id and version. Notes missing from the index were deleted elsewhere and go. Notes the index has at a newer version, or that this device has never seen, are fetched (`GET /notes/:id`, or one full pull when there are more than 40). That catches a write whose server timestamp fell before the last pull. Notes with unsent local edits are left alone until their push merges.
+**Pulling.** The engine asks for notes changed since the last pull (with a 2-second overlap for clock skew), 500 at a time, so a first sync of a large notebook isn't one huge response: `GET /notes?since=…&limit=500`, then the next page from the last row, `since=<its updatedAt>&after=<its id>`, until a page comes back short. On start, when the app comes back to the foreground or online, it also reconciles against `/notes/index`, which lists every note's id and version. Notes missing from the index were deleted elsewhere and go. Notes the index has at a newer version, or that this device has never seen, are fetched (`GET /notes/:id`, or one full pull when there are more than 40). That catches a write whose server timestamp fell before the last pull. Notes with unsent local edits are left alone until their push merges.
 
 **Refused changes.** A change the server refuses (a 4xx other than 401, 404, 409 and 429), or one larger than it accepts, stays in the outbox, marked failed. It isn't retried by itself, pulls don't overwrite it, and the app lists it in a banner with Try again, Copy text and Undo my change. Editing the note sends it again.
 
@@ -128,7 +135,7 @@ The service worker precaches the built app, including the code-split notebook ch
 
 A new deploy changes the precache hash. The new worker installs in the background and **waits**: the app shows "A new version is ready", and only when the user taps Reload does it send `SKIP_WAITING` and reload. A page therefore never runs against another version's assets.
 
-The manifest declares a `share_target` (GET, so shares pass through Cloudflare Access like any page), `file_handlers` for `.md` files and `launch_handler: focus-existing`. `src/lib/launch.ts` turns URL parameters and `launchQueue` launches into actions that wait until the notebook is unlocked.
+The manifest declares a `share_target` (GET, so shares pass through Cloudflare Access like any page), `file_handlers` for `.md` files and `launch_handler: focus-existing`. `src/lib/launch.ts` turns URL parameters and `launchQueue` launches into actions that wait until the notebook is unlocked. A shared link, the bookmarklet (`/?bookmark=<url>&title=…&popup=1`, which closes its window once the bookmark is saved) and the New bookmark shortcut (`/?bookmark`) open the bookmark form; other shared text becomes a note.
 
 ## Scheduled work
 

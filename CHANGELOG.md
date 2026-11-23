@@ -6,6 +6,7 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Added
 
+- Bookmarks, to replace a linkding server. Save a link with a title, description, your notes, labels and a category; the title, description and site icon are filled in from the page. Mark links to read later, archive them, filter by tag and search them. Save from a desktop browser with a bookmarklet, from Android's share menu with the installed app, or from an iOS Shortcut. A link shared from another app now becomes a bookmark instead of a note. Bookmarks and their icons are encrypted like notes, duplicates are flagged, they share the trash with notes, and backups keep them.
 - Categories. Put each note in one, such as Work, Home or Recipes, with a color and an icon, and nest one level of subcategories. Wide screens list them down the side with counts; on phones they're a chip in the filter row. Choosing one shows only its notes, and new notes go into it. Move notes from the editor or several at once from the selection bar. Deleting a category keeps its notes, and Undo brings it all back. Categories are encrypted like notes, kept in backups, and become folders in a Markdown export.
 - Deploys run on GitHub Actions: every pull request is checked, and every change to `main` is checked and deployed, with database migrations applied before the new code goes live. A rollback is one click on the Actions tab.
 
@@ -15,6 +16,7 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- The first sync of a large notebook arrives in pages of 500 instead of one response.
 - A new logo: three fanned note cards, in the browser tab, the app, and the icon on your home screen.
 - The release check is off unless `UPDATE_CHECK_REPO` names a public repository, so the Worker no longer contacts GitHub by default.
 - The editor warns when a note gets close to the largest size the server saves (about 384 KB of text).

@@ -30,6 +30,13 @@
       "description": "Start a new encrypted note",
       "url": "/?new",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "New bookmark",
+      "short_name": "Bookmark",
+      "description": "Save a link",
+      "url": "/?bookmark",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ],
   "share_target": {

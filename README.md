@@ -19,7 +19,8 @@ Served at `notes.mallownetwork.com` behind Cloudflare Access. One Worker, one D1
 
 - 🔐 **End-to-end encryption**: Argon2id + AES-256-GCM in the browser. The server only ever stores ciphertext.
 - 📝 **Markdown notes**: headings, tables, quotes, syntax-highlighted code and `- [ ]` checklists you can tick on the card.
-- 📌 **Organize**: pin, drag to reorder, 8 paper colors, labels, reminders, archive, and a trash that empties itself after 30 days. Bulk-select to label or trash; rename or delete a label everywhere; copy a note.
+- 📌 **Organize**: categories with subcategories, pin, drag to reorder, 8 paper colors, labels, reminders, archive, and a trash that empties itself after 30 days. Bulk-select to label or trash; rename or delete a label everywhere; copy a note.
+- 🔖 **Bookmarks**: save links with their title, description and icon filled in, tag them, read them later or archive them. Save from a bookmarklet, Android's share menu or an iOS Shortcut. Encrypted like notes.
 - 📥 **Import**: drop a folder of Markdown (an Obsidian vault works), a Google Keep export (with images), or an Evernote, Simplenote or Standard Notes export.
 - 📤 **Export and backup**: Markdown export, an encrypted backup you can restore, and a daily encrypted backup to R2.
 - 🖼️ **Encrypted images and files**: encrypted before upload and stored in R2, with an image gallery and a Files tab.
@@ -31,7 +32,7 @@ Served at `notes.mallownetwork.com` behind Cloudflare Access. One Worker, one D1
 - 🌗 **Light and dark, grid or list**, keyboard shortcuts (`?`), reduced-motion support, six UI languages.
 - 🔌 **API, SDK and CLI**: personal access tokens, a stable `/api/v1` with an OpenAPI spec, a TypeScript SDK that handles the encryption, and a CLI with an MCP server.
 
-Planned features (categories, bookmarks, bigger uploads, file share links, shared notes) are in [docs/PLAN.md](docs/PLAN.md).
+Planned features (bigger uploads, file share links, shared notes) and what's left of categories and bookmarks are in [docs/PLAN.md](docs/PLAN.md).
 
 ## How the encryption works
 

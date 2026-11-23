@@ -8,6 +8,7 @@ import { backupKey, isBackupDate, listBackups, runScheduledBackups, toNote, toVa
 import { versionInfo, type UpdateEnv } from './updates'
 import { notifyLive } from './live'
 import { isRateLimited, rateLimitedBody, RETRY_AFTER_S, type RateLimiter } from './rateLimit'
+import { unfurl, UnfurlError } from './unfurl'
 import { publicShare, purgeShares, revokeNoteShares, sharePage, sharePageHeaders, toShareInfo, type ShareRow } from './shares'
 import {
   BATCH_MAX_BYTES,
@@ -43,6 +44,8 @@ interface Env extends AccessEnv, UpdateEnv {
   /** Optional per-IP limits (wrangler.jsonc `ratelimits`). Without them nothing is limited. */
   TOKEN_LIMITER?: RateLimiter
   SETUP_LIMITER?: RateLimiter
+  /** Per-IP limit on fetching pages for bookmark previews. */
+  UNFURL_LIMITER?: RateLimiter
 }
 
 export { LiveSync } from './liveObject'
@@ -51,6 +54,8 @@ type Vars = { user: string; scope: TokenScope; via: 'session' | 'token' }
 type Ctx = Context<{ Bindings: Env; Variables: Vars }>
 
 const MAX_CIPHERTEXT = MAX_NOTE_CIPHERTEXT // ~384 KB plaintext / note
+/** Largest page of GET /notes. */
+const MAX_NOTES_PAGE = 1000
 const ID_RE = /^[0-9a-f-]{36}$/i
 const B64_RE = /^[A-Za-z0-9+/]*={0,2}$/
 /** Encryption adds an IV, an auth tag and the hidden file name and type to each attachment. */
@@ -293,14 +298,28 @@ api.get('/live', sessionOnly, async (c) => {
 
 // ---------- Notes ----------
 
-/** Notes changed after `since` (server ms timestamp), oldest first. `since=0` returns everything. */
+/**
+ * Notes changed after `since` (server ms timestamp), oldest first. `since=0` returns everything.
+ * With `limit`, one page: for the next, pass the last row's `updatedAt` as `since` and its id as
+ * `after`. Rows are ordered by (updated_at, id), so rows sharing a time are never skipped or repeated.
+ */
 api.get('/notes', async (c) => {
   const since = Number(c.req.query('since') ?? 0) || 0
+  const limitParam = c.req.query('limit')
+  const after = c.req.query('after')
+  const limit = limitParam === undefined ? null : Number(limitParam)
+  if ((limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > MAX_NOTES_PAGE)) || (after !== undefined && !ID_RE.test(after))) {
+    return c.json({ error: 'bad_request' }, 400)
+  }
+  const user = c.get('user')
+  const where = after ? '(updated_at > ? OR (updated_at = ? AND id > ?))' : 'updated_at > ?'
+  const binds: (string | number)[] = after ? [user, since, since, after] : [user, since]
+  if (limit) binds.push(limit)
   const { results } = await c.env.DB.prepare(
     `SELECT id, ciphertext, iv, pinned, archived, trashed_at, position, version, created_at, updated_at
-     FROM notes WHERE user_id = ? AND updated_at > ? ORDER BY updated_at`,
+     FROM notes WHERE user_id = ? AND ${where} ORDER BY updated_at, id${limit ? ' LIMIT ?' : ''}`,
   )
-    .bind(c.get('user'), since)
+    .bind(...binds)
     .all<NoteRow>()
   return c.json<EncryptedNote[]>(results.map(toNote))
 })
@@ -472,6 +491,22 @@ api.delete('/shares/:id', sessionOnly, async (c) => {
     .bind(c.get('user'), c.req.param('id') ?? '')
     .run()
   return res.meta.changes ? c.body(null, 204) : c.json({ error: 'not_found' }, 404)
+})
+
+// ---------- Bookmarks: what a page is (web app only) ----------
+// The Worker fetches the page for its title, description and icon; it sees the link then and
+// stores nothing. See worker/unfurl.ts for the guard rails.
+
+api.post('/unfurl', sessionOnly, async (c) => {
+  if (await isRateLimited(c.env.UNFURL_LIMITER, c.req.raw)) return tooMany(c)
+  const body = await c.req.json<{ url?: unknown }>().catch(() => null)
+  if (typeof body?.url !== 'string') return c.json({ error: 'bad_request' }, 400)
+  try {
+    return c.json(await unfurl(body.url, { ownHosts: [new URL(c.req.url).hostname] }))
+  } catch (e) {
+    if (e instanceof UnfurlError) return c.json({ error: e.code }, 422)
+    throw e
+  }
 })
 
 // ---------- API tokens (web app only) ----------

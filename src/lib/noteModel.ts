@@ -77,7 +77,8 @@ export function contentChanged(a: NotePayload, b: NotePayload) {
     a.reminder !== b.reminder ||
     a.category !== b.category ||
     a.icon !== b.icon ||
-    a.parentId !== b.parentId
+    a.parentId !== b.parentId ||
+    JSON.stringify(a.bookmark) !== JSON.stringify(b.bookmark)
   )
 }
 
@@ -93,6 +94,7 @@ export function sameContent(a: Note, b: Note) {
     a.category === b.category &&
     a.icon === b.icon &&
     a.parentId === b.parentId &&
+    JSON.stringify(a.bookmark) === JSON.stringify(b.bookmark) &&
     JSON.stringify(a.extra) === JSON.stringify(b.extra) &&
     a.pinned === b.pinned &&
     a.archived === b.archived &&

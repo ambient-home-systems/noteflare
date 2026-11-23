@@ -198,7 +198,7 @@ never sent automatically by browsers, so this is safe).
 | GET | `/me` | read | `{ email, hasVault, auth, scope, attachments }` |
 | GET | `/version` | read | `{ version, checkEnabled, latest, updateAvailable, checkedAt }`: this server's version and the newest release (`?refresh=1` skips the 6-hour cache) |
 | GET | `/vault` | read | KDF parameters and wrapped data key (needed to unlock) |
-| GET | `/notes?since=<ms>` | read | Notes with `updatedAt > since`, oldest first; `since=0` returns all |
+| GET | `/notes?since=<ms>` | read | Notes with `updatedAt > since`, oldest first; `since=0` returns all. Optional `limit` (1–1000) and `after=<id>` page through them (see Syncing) |
 | GET | `/notes/index` | read | `[{ id, version }]` for every note |
 | GET | `/notes/{id}` | read | One note |
 | PUT | `/notes/{id}` | write | Create (`baseVersion: 0`) or update (`baseVersion: <current>`) |
@@ -258,6 +258,10 @@ The server does not track which note uses which blob. Delete a blob yourself whe
 - **Cursor.** Remember the largest `updatedAt` you've received and ask for
   `GET /notes?since=<cursor>`. Re-reading a second or two before the cursor is
   harmless (compare `version`) and guards against equal timestamps.
+- **Pages.** For a large notebook, add `limit` (at most 1000). Rows come in
+  `(updatedAt, id)` order. Ask for the next page with the last row's values,
+  `since=<its updatedAt>&after=<its id>`, and stop when a page has fewer than
+  `limit` rows. Without `limit` you get everything at once, as before.
 - **Deletions.** Notes deleted forever (by a user, or by the 30-day trash
   cleanup) simply stop existing. Call `GET /notes/index` now and then and drop
   local notes whose id is missing.
@@ -300,6 +304,7 @@ and unwrap `recoveryDek` the same way.
   Show them instead of the row's `createdAt` / `updatedAt` when present (the SDK's `noteDates(note)` does this), and drop
   `importedUpdatedAt` when you change the note's content. Readers that don't know them can ignore them. Never use them as a sync cursor.
   Write back any other top-level key unchanged when you save: newer versions add fields, and dropping them loses data. The SDK keeps them in `note.extra`.
+- Not every item is a note. An optional `"kind"` says what it is: absent for a note, `"category"` for a category (`title` is its name, with optional `color`, `icon` and `parentId`) and `"bookmark"` for a bookmark, which adds a `"bookmark"` object `{ "url": string, "description"?, "unread"?, "siteName"?, "favicon"?: blob id }`. Notes and bookmarks name their category by id in `"category"`. Show notes only unless you handle a kind, and never rewrite an item whose kind you don't know. The SDK's `list()` returns notes only.
 - `ciphertext = AES-256-GCM(key = DEK, iv = 12 random bytes, AAD = "note:" + id)`, base64, with the tag appended.
 - Use a **new random IV for every write**. Never reuse one.
 - The AAD binds the ciphertext to the note id, so content can't be moved between notes.
