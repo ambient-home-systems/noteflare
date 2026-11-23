@@ -166,7 +166,7 @@ export const attachmentDownloadName = (a: Attachment, fallback = '') => {
 export function formatBytes(n: number) {
   if (n < 1024) return `${n} B`
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`
-  const short = (v: number, digits: number) => v.toFixed(digits).replace(/\.?0+$/, '')
+  const short = (v: number, digits: number) => (digits ? v.toFixed(digits).replace(/\.?0+$/, '') : String(Math.round(v)))
   if (n < 1024 * 1024 * 1024) return `${short(n / (1024 * 1024), 1)} MB`
   return `${short(n / (1024 * 1024 * 1024), 2)} GB`
 }

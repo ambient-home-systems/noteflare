@@ -12,6 +12,7 @@ import {
   attachmentUrl,
   deleteAttachments,
   attachmentMotion,
+  formatBytes,
   attachmentRef,
   attachmentRefs,
   gridSource,
@@ -511,4 +512,14 @@ describe('format v2 links, moving pictures and video', () => {
     const pdf = { getFile: async () => new Response(p.parts[0] as Uint8Array<ArrayBuffer>, { headers: { 'X-File-Key': p.key, 'X-File-Header': p.header } }), cache }
     await expect(loadMedia(dek, id, pdf)).rejects.toMatchObject({ reason: 'undecryptable' })
   }, 30_000)
+})
+
+describe('sizes', () => {
+  it('reads naturally, without trailing zeros', async () => {
+    expect([0, 999, 2048, 1.5 * 1024 * 1024, 10 * 1024 * 1024, 250 * 1024 * 1024, 100 * 1024 * 1024, 1024 ** 3, 2.5 * 1024 ** 3].map(formatBytes)).toEqual([
+      '0 B', '999 B', '2 KB', '1.5 MB', '10 MB', '250 MB', '100 MB', '1 GB', '2.5 GB',
+    ])
+    const { formatStorage } = await import('../src/components/StorageDialog')
+    expect([500, 500_000, 20_000_000, 10e9, 9_310_000_000].map(formatStorage)).toEqual(['500 B', '500 KB', '20 MB', '10 GB', '9.31 GB'])
+  })
 })

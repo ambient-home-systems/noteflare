@@ -15,7 +15,7 @@ const formatMb = (n: number) => `${Math.round(n / 1024 / 1024)} MB`
 
 /** Sizes as Cloudflare bills them: 1 GB is 10⁹ bytes. */
 export function formatStorage(n: number) {
-  const short = (v: number, digits: number) => v.toFixed(digits).replace(/\.?0+$/, '')
+  const short = (v: number, digits: number) => (digits ? v.toFixed(digits).replace(/\.?0+$/, '') : String(Math.round(v)))
   if (n < 1e3) return `${n} B`
   if (n < 1e6) return `${short(n / 1e3, 0)} KB`
   if (n < 1e9) return `${short(n / 1e6, 1)} MB`
