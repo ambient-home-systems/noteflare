@@ -23,7 +23,7 @@ import { ChangePassphraseDialog } from './ChangePassphraseDialog'
 import { PasskeysDialog } from './PasskeysDialog'
 import { IntegrationsDialog } from './IntegrationsDialog'
 import { BackupDialog } from './BackupDialog'
-import { AttachmentsContext, attachmentBlobIds, clearAttachments, uploadAttachment } from '@/lib/attachments'
+import { AttachmentsContext, clearAttachments, itemBlobIds, uploadAttachment } from '@/lib/attachments'
 import { SaveIndicator, useSyncLabel } from './SaveIndicator'
 import { AboutDialog, type AboutTab } from './AboutDialog'
 import { ShortcutsDialog } from './ShortcutsDialog'
@@ -319,7 +319,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     transition(() => {
       setEditing((e) => (e?.id === id ? null : e))
       // Its images, thumbnails included, go once the server confirms the delete and no other note uses them.
-      void destroy(id, { blobs: attachmentBlobIds(store.byId.get(id)?.body ?? '') }).then(() => toast(t('nb.deletedForever')))
+      const item = store.byId.get(id)
+      void destroy(id, { blobs: item ? itemBlobIds(item) : [] }).then(() => toast(t('nb.deletedForever')))
     })
   }
 
@@ -554,7 +555,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     const gone = new Set(trashed.map((n) => n.id))
     setEditing((e) => (e && gone.has(e.id) ? null : e))
     // Each note's images go once the server confirms its delete and no remaining note uses them.
-    for (const n of trashed) await destroy(n.id, { blobs: attachmentBlobIds(n.body) })
+    for (const n of trashed) await destroy(n.id, { blobs: itemBlobIds(n) })
     // Deleted categories wait in the trash unseen; they go with it.
     for (const c of store.items.filter((x) => x.trashedAt && !isNote(x))) await destroy(c.id)
     toast(t('nb.trashEmptied'))

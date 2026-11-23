@@ -74,6 +74,11 @@ export const attachmentBlobIds = (body: string) => [
     }),
   ),
 ]
+/** Every blob an item keeps alive: its attachments and their thumbnails, and a bookmark's icon. */
+export const itemBlobIds = (n: { body: string; bookmark?: { favicon?: string } }) => [
+  ...attachmentBlobIds(n.body),
+  ...(n.bookmark?.favicon ? [n.bookmark.favicon] : []),
+]
 /** The blobs that notes being deleted forever used and no remaining note does. Arguments are note bodies. */
 export function unusedAttachments(deleted: string[], remaining: string[]) {
   const used = new Set(remaining.flatMap(attachmentBlobIds))

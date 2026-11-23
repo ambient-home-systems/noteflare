@@ -788,6 +788,7 @@ export class NoteSync {
           importedCreatedAt: p.createdAt ?? p.modifiedAt,
           importedUpdatedAt: p.modifiedAt,
           ...(p.category && { category: p.category }),
+          ...(p.bookmark && { bookmark: p.bookmark }),
           // A kind from a newer version (in a backup) stays, so the item stays hidden rather than turning into a note.
           ...(p.kind && { kind: p.kind }),
           ...(p.extra && { extra: p.extra }),
@@ -889,6 +890,7 @@ function sideOf(n: Note): MergeSide {
     category: n.category,
     icon: n.icon,
     parentId: n.parentId,
+    bookmark: n.bookmark,
     extra: n.extra,
   }
 }

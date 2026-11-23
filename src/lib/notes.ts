@@ -4,8 +4,9 @@ import { api } from './api'
 import { localStore } from './sync/localStore'
 import { NoteSync } from './sync/engine'
 import { startLiveSync } from './sync/live'
-import { attachmentBlobIds, deleteAttachments } from './attachments'
+import { deleteAttachments, itemBlobIds } from './attachments'
 import { buildCategories, isNote } from './categories'
+import { isBookmark } from './kinds'
 import { t } from '../i18n'
 
 export { copyNote, emptyNote, isEmptyNote, toggleTask, type Note, type NotePatch } from './noteModel'
@@ -26,7 +27,8 @@ export function useNotes(dek: CryptoKey) {
       onRejected: () => toast.error(t('store.saveFailed')),
       // The server deleted the note: free its attachments, unless a note here uses them by now (a copy, say).
       onDeletedForever: (blobs) => {
-        const used = new Set([...engine.getSnapshot().notes.values()].flatMap((n) => attachmentBlobIds(n.body)))
+        // A bookmark's icon can be shared by bookmarks of the same site.
+        const used = new Set([...engine.getSnapshot().notes.values()].flatMap(itemBlobIds))
         deleteAttachments(blobs.filter((id) => !used.has(id)))
       },
       onLoadFailed: () => toast.error(t('store.loadFailed')),
@@ -74,11 +76,13 @@ export function useNotes(dek: CryptoKey) {
   // The engine holds every item; the board shows notes, and categories organize them.
   const items = useMemo(() => [...snap.notes.values()], [snap.notes])
   const notes = useMemo(() => items.filter(isNote), [items])
+  const bookmarks = useMemo(() => items.filter(isBookmark), [items])
   const categories = useMemo(() => buildCategories(items), [items])
 
   return {
     notes,
-    /** Everything: notes, categories, and kinds a newer version added (kept, never shown). */
+    bookmarks,
+    /** Everything: notes, bookmarks, categories, and kinds a newer version added (kept, never shown). */
     items,
     categories,
     /** Any item by id. */
