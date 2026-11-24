@@ -19,8 +19,8 @@ Served at `notes.mallownetwork.com` behind Cloudflare Access. One Worker, one D1
 
 - 🔐 **End-to-end encryption**: Argon2id + AES-256-GCM in the browser. The server only ever stores ciphertext.
 - 📝 **Markdown notes**: headings, tables, quotes, syntax-highlighted code and `- [ ]` checklists you can tick on the card.
-- 📌 **Organize**: categories with subcategories, pin, drag to reorder, 8 paper colors, labels, reminders, archive, and a trash that empties itself after 30 days. Bulk-select to label or trash; rename or delete a label everywhere; copy a note.
-- 🔖 **Bookmarks**: save links with their title, description, icon and preview image filled in, as a list or cards; tag them, filter by site, read them later or archive them, and keep a readable copy of the page. Save from a bookmarklet, Android's share menu or an iOS Shortcut. Encrypted like notes.
+- 📌 **Organize**: categories with subcategories in your own order, pin, drag to reorder, 8 paper colors, labels, reminders, archive, and a trash that empties itself after 30 days. Bulk-select to label or trash; rename or delete a label everywhere; copy a note.
+- 🔖 **Bookmarks**: save links with their title, description, icon and preview image filled in, as a list or cards; tag them, filter by site, read them later or archive them, many at once, keep a readable copy of the page with its pictures, and export them for a browser. Save from a bookmarklet, Android's share menu or an iOS Shortcut. Encrypted like notes.
 - 👥 **Shared notebooks**: share a notebook with other people on your deployment as editors or viewers. Edits merge and arrive live, with images, files and reminders, and you check each other's key fingerprints. Everything in it is encrypted for its members only.
 - 🛡️ **Protected notes**: a notebook of their own that asks for your passphrase or a passkey again, stays out of the board and search, and locks itself when you leave it.
 - 📥 **Import**: drop a folder of Markdown (an Obsidian vault works; its folders can become categories), a Google Keep export (with images), or an Evernote, Simplenote or Standard Notes export.

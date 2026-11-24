@@ -1,17 +1,25 @@
 # Feature plan
 
-Status: **plan only**, nothing here is built yet. Written 2026-11-23 against version 0.10.0.
+Status: **everything planned here is built** (2026-11-24). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
 
-| # | Feature | Size | Needs first |
+| # | Feature | Size | Status |
 | --- | --- | --- | --- |
-| 0 | [Fix first](#0-fix-first) (from the code review): **done** | S–M | — |
-| 1 | [Categories](#1-categories): **done** | M | item kinds |
-| 2 | [Bookmarks, managed like linkding](#2-bookmarks-managed-like-linkding) | L | item kinds; categories help |
-| 3 | [Bigger uploads (250 MB) and animated media](#3-bigger-uploads-and-animated-media) | L | file format v2 |
-| 4 | [File share links with download counts and expiry](#4-file-share-links) | M | 3, a share hostname |
-| 5 | [Notes shared with other people, editable by all](#5-shared-notes-for-several-people) | XL | identity keys; 3 for attachments |
+| 0 | [Fix first](#0-fix-first) (from the code review) | S–M | Done |
+| 1 | [Categories](#1-categories) | M | Done, leftovers too |
+| 2 | [Bookmarks, managed like linkding](#2-bookmarks-managed-like-linkding) | L | Done, leftovers too |
+| 3 | [Bigger uploads (250 MB) and animated media](#3-bigger-uploads-and-animated-media) | L | Done, leftovers too |
+| 4 | [File share links with download counts and expiry](#4-file-share-links) | M | Done; two small leftovers |
+| 5 | [Notes shared with other people, editable by all](#5-shared-notes-for-several-people) | XL | Done; import into one, and real-time co-editing, are later |
+| 6 | [Protected notes](#6-protected-notes) | M | Done |
+| 7 | [Navigation](#7-navigation) | S | Done |
 
 Sizes are rough: S is a day or two, M about a week, L two to three weeks, XL a month or more of evenings.
+
+**Still open**, all small or optional:
+
+- Share links: links to the older one-piece attachments; streaming saves on the public page in Safari and Firefox.
+- Shared notebooks: importing straight into one; real-time co-editing (the one large item, optional).
+- Attachment clean-up can't see a note that uses the same image and exists only on another device (see section 0).
 
 The order follows the dependencies and happens to match the order the features were asked for. Each feature below says what it is, how the data is stored without giving up end-to-end encryption, what the server would see, and which files change.
 
@@ -58,7 +66,7 @@ Then a bug in a file preview can't reach the vault. Existing `/s/…` links on t
 
 ## 0. Fix first
 
-**Done (2026-11-23).** All seven are fixed, each with tests (see the changelog). Two parts remain for section 3: attachment clean-up still can't see a note that refers to the same image and exists only on another device, and uploads stream but are still capped at 10 MB.
+**Done (2026-11-23).** All seven are fixed, each with tests (see the changelog). One part remains: attachment clean-up still can't see a note that refers to the same image and exists only on another device. (The 10 MB cap noted here at the time went with section 3's chunked uploads.)
 
 From the code review (2026-11-23). Bugs 1–4 were checked against the code; the authorization model, CSRF defenses, Access verification, crypto and Markdown rendering all looked solid.
 
@@ -88,12 +96,12 @@ Worth knowing: changing the passphrase re-wraps the data key but doesn't rotate 
 **Done (2026-11-23).** As planned, with these differences and leftovers:
 
 - A category works as a scope rather than a separate view. Choosing one narrows Notes, labels, reminders and Archive to it and its subcategories; Trash stays global. A new note starts in the current category.
-- Categories sort by name. There is no manual order yet.
+- Categories sorted by name at first; a manual order came with the leftovers below.
 - Leftovers done (2026-11-24):
   - Drag a card (or a bookmark) onto a category in the sidebar, or onto Uncategorized; Undo puts it back.
   - Front matter carries `category: Work/Clients` (or a list, when a name has a slash in it). The export writes it; the import makes category items from it, which a restore already knew how to match by name. A file with a category in its front matter doesn't also get its folder as a label.
   - Import → "Import a Markdown folder, folders as categories": the first folder level becomes categories, the second subcategories, anything deeper a label. Dropping a folder still makes labels.
-- Not done yet: a manual order for categories.
+  - **Your own order** (done 2026-11-24): drag a category onto another at the same level, or Move up / Move down in its ⋯ menu. The order is an encrypted field, `order`, on the category, merged like the other small fields. A level stays by name until its first move, which numbers all of it; a category made later goes at the end.
 - Already in: Markdown export writes one folder per category, and restoring an encrypted backup matches categories by name.
 - The "item kinds" groundwork is in. Paged initial sync shipped with bookmarks.
 
@@ -137,11 +145,11 @@ Worth knowing: changing the passphrase re-wraps the data key but doesn't rotate 
   - **Filter by site**: the site under a title narrows the list to it.
   - **Saved copies of pages.** `/api/unfurl` with `page: true` sends the page's HTML back (the 1 MB it already reads). The browser rebuilds it into a new document from a short list of plain tags (text, headings, lists, quotes, code, tables, links made absolute) and drops the rest: scripts, styles, forms, frames and pictures, which would load from the site. It's encrypted like an attachment (`bookmark.copy`, `copiedAt`) and shown in a sandboxed frame with no scripts. Saving again replaces it. A **Wayback Machine** link is in the same menu.
   - The preview and the copy are deleted with the bookmark, and replacing either deletes the old one.
-- Not done yet:
-  - selecting several bookmarks to tag, move or delete at once;
-  - moving a bookmark to another notebook;
-  - export as a browser bookmarks file (Netscape HTML), which browsers and linkding can import;
-  - pictures in saved copies (they'd have to be fetched and encrypted too).
+- More leftovers done (2026-11-24):
+  - **Select several** on the bookmarks list: tags, category, read or read later, archive, trash, each with Undo. It picks among the bookmarks the list shows after its filters.
+  - **Move to another notebook** from a bookmark's ⋯ menu. It stays a bookmark, and its icon, preview and saved copy are copied under that notebook's key.
+  - **Export for a browser**: Export and backup → Download bookmarks (.html), the Netscape format, with categories as folders and tags, dates, read-later and notes in the attributes linkding reads.
+  - **Pictures in saved copies.** The app lists the copy's pictures (not tracking pixels or inline data), `POST /api/unfurl/images` fetches up to 12 with the usual guard rails (pictures only, 1.5 MB each, 8 MB in all), and the browser draws each again (at most 1200 px) into the copy as a `data:` URL. Reading the copy still loads nothing from the site.
 
 **Goal.** Add, store and manage links the way linkding does, inside the same encrypted vault. Nothing is imported from linkding: bookmarks start fresh here. It covers:
 

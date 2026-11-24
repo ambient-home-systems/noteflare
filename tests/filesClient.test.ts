@@ -212,8 +212,10 @@ describe('pausing and finishing an upload later', () => {
     // The tab goes away while part 2 is on its way: it never answers.
     const first = { ...s.deps, putFilePart: (id: string, n: number, data: Uint8Array, o?: object) => (n === 2 ? new Promise<FilePart>(() => {}) : s.deps.putFilePart(id, n, data, o)) }
     let saved: UploadProgress | undefined
-    void uploadFile(key, big(), { onSaved: (p) => (saved = p) }, first)
-    await new Promise((r) => setTimeout(r, 200))
+    // Wait for the first part to be on the server, however long encrypting it takes here.
+    await new Promise<void>((done) => {
+      void uploadFile(key, big(), { onSaved: (p) => ((saved = p), p.parts.length === 1 && done()) }, first)
+    })
     expect(saved?.parts).toEqual([{ n: 1, etag: 'etag-1' }])
     // What the device kept says nothing about the file without the key.
     expect(JSON.stringify(saved)).not.toContain('clip.mp4')
