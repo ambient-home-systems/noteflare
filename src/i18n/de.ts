@@ -103,6 +103,8 @@ export const de: Record<MessageKey, string> = {
 
   'nb.searchLabel': 'Notizen durchsuchen',
   'nb.searchPlaceholder': 'Notizen suchen',
+  'bm.searchLabel': 'Lesezeichen durchsuchen',
+  'bm.searchPlaceholder': 'Lesezeichen suchen',
   'nb.clearSearch': 'Suche löschen',
   'nb.lightTheme': 'Helles Design',
   'nb.darkTheme': 'Dunkles Design',
@@ -725,6 +727,7 @@ export const de: Record<MessageKey, string> = {
   'cat.movedTo': "{n} nach „{name}“ verschoben",
   'cat.movedOut': "{n} aus ihrer Kategorie genommen",
   'cat.more': "Mehr zu {name}",
+  'cat.emptyHintBookmarks': 'Lesezeichen gruppieren: Kategorie erstellen',
   'cat.emptyHint': "Notizen gruppieren: Kategorie erstellen",
   'cat.moveUp': 'Nach oben',
   'cat.moveDown': 'Nach unten',

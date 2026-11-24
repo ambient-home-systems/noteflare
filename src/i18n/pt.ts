@@ -101,6 +101,8 @@ export const pt: Record<MessageKey, string> = {
 
   'nb.searchLabel': 'Buscar suas notas',
   'nb.searchPlaceholder': 'Buscar notas',
+  'bm.searchLabel': 'Buscar seus favoritos',
+  'bm.searchPlaceholder': 'Buscar favoritos',
   'nb.clearSearch': 'Limpar busca',
   'nb.lightTheme': 'Tema claro',
   'nb.darkTheme': 'Tema escuro',
@@ -725,6 +727,7 @@ export const pt: Record<MessageKey, string> = {
   'cat.movedTo': "{n} movida(s) para “{name}”",
   'cat.movedOut': "{n} tirada(s) da categoria",
   'cat.more': "Mais opções de {name}",
+  'cat.emptyHintBookmarks': 'Agrupe seus favoritos: crie uma categoria',
   'cat.emptyHint': "Agrupe suas notas: crie uma categoria",
   'cat.moveUp': 'Mover para cima',
   'cat.moveDown': 'Mover para baixo',

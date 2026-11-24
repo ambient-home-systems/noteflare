@@ -101,6 +101,8 @@ export const en = {
 
   'nb.searchLabel': 'Search your notes',
   'nb.searchPlaceholder': 'Search notes',
+  'bm.searchLabel': 'Search your bookmarks',
+  'bm.searchPlaceholder': 'Search bookmarks',
   'nb.clearSearch': 'Clear search',
   'nb.lightTheme': 'Light theme',
   'nb.darkTheme': 'Dark theme',
@@ -723,6 +725,7 @@ export const en = {
   'cat.movedTo': "Moved {n} to “{name}”",
   'cat.movedOut': "Removed {n} from their category",
   'cat.more': "More for {name}",
+  'cat.emptyHintBookmarks': 'Group your bookmarks: make a category',
   'cat.emptyHint': "Group your notes: make a category",
   'cat.moveUp': 'Move up',
   'cat.moveDown': 'Move down',

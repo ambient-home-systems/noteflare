@@ -953,6 +953,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     categories: cats,
     counts: catCounts,
     allLabel: bookmarkView ? t('bm.allBookmarks') : undefined,
+    emptyHint: bookmarkView ? t('cat.emptyHintBookmarks') : undefined,
     scope: activeScope,
     // The trash and the images are one place for every category; Archive is a bin, like Trash.
     scopeApplies: view.kind !== 'archive' && view.kind !== 'trash' && view.kind !== 'images',
@@ -1165,7 +1166,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           </a>
 
           <label className="relative mx-auto flex max-w-xl flex-1 items-center">
-            <span className="sr-only">{t('nb.searchLabel')}</span>
+            <span className="sr-only">{bookmarkView ? t('bm.searchLabel') : t('nb.searchLabel')}</span>
             <Search className="pointer-events-none absolute left-3.5 size-4 text-muted-foreground" />
             <input
               ref={searchRef}
@@ -1174,7 +1175,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => e.key === 'Escape' && (setQuery(''), e.currentTarget.blur())}
-              placeholder={t('nb.searchPlaceholder')}
+              placeholder={bookmarkView ? t('bm.searchPlaceholder') : t('nb.searchPlaceholder')}
               className="h-10 w-full rounded-full bg-muted pr-9 pl-10 text-sm outline-none transition-[background-color,box-shadow] placeholder:text-muted-foreground focus:bg-surface focus:shadow-[0_0_0_1.5px_var(--ring)] [&::-webkit-search-cancel-button]:hidden"
             />
             {query ? (

@@ -103,6 +103,8 @@ export const vi: Record<MessageKey, string> = {
 
   'nb.searchLabel': 'Tìm trong ghi chú',
   'nb.searchPlaceholder': 'Tìm ghi chú',
+  'bm.searchLabel': 'Tìm trong dấu trang',
+  'bm.searchPlaceholder': 'Tìm dấu trang',
   'nb.clearSearch': 'Xoá tìm kiếm',
   'nb.lightTheme': 'Giao diện sáng',
   'nb.darkTheme': 'Giao diện tối',
@@ -725,6 +727,7 @@ export const vi: Record<MessageKey, string> = {
   'cat.movedTo': "Đã chuyển {n} ghi chú vào “{name}”",
   'cat.movedOut': "Đã bỏ {n} ghi chú khỏi danh mục",
   'cat.more': "Thêm cho {name}",
+  'cat.emptyHintBookmarks': 'Nhóm dấu trang: tạo một danh mục',
   'cat.emptyHint': "Nhóm ghi chú: tạo một danh mục",
   'cat.moveUp': 'Lên trên',
   'cat.moveDown': 'Xuống dưới',

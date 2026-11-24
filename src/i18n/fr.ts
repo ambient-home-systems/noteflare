@@ -103,6 +103,8 @@ export const fr: Record<MessageKey, string> = {
 
   'nb.searchLabel': 'Rechercher dans vos notes',
   'nb.searchPlaceholder': 'Rechercher des notes',
+  'bm.searchLabel': 'Rechercher dans vos signets',
+  'bm.searchPlaceholder': 'Rechercher des signets',
   'nb.clearSearch': 'Effacer la recherche',
   'nb.lightTheme': 'Thème clair',
   'nb.darkTheme': 'Thème sombre',
@@ -725,6 +727,7 @@ export const fr: Record<MessageKey, string> = {
   'cat.movedTo': "{n} déplacée(s) dans « {name} »",
   'cat.movedOut': "{n} retirée(s) de leur catégorie",
   'cat.more': "Plus pour {name}",
+  'cat.emptyHintBookmarks': 'Regroupez vos signets : créez une catégorie',
   'cat.emptyHint': "Regroupez vos notes : créez une catégorie",
   'cat.moveUp': 'Monter',
   'cat.moveDown': 'Descendre',
