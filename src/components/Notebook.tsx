@@ -954,6 +954,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     counts: catCounts,
     allLabel: bookmarkView ? t('bm.allBookmarks') : undefined,
     scope: activeScope,
+    // The trash and the images are one place for every category; Archive is a bin, like Trash.
+    scopeApplies: view.kind !== 'archive' && view.kind !== 'trash' && view.kind !== 'images',
     onScope: (sc: Scope) => {
       setDrawerOpen(false)
       setScope(sc)
@@ -1057,7 +1059,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   // Keep the active filter chip in view when the row scrolls sideways (phones, many labels).
   useEffect(() => {
     const nav = navRef.current
-    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]')
+    const active = nav?.querySelector<HTMLElement>('[aria-current]')
     if (!nav || !active) return
     const left = active.offsetLeft - nav.clientWidth / 2 + active.offsetWidth / 2
     nav.scrollTo({ left, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
@@ -1679,7 +1681,8 @@ function Chip({ active, onClick, count, title, children, icon, label }: ChipProp
         onClick={onClick}
         title={title ?? label}
         aria-label={label}
-        aria-current={active ? 'page' : undefined}
+        // A label filters Notes: the sidebar's place row is the page.
+        aria-current={active ? 'true' : undefined}
         style={active ? { viewTransitionName: 'chip-active' } : undefined}
         className={cn(
           'relative flex h-9 items-center gap-2 rounded-full px-4 text-sm outline-none max-sm:px-3 focus-visible:ring-[3px] focus-visible:ring-ring/50 [@media(pointer:coarse)]:h-10',

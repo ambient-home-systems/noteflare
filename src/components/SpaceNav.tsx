@@ -7,7 +7,7 @@ import { PROTECTED } from '@/lib/protected'
 import { spaceName } from '@/lib/spaces'
 import type { SpaceView } from '@/lib/sync/spaces'
 import { SpaceIcon } from './SpaceDialogs'
-import { SideRow } from './Sidebar'
+import { SideRow, type RowMark } from './Sidebar'
 
 export interface NotebookNavProps {
   spaces: SpaceView[]
@@ -29,6 +29,8 @@ const tile = (icon: ReactNode, className = 'bg-primary/15') => (
 /** Your notes, Protected and your shared notebooks, in the sidebar. */
 export function NotebookSidebar({ spaces, active, onPick, protectedState, onNew, onDetails }: NotebookNavProps) {
   const { t } = useI18n()
+  // The notebook narrows the place you're in (Notes, Archive…): marked lighter than that place.
+  const mark = (id: string | null): RowMark => (active === id ? 'chosen' : undefined)
   return (
     <nav aria-label={t('sp.notebooks')} className="mb-5 grid gap-1">
       <div className="mb-1 flex h-7 items-center gap-1 pl-2">
@@ -42,10 +44,10 @@ export function NotebookSidebar({ spaces, active, onPick, protectedState, onNew,
         )}
       </div>
       <ul className="grid gap-0.5">
-        <SideRow active={active === null} icon={tile(<StickyNote />)} label={t('sp.myNotes')} onClick={() => onPick(null)} />
+        <SideRow mark={mark(null)} icon={tile(<StickyNote />)} label={t('sp.myNotes')} onClick={() => onPick(null)} />
         {protectedState && (
           <SideRow
-            active={active === PROTECTED}
+            mark={mark(PROTECTED)}
             icon={tile(protectedState.open ? <LockOpen /> : <Lock />, 'bg-foreground/[0.08]')}
             label={t('pr.title')}
             onClick={() => onPick(PROTECTED)}
@@ -54,7 +56,7 @@ export function NotebookSidebar({ spaces, active, onPick, protectedState, onNew,
         {spaces.map((v) => (
           <SideRow
             key={v.id}
-            active={active === v.id}
+            mark={mark(v.id)}
             icon={v.meta ? <SpaceIcon color={v.meta.color} /> : <Lock />}
             label={spaceName(v)}
             muted={!v.meta}
