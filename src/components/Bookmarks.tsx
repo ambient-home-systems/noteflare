@@ -460,7 +460,7 @@ function BookmarkCard({ bookmark: b, categories, scopeId, onEdit, onChange, onTr
           >
             {b.title || host}
           </a>
-          <MoreMenu label={t('bm.more', { title: b.title || host })} primary={primary} extra={extra} moves={moves} className="-mt-1 -mr-1.5" />
+          {!selection && <MoreMenu label={t('bm.more', { title: b.title || host })} primary={primary} extra={extra} moves={moves} className="-mt-1 -mr-1.5" />}
         </div>
         <SiteLine host={host} date={b.createdAt} onSite={onSite} />
         {info.description && <p className="mt-1 line-clamp-3 text-sm text-foreground/75 [overflow-wrap:anywhere]">{info.description}</p>}
@@ -503,7 +503,7 @@ function BookmarkRow({ bookmark: b, categories, scopeId, onEdit, onChange, onTra
     <li
       className={cn(
         'group relative flex gap-3 rounded-xl px-3 py-2.5 max-sm:-mx-2 max-sm:px-2 transition-colors hover:bg-foreground/[0.04] focus-within:bg-foreground/[0.04]',
-        selection && 'pr-10',
+        selection && 'pr-12',
       )}
       {...dragProps(b, tools.readOnly || !!selection)}
     >
@@ -535,12 +535,16 @@ function BookmarkRow({ bookmark: b, categories, scopeId, onEdit, onChange, onTra
         <Chips category={category} labels={b.labels} onTag={onTag} />
       </div>
       {/* Wide screens: the four everyday actions, shown on hover, and a menu for the rest. Phones: all in the menu, so the text keeps the room. */}
-      <div className="flex shrink-0 items-start gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 max-sm:hidden [@media(pointer:coarse)]:opacity-100">
-        {primary.map((a) => (
-          <Fragment key={a.label}>{action(a.label, a.icon, a.run)}</Fragment>
-        ))}
-      </div>
-      <MoreMenu label={t('bm.more', { title: b.title || host })} primary={primary} extra={extra} moves={moves} phoneOnlyPrimary className="-mr-1" />
+      {!selection && (
+        <>
+          <div className="flex shrink-0 items-start gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 max-sm:hidden [@media(pointer:coarse)]:opacity-100">
+            {primary.map((a) => (
+              <Fragment key={a.label}>{action(a.label, a.icon, a.run)}</Fragment>
+            ))}
+          </div>
+          <MoreMenu label={t('bm.more', { title: b.title || host })} primary={primary} extra={extra} moves={moves} phoneOnlyPrimary className="-mr-1" />
+        </>
+      )}
     </li>
   )
 }

@@ -40,6 +40,10 @@ export interface UnfurlOptions {
 const MAX_PAGE_BYTES = 1024 * 1024
 const MAX_ICON_BYTES = 100 * 1024
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024
+/** Pictures for a saved copy: at most this many per page, each and in all at most these sizes. */
+export const MAX_PAGE_PICTURES = 12
+const MAX_PICTURE_BYTES = 1536 * 1024
+const MAX_PICTURES_TOTAL = 8 * 1024 * 1024
 /** Image types the app can draw into its own smaller copy. SVG is left out: it's a document, not a picture. */
 const PREVIEW_TYPES = /^image\/(png|jpeg|gif|webp|avif)$/
 const MAX_REDIRECTS = 5
@@ -253,6 +257,37 @@ async function fetchImage(candidate: URL, opts: UnfurlOptions): Promise<UnfurlRe
   } catch {
     return undefined
   }
+}
+
+/**
+ * The pictures of a page being saved, for its copy: up to MAX_PAGE_PICTURES links, each checked
+ * like any link, pictures only (no SVG), each at most 1.5 MB and 8 MB in all, a few at a time.
+ * Those that can't be fetched are left out. The app redraws each before keeping it.
+ */
+export async function fetchPictures(urls: unknown, opts: UnfurlOptions): Promise<Record<string, { type: string; data: string }>> {
+  const list = Array.isArray(urls) ? [...new Set(urls.filter((u): u is string => typeof u === 'string'))].slice(0, MAX_PAGE_PICTURES) : []
+  const out: Record<string, { type: string; data: string }> = {}
+  let total = 0
+  const one = async (raw: string) => {
+    try {
+      const { res } = await fetchChecked(checkTarget(raw, opts.ownHosts), opts, 'image/*')
+      const type = (res.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase()
+      const size = Number(res.headers.get('Content-Length') ?? 0)
+      if (!res.ok || !PREVIEW_TYPES.test(type) || size > MAX_PICTURE_BYTES || total + size > MAX_PICTURES_TOTAL) {
+        await res.body?.cancel().catch(() => {})
+        return
+      }
+      const bytes = await readCapped(res, MAX_PICTURE_BYTES + 1)
+      if (!bytes.length || bytes.length > MAX_PICTURE_BYTES || total + bytes.length > MAX_PICTURES_TOTAL) return
+      total += bytes.length
+      out[raw] = { type, data: toBase64(bytes) }
+    } catch {
+      /* left out */
+    }
+  }
+  // Three at a time: quick enough, and gentle on the site.
+  for (let i = 0; i < list.length; i += 3) await Promise.all(list.slice(i, i + 3).map(one))
+  return out
 }
 
 /** Fetch a page and say what it is. Throws UnfurlError when the link can't or mustn't be fetched. */

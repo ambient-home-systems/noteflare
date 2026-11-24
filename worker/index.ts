@@ -8,7 +8,7 @@ import { backupKey, isBackupDate, listBackups, runScheduledBackups, toNote, toVa
 import { versionInfo, type UpdateEnv } from './updates'
 import { notifyLive, notifySpace } from './live'
 import { isRateLimited, rateLimitedBody, RETRY_AFTER_S, type RateLimiter } from './rateLimit'
-import { unfurl, UnfurlError } from './unfurl'
+import { fetchPictures, unfurl, UnfurlError } from './unfurl'
 import { addUsage, checkQuota, completeFile, createFile, deleteStored, getFile, maxUploadBytes, purgeStaleUploads, putPart, recountUsage, storageInfo, storageLimitBytes } from './files'
 import { countShareView, publicShare, purgeShares, revokeNoteShares, sharePage, sharePageHeaders, toShareInfo, type ShareRow } from './shares'
 import {
@@ -712,6 +712,14 @@ api.put('/spaces/:id/items/:item/flags', sessionOnly, async (c) =>
 // ---------- Bookmarks: what a page is (web app only) ----------
 // The Worker fetches the page for its title, description and icon; it sees the link then and
 // stores nothing. See worker/unfurl.ts for the guard rails.
+
+// The pictures of a page whose copy is being saved (see fetchPictures); one request for all of them.
+api.post('/unfurl/images', sessionOnly, async (c) => {
+  if (await isRateLimited(c.env.UNFURL_LIMITER, c.req.raw)) return tooMany(c)
+  const body = await c.req.json<{ urls?: unknown }>().catch(() => null)
+  if (!Array.isArray(body?.urls)) return c.json({ error: 'bad_request' }, 400)
+  return c.json({ images: await fetchPictures(body.urls, { ownHosts: [new URL(c.req.url).hostname] }) })
+})
 
 api.post('/unfurl', sessionOnly, async (c) => {
   if (await isRateLimited(c.env.UNFURL_LIMITER, c.req.raw)) return tooMany(c)

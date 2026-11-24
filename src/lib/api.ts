@@ -179,6 +179,9 @@ export const api = {
   getNote: (id: string) => req<EncryptedNote>(`/notes/${id}`),
   /** What a page is; `image` also fetches its preview image, `page` sends the page itself back for a saved copy. */
   unfurl: (url: string, opts: { image?: boolean; page?: boolean } = {}) => req<UnfurlResult>('/unfurl', { method: 'POST', body: JSON.stringify({ url, ...opts }) }),
+  /** A saved page's pictures, fetched by the Worker: link → base64 picture, for those it could fetch. */
+  unfurlImages: (urls: string[]) =>
+    req<{ images: Record<string, { type: string; data: string }> }>('/unfurl/images', { method: 'POST', body: JSON.stringify({ urls }) }),
   putNote: (id: string, body: PutNoteBody) =>
     req<EncryptedNote>(`/notes/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   createNotes: (notes: BatchNoteItem[]) =>
