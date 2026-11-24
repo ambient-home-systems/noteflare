@@ -1515,14 +1515,14 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         onClose={closeEditor}
         onDeleteForever={deleteForever}
         onCopy={copy}
+        current={editing ? store.byId.get(editing.id) : undefined}
+        conflictCopy={(title, body) => editing && upsert({ ...copyNote(store.byId.get(editing.id) ?? editing), title: t('store.conflictCopy', { title }), body })}
         live={
           editing && import.meta.env.VITE_DEMO !== '1' && ((activeSpace && shared.manager) || isOwn)
             ? {
                 space: activeSpace?.id ?? null,
                 keys: activeSpace ? () => shared.manager?.liveKeys(activeSpace.id) ?? null : () => ownLiveKeys,
-                current: store.byId.get(editing.id),
                 readOnly,
-                conflictCopy: (title, body) => upsert({ ...copyNote(store.byId.get(editing.id) ?? editing), title: t('store.conflictCopy', { title }), body }),
               }
             : null
         }

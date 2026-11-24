@@ -1,4 +1,5 @@
 import { MAX_NOTE_CIPHERTEXT, type EncryptedNote } from '../../shared/types'
+import type { MergeSide } from '../../packages/client/src/merge'
 import { noteCiphertextLength, notePayload, type NotePayload } from './crypto'
 
 export interface Note extends NotePayload {
@@ -56,6 +57,11 @@ export function isEmptyNote(n: Pick<Note, 'title' | 'body'>) {
 /** The part of a note that is encrypted. */
 export function toPayload(n: Note): NotePayload {
   return notePayload(n)
+}
+
+/** A note as one side of a three-way merge: everything it says, and where it is. */
+export function mergeSide(n: Note): MergeSide {
+  return { ...toPayload(n), pinned: n.pinned, archived: n.archived, trashedAt: n.trashedAt, position: n.position }
 }
 
 /**
