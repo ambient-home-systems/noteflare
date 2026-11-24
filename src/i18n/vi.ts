@@ -405,6 +405,7 @@ export const vi: Record<MessageKey, string> = {
   'sp.copyToMine': "Sao chép về ghi chú của tôi",
   'sp.copiedToMine': "Đã sao chép về Ghi chú của tôi",
   'sp.open': "Mở",
+  'nav.skip': 'Chuyển đến ghi chú',
   'nav.menu': "Trình đơn",
   'nav.places': "Mục",
   'nav.bins': "Lưu trữ và thùng rác",

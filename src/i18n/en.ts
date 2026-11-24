@@ -403,6 +403,7 @@ export const en = {
   'sp.copyToMine': "Copy to my notes",
   'sp.copiedToMine': "Copied to My notes",
   'sp.open': "Open",
+  'nav.skip': 'Skip to notes',
   'nav.menu': "Menu",
   'nav.places': "Places",
   'nav.bins': "Archive and trash",

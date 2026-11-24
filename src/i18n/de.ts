@@ -405,6 +405,7 @@ export const de: Record<MessageKey, string> = {
   'sp.copyToMine': "In meine Notizen kopieren",
   'sp.copiedToMine': "In Meine Notizen kopiert",
   'sp.open': "Öffnen",
+  'nav.skip': 'Zu den Notizen springen',
   'nav.menu': "Menü",
   'nav.places': "Bereiche",
   'nav.bins': "Archiv und Papierkorb",

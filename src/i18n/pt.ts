@@ -638,6 +638,7 @@ export const pt: Record<MessageKey, string> = {
   'sp.copyToMine': "Copiar para minhas notas",
   'sp.copiedToMine': "Copiado para Minhas notas",
   'sp.open': "Abrir",
+  'nav.skip': 'Pular para as notas',
   'nav.menu': "Menu",
   'nav.places': "Seções",
   'nav.bins': "Arquivo e lixeira",
