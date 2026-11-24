@@ -1,5 +1,6 @@
 /** Demo build only: the in-browser backend, the banner and the reset. */
 import { detectLang, useI18n } from '@/i18n'
+import { confirm } from '../confirm'
 import { localStore } from '../sync/localStore'
 import { blobCache } from '../blobCache'
 import { createDemoServer } from './server'
@@ -26,6 +27,9 @@ export async function resetDemo() {
 export function DemoBanner() {
   const { lang } = useI18n()
   const tx = bannerText(lang)
+  const reset = async () => {
+    if (await confirm({ title: tx.reset, message: tx.resetConfirm, confirmLabel: tx.reset, destructive: true })) await resetDemo()
+  }
   return (
     <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border-b bg-muted px-4 py-1.5 text-center text-xs text-muted-foreground">
       <span>{tx.notice}</span>
@@ -35,7 +39,7 @@ export function DemoBanner() {
       <a className="font-medium text-link underline" href={DEPLOY_GUIDE_URL} target="_blank" rel="noopener">
         {tx.deploy}
       </a>
-      <button type="button" className="font-medium text-link underline" onClick={() => window.confirm(tx.resetConfirm) && void resetDemo()}>
+      <button type="button" className="font-medium text-link underline" onClick={() => void reset()}>
         {tx.reset}
       </button>
     </div>

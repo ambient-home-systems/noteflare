@@ -29,6 +29,7 @@
   --accent: #efece8;
   --accent-foreground: #1c1b1a;
   --destructive: #c42b1c;
+  --destructive-foreground: #ffffff;
   --popover: #ffffff;
   --popover-foreground: #1c1b1a;
   /* Orange as text on light backgrounds */
@@ -64,6 +65,7 @@
   --accent: #2c2c30;
   --accent-foreground: #edebe8;
   --destructive: #f07167;
+  --destructive-foreground: #1c1b1a;
   --popover: #232326;
   --popover-foreground: #edebe8;
   --link: #fbad41;
@@ -99,6 +101,7 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
 }

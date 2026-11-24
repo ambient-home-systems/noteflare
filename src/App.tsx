@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Toaster } from '@/components/ui/sonner'
+import { ConfirmHost } from '@/components/ConfirmDialog'
 import { VaultProvider, useVault } from '@/lib/vault'
 import { I18nProvider, useI18n } from '@/i18n'
 import { AccessSetupScreen, UnlockScreen } from '@/components/UnlockScreen'
@@ -67,6 +68,7 @@ export default function App() {
         <Gate />
       </VaultProvider>
       <Toaster />
+      <ConfirmHost />
     </I18nProvider>
   )
 }

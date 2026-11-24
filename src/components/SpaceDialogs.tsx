@@ -12,6 +12,7 @@ import { useIdentity } from '@/lib/identity'
 import { spaceName } from '@/lib/spaces'
 import type { SpacesManager, SpaceView } from '@/lib/sync/spaces'
 import { cn } from '@/lib/utils'
+import { confirm } from '@/lib/confirm'
 import { colorVar } from './noteColors'
 import type { SpaceRole } from '../../shared/types'
 
@@ -242,17 +243,20 @@ export function SpaceMembersDialog({
     }
   }
 
-  const remove = (who: string) => {
-    if (!space || !manager || !window.confirm(t('sp.removeConfirm', { who }))) return
+  const remove = async (who: string) => {
+    if (!space || !manager) return
+    if (!(await confirm({ title: t('sp.removeTitle'), message: t('sp.removeConfirm', { who }), confirmLabel: t('sp.remove'), destructive: true }))) return
     void run(() => manager.removeMember(space.id, who), t('sp.removed', { who }))
   }
-  const leave = () => {
-    if (!space || !manager || !window.confirm(t('sp.leaveConfirm', { name: spaceName(space) }))) return
+  const leave = async () => {
+    if (!space || !manager) return
+    if (!(await confirm({ title: t('sp.leaveTitle'), message: t('sp.leaveConfirm', { name: spaceName(space) }), confirmLabel: t('sp.leave'), destructive: true }))) return
     onDeparting(space.id)
     void run(() => manager.leave(space.id), t('sp.left', { name: spaceName(space) })).then((ok) => ok && onClose())
   }
-  const destroy = () => {
-    if (!space || !manager || !window.confirm(t('sp.deleteConfirm', { name: spaceName(space) }))) return
+  const destroy = async () => {
+    if (!space || !manager) return
+    if (!(await confirm({ title: t('sp.deleteTitle'), message: t('sp.deleteConfirm', { name: spaceName(space) }), confirmLabel: t('sp.delete'), destructive: true }))) return
     onDeparting(space.id)
     void run(() => manager.deleteSpace(space.id), t('sp.deleted', { name: spaceName(space) })).then((ok) => ok && onClose())
   }
@@ -324,7 +328,7 @@ export function SpaceMembersDialog({
                               <option value="viewer">{t('sp.roleViewer')}</option>
                             </select>
                             <Tooltip label={t('sp.remove')}>
-                              <Button variant="ghost" size="icon-sm" aria-label={t('sp.removeWho', { who: m.email })} onClick={() => remove(m.email)}>
+                              <Button variant="ghost" size="icon-sm" aria-label={t('sp.removeWho', { who: m.email })} onClick={() => void remove(m.email)}>
                                 <X />
                               </Button>
                             </Tooltip>
@@ -402,11 +406,11 @@ export function SpaceMembersDialog({
 
             <DialogFooter className="border-t pt-4 sm:justify-between">
               {owner ? (
-                <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={destroy} disabled={busy}>
+                <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={() => void destroy()} disabled={busy}>
                   <Trash2 /> {t('sp.delete')}
                 </Button>
               ) : (
-                <Button variant="ghost" onClick={leave} disabled={busy}>
+                <Button variant="ghost" onClick={() => void leave()} disabled={busy}>
                   <LogOut /> {t('sp.leave')}
                 </Button>
               )}

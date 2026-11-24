@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipProvider } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
+import { confirm } from '@/lib/confirm'
 import { useVault } from '@/lib/vault'
 import { copyNote, emptyNote, isEmptyNote, useNotes, type Note, type NotePatch } from '@/lib/notes'
 import { prefersReducedMotion, transition, VT_CLASS, vtName } from '@/lib/motion'
@@ -349,8 +350,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement
       // Escape in the selection bar's label menu closes the menu, not select mode.
-      if (e.key === 'Escape' && selected && !editing && !el.closest('[role=menu]')) return setSelected(null)
-      if (editing || el.closest('input, textarea, [contenteditable], [role=dialog], [role=menu]')) return
+      if (e.key === 'Escape' && selected && !editing && !el.closest('[role=menu], [role=dialog], [role=alertdialog]')) return setSelected(null)
+      if (editing || el.closest('input, textarea, [contenteditable], [role=dialog], [role=alertdialog], [role=menu]')) return
       if (e.key === '/') (e.preventDefault(), searchRef.current?.focus())
       if (e.key === 'c' && !selecting && !e.metaKey && !e.ctrlKey) (e.preventDefault(), newNote())
       if (e.key === '?') (e.preventDefault(), setKeysOpen(true))
@@ -408,7 +409,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     const statuses = [own.status, prot.isOpen ? prot.store.status : null, ...shared.spaces.map((v) => v.snapshot?.status)]
     const unsaved =
       statuses.reduce((sum, s) => sum + (s ? s.pending + s.rejected.length : 0), 0) + (prot.isOpen ? 0 : await lockedProtectedPending())
-    if (unsaved && !window.confirm(t('nb.signOutUnsynced', { n: unsaved }))) return
+    if (
+      unsaved &&
+      !(await confirm({ title: t('nb.signOutTitle'), message: t('nb.signOutUnsynced', { n: unsaved }), confirmLabel: t('nb.signOut'), destructive: true }))
+    )
+      return
     await signOut()
   }
 
@@ -476,7 +481,13 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     [update, moveWithUndo, t],
   )
 
-  const deleteForever = (id: string) => {
+  /** Delete a note (or bookmark) in the trash for good, after asking: there's no undo. */
+  const deleteForever = async (id: string) => {
+    const target = store.byId.get(id)
+    if (!target) return
+    const title = target.title.trim() || t('card.untitled')
+    if (!(await confirm({ title: t('nb.deleteForeverTitle'), message: t('nb.deleteForeverConfirm', { title }), confirmLabel: t('act.deleteForever'), destructive: true })))
+      return
     transition(() => {
       setEditing((e) => (e?.id === id ? null : e))
       // Its images, thumbnails included, go once the server confirms the delete and no other note uses them.
@@ -678,10 +689,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     })
   }
   /** Take a label off every note (the notes stay), after asking. One toast undoes it. */
-  const deleteLabel = (label: string) => {
+  const deleteLabel = async (label: string) => {
     const changes = bulkLabelChanges(store.notes, label, false)
     if (!changes.length) return
-    if (!window.confirm(changes.length === 1 ? t('labels.deleteConfirmOne', { l: label }) : t('labels.deleteConfirm', { l: label, n: changes.length }))) return
+    const message = changes.length === 1 ? t('labels.deleteConfirmOne', { l: label }) : t('labels.deleteConfirm', { l: label, n: changes.length })
+    if (!(await confirm({ title: t('labels.deleteTitle'), message, confirmLabel: t('labels.delete'), destructive: true }))) return
     transition(() => {
       for (const c of changes) update(c.id, { labels: c.labels }, { immediate: true })
       setView((v) => (v.kind === 'label' && v.label === label ? { kind: 'notes' } : v))
@@ -705,10 +717,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const allPicked = selecting && picked.length === selectable.length
   const selectAll = () => setSelected(allPicked ? new Set() : new Set(selectable.map((n) => n.id)))
   /** Move the picked notes to the trash, after asking. One toast undoes the whole batch. */
-  const trashSelected = () => {
+  const trashSelected = async () => {
     const ids = picked.map((n) => n.id)
     if (!ids.length) return
-    if (!window.confirm(ids.length === 1 ? t('nb.trashSelectedConfirmOne') : t('nb.trashSelectedConfirm', { n: ids.length }))) return
+    const message = ids.length === 1 ? t('nb.trashSelectedConfirmOne') : t('nb.trashSelectedConfirm', { n: ids.length })
+    if (!(await confirm({ title: t('nb.trashSelectedTitle'), message, confirmLabel: t('nb.trashSelected') }))) return
     const trashedAt = Date.now()
     transition(() => {
       for (const id of ids) update(id, { trashedAt }, { immediate: true })
@@ -825,12 +838,12 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     setScope({ kind: 'category', id: c.id })
   }
   /** Delete a category: its notes move to its parent or out of any category, nothing is deleted. Undo puts it all back. */
-  const deleteCategory = (id: string) => {
+  const deleteCategory = async (id: string) => {
     const c = cats.byId.get(id)
     if (!c) return
     const parent = cats.parentOf(id)
     const ask = parent ? t('cat.deleteConfirmSub', { name: c.title, parent: parent.title }) : t('cat.deleteConfirm', { name: c.title })
-    if (!window.confirm(ask)) return
+    if (!(await confirm({ title: t('cat.deleteTitle'), message: ask, confirmLabel: t('cat.delete'), destructive: true }))) return
     const changes = deleteCategoryChanges(id, store.items, cats)
     for (const n of changes.notes) update(n.id, { category: n.category }, { immediate: true })
     for (const s of changes.subcategories) update(s, { parentId: undefined }, { immediate: true })
@@ -970,7 +983,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   /** Delete everything in the trash forever, after asking. Images only those notes used go too. */
   const emptyTrash = async () => {
     if (!trashed.length) return
-    if (!window.confirm(trashed.length === 1 ? t('nb.emptyTrashConfirmOne') : t('nb.emptyTrashConfirm', { n: trashed.length }))) return
+    const message = trashed.length === 1 ? t('nb.emptyTrashConfirmOne') : t('nb.emptyTrashConfirm', { n: trashed.length })
+    if (!(await confirm({ title: t('nb.emptyTrashTitle'), message, confirmLabel: t('nb.emptyTrashButton'), destructive: true }))) return
     const gone = new Set(trashed.map((n) => n.id))
     setEditing((e) => (e && gone.has(e.id) ? null : e))
     // Each note's images go once the server confirms its delete and no remaining note uses them.
@@ -1365,7 +1379,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                     <DropdownMenuItem onSelect={() => setRenaming(view.label)}>
                       <Pencil /> {t('labels.rename')}
                     </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => deleteLabel(view.label)}>
+                    <DropdownMenuItem onSelect={() => void deleteLabel(view.label)}>
                       <Trash2 /> {t('labels.delete')}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
@@ -1463,7 +1477,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
               </Tooltip>
             </>
           )}
-          <Button variant="outline" size="sm" disabled={!picked.length} onClick={trashSelected}>
+          <Button variant="outline" size="sm" disabled={!picked.length} onClick={() => void trashSelected()}>
             <Trash2 /> {t('nb.trashSelected')}
           </Button>
         </div>
