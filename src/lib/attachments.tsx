@@ -30,7 +30,7 @@ import { api, ApiError } from './api'
 import { blobCache, type BlobCache, type BlobKind } from './blobCache'
 import { decryptBlob, encryptBlob, FileFormatError, type AttachmentFile as StoredFile } from './crypto'
 import { downloadFile } from './exportNotes'
-import { cleanFileName, loadFile, saveFile, uploadFile, type FileLoadDeps } from './files'
+import { cleanFileName, loadFile, saveFile, uploadFile, type FileLoadDeps, type UploadGate, type UploadProgress } from './files'
 import { withAnyKey, type SpaceTarget } from './keyring'
 import { imageAlt } from './importMarkdown'
 import { prefersReducedMotion } from './motion'
@@ -502,7 +502,16 @@ export interface UploadDeps {
 export async function uploadAttachment(
   dek: CryptoKey,
   file: File,
-  opts?: { onProgress?: (fraction: number) => void; signal?: AbortSignal; maxBytes?: number; space?: SpaceTarget },
+  opts?: {
+    onProgress?: (fraction: number) => void
+    signal?: AbortSignal
+    maxBytes?: number
+    space?: SpaceTarget
+    /** Pause between parts; finish an upload cut off earlier; hear where it has got to. See uploadFile. */
+    gate?: UploadGate
+    resume?: UploadProgress
+    onSaved?: (progress: UploadProgress) => void
+  },
   deps: Partial<UploadDeps> = {},
 ): Promise<string> {
   const {
@@ -523,7 +532,16 @@ export async function uploadAttachment(
   const remove = (blobId: string) => void deleteBlob(blobId).catch(() => {})
 
   const space = opts?.space
-  const { id } = await upload(dek, file, { name: file.name, type: file.type || 'application/octet-stream', onProgress: opts?.onProgress, signal: opts?.signal, space })
+  const { id } = await upload(dek, file, {
+    name: file.name,
+    type: file.type || 'application/octet-stream',
+    onProgress: opts?.onProgress,
+    signal: opts?.signal,
+    space,
+    gate: opts?.gate,
+    resume: opts?.resume,
+    onSaved: opts?.onSaved,
+  })
   if (!inline) return `[${label(file.name) || 'file'} (${formatBytes(file.size)})](${attachmentUrl(id, undefined, undefined, { v2: true })})`
 
   let thumbId: string | undefined

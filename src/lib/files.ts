@@ -36,7 +36,8 @@ export const MAX_CACHED_FILE_BYTES = 20 * 1024 * 1024
 const RETRY_DELAYS = [1000, 3000, 8000]
 
 const aborted = () => new DOMException('Aborted', 'AbortError')
-const retryable = (err: unknown) => err instanceof TypeError || (err instanceof ApiError && (err.status >= 500 || err.status === 429 || err.status === 408))
+const retryable = (err: unknown) =>
+  err instanceof TypeError || (err instanceof ApiError && ((err.status >= 500 && err.status !== 507) || err.status === 429 || err.status === 408))
 
 export interface FileUploadDeps {
   createFile: typeof api.createFile
@@ -63,37 +64,130 @@ export interface UploadedFile {
 }
 
 /**
+ * Holds an upload between parts while it's paused. The part being sent finishes first; nothing
+ * is lost, since the server keeps the parts it has.
+ */
+export class UploadGate {
+  #paused = false
+  #waiting: (() => void)[] = []
+  get paused() {
+    return this.#paused
+  }
+  pause() {
+    this.#paused = true
+  }
+  resume() {
+    this.#paused = false
+    for (const go of this.#waiting.splice(0)) go()
+  }
+  /** Resolves once not paused; rejects with an AbortError if `signal` aborts first. */
+  wait(signal?: AbortSignal): Promise<void> {
+    if (!this.#paused) return Promise.resolve()
+    if (signal?.aborted) return Promise.reject(aborted())
+    return new Promise((resolve, reject) => {
+      const stop = () => reject(aborted())
+      this.#waiting.push(() => {
+        signal?.removeEventListener('abort', stop)
+        resolve()
+      })
+      signal?.addEventListener('abort', stop, { once: true })
+    })
+  }
+}
+
+/**
+ * Where an upload has got to, to finish it after a reload with the same file. Nothing in it is
+ * readable without the key: the name and type are inside the encrypted header.
+ */
+export interface UploadProgress {
+  id: string
+  /** The file key, wrapped by the data key (or the shared notebook's key). */
+  wrapped: string
+  /** The encrypted header: name, type and size. */
+  header: string
+  /** Ciphertext bytes in all, and per part. */
+  size: number
+  partSize: number
+  /** The parts the server has, in order from 1. */
+  parts: FilePart[]
+}
+
+/** The picked file isn't the one the unfinished upload was for. */
+export class ResumeMismatchError extends Error {
+  constructor() {
+    super('Not the same file')
+  }
+}
+
+/** The name, type and size of an unfinished upload, from its encrypted header. */
+export async function unfinishedHeader(key: CryptoKey, u: Pick<UploadProgress, 'id' | 'wrapped' | 'header'>): Promise<FileHeader> {
+  return decryptFileHeader(await unwrapFileKey(key, u.id, u.wrapped), u.id, u.header)
+}
+
+/**
  * Encrypt and upload a file in parts. `onProgress` gets 0…1 as bytes reach the server. Aborting
- * `signal` stops it and throws an AbortError; any failure removes what was stored.
+ * `signal` stops it and throws an AbortError; any failure removes what was stored. `gate` can
+ * pause it between parts. `onSaved` hears where it has got to after each part, so it can be
+ * finished after a reload: pass that back as `resume` with the same file to send only the rest.
  */
 export async function uploadFile(
   dek: CryptoKey,
   file: Blob,
-  opts: { name?: string; type?: string; onProgress?: (fraction: number) => void; signal?: AbortSignal; space?: SpaceTarget } = {},
+  opts: {
+    name?: string
+    type?: string
+    onProgress?: (fraction: number) => void
+    signal?: AbortSignal
+    space?: SpaceTarget
+    gate?: UploadGate
+    resume?: UploadProgress
+    onSaved?: (progress: UploadProgress) => void
+  } = {},
   deps: Partial<FileUploadDeps> = {},
 ): Promise<UploadedFile> {
   const d = { ...uploadDefaults(), ...deps }
   // In a shared notebook: stored as the notebook's, its key wrapped by the notebook's key.
   const space = opts.space?.id
-  const id = crypto.randomUUID()
-  const { key, raw } = await createFileKey()
-  const header: FileHeader = {
-    name: opts.name ?? (file instanceof File ? file.name : undefined),
-    type: opts.type ?? (file.type || 'application/octet-stream'),
-    size: file.size,
-    chunk: FILE_CHUNK_BYTES,
+  const wrapKey = opts.space?.key ?? dek
+  let id: string, key: CryptoKey, header: FileHeader, wrapped: string, sealed: string, total: number, partSize: number
+  const parts: FilePart[] = []
+  if (opts.resume) {
+    // The same key and chunk numbers give the same ciphertext, so the parts still to send fit the ones sent.
+    const r = opts.resume
+    ;({ id, wrapped, header: sealed, size: total, partSize } = r)
+    key = await unwrapFileKey(wrapKey, id, wrapped)
+    header = await decryptFileHeader(key, id, sealed)
+    if (header.size !== file.size || (header.name !== undefined && file instanceof File && header.name !== file.name)) throw new ResumeMismatchError()
+    parts.push(...r.parts)
+  } else {
+    id = crypto.randomUUID()
+    const made = await createFileKey()
+    key = made.key
+    header = {
+      name: opts.name ?? (file instanceof File ? file.name : undefined),
+      type: opts.type ?? (file.type || 'application/octet-stream'),
+      size: file.size,
+      chunk: FILE_CHUNK_BYTES,
+    }
+    wrapped = await wrapFileKey(wrapKey, id, made.raw)
+    sealed = await encryptFileHeader(key, id, header)
+    total = encryptedSize(file.size, header.chunk)
+    if (opts.signal?.aborted) throw aborted()
+    ;({ partSize } = await d.createFile({ id, size: total, key: wrapped, header: sealed }, space))
   }
-  const wrapped = await wrapFileKey(opts.space?.key ?? dek, id, raw)
-  const sealed = await encryptFileHeader(key, id, header)
-  const total = encryptedSize(file.size, header.chunk)
-  if (opts.signal?.aborted) throw aborted()
-  const { partSize } = await d.createFile({ id, size: total, key: wrapped, header: sealed }, space)
-  // A small file is kept on the device as it is sent, so it shows offline without a download.
-  const kept: Uint8Array[] | null = total <= MAX_CACHED_FILE_BYTES ? [] : null
+  const saved = () => opts.onSaved?.({ id, wrapped, header: sealed, size: total, partSize, parts: [...parts] })
+  saved()
+  // A small file is kept on the device as it is sent, so it shows offline without a download (not when resumed: the first parts are gone).
+  const kept: Uint8Array[] | null = total <= MAX_CACHED_FILE_BYTES && !opts.resume ? [] : null
   try {
-    const parts: FilePart[] = []
-    let sent = 0
+    const cipherChunk = encryptedSize(header.chunk, header.chunk) // one whole chunk, encrypted
+    // Parts are whole groups of chunks, so a resumed upload starts at a chunk.
+    const skipChunks = parts.length * (partSize / cipherChunk)
+    if (!Number.isInteger(skipChunks)) throw new ResumeMismatchError()
+    let sent = parts.length * partSize
+    opts.onProgress?.(sent / total)
     const send = async (n: number, bytes: Uint8Array<ArrayBuffer>) => {
+      await opts.gate?.wait(opts.signal)
       for (let attempt = 0; ; attempt++) {
         if (opts.signal?.aborted) throw aborted()
         try {
@@ -106,6 +200,7 @@ export async function uploadFile(
           sent += bytes.length
           opts.onProgress?.(sent / total)
           kept?.push(bytes)
+          saved()
           return
         } catch (err) {
           if (opts.signal?.aborted || !retryable(err) || attempt >= RETRY_DELAYS.length) throw err
@@ -115,10 +210,10 @@ export async function uploadFile(
     }
 
     const count = chunkCount(file.size, header.chunk)
-    let n = 1
-    let part = new Uint8Array(Math.min(partSize, total))
+    let n = parts.length + 1
+    let part = new Uint8Array(Math.min(partSize, total - sent))
     let filled = 0
-    for (let k = 0; k < count; k++) {
+    for (let k = skipChunks; k < count; k++) {
       if (opts.signal?.aborted) throw aborted()
       const plain = new Uint8Array(await file.slice(k * header.chunk, (k + 1) * header.chunk).arrayBuffer())
       const cipher = await encryptChunk(key, id, k, k === count - 1, plain)
@@ -136,11 +231,12 @@ export async function uploadFile(
         }
       }
     }
+    await opts.gate?.wait(opts.signal)
     await d.completeFile(id, parts, space)
     if (kept) await d.cache.put(id, pack(wrapped, sealed, kept), 'full')
     return { id, header }
   } catch (err) {
-    void d.deleteFile(id).catch(() => {})
+    if (!(err instanceof ResumeMismatchError)) void d.deleteFile(id).catch(() => {})
     throw err
   }
 }
