@@ -218,7 +218,7 @@ A deleted attachment (either format) is kept, still encrypted and still readable
 | GET | `/backups` | read | `{ "backups": [{ "date": "2026-11-16", "size": 12345 }] }`, newest first; empty without the R2 binding |
 | GET | `/backups/{date}` | read | One daily backup (`YYYY-MM-DD`): the encrypted JSON file the app exports. `501` without the R2 binding |
 
-Identity keys and shared notebooks (`/api/keys/…`, `/api/spaces/…`) are web-app only too: tokens get `403`. The format is in `packages/client/src/keys.ts`. Live editing adds `GET /api/spaces/{id}/live` (a WebSocket to the notebook's room), `GET /api/spaces/{id}/items/{item}/live` (a note's encrypted live document) and `POST` to the same path (a snapshot); see `src/lib/live/` and `worker/spaceLive.ts`. A shared note's payload carries `format`: `text`, or `yjs` once edited live, when `yhash` fingerprints the text its live document saved.
+Identity keys and shared notebooks (`/api/keys/…`, `/api/spaces/…`) are web-app only too: tokens get `403`. The format is in `packages/client/src/keys.ts`. Live editing adds `GET /api/spaces/{id}/live` (a WebSocket to the notebook's room) and `GET /api/spaces/{id}/items/{item}/live` (a note's encrypted live document); for your own notes, `GET /api/live/notes` and `GET /api/notes/{id}/live`, also web-app only. Snapshots go through the room. See `src/lib/live/` and `worker/spaceLive.ts`. A note's payload can carry `format: 'yjs'` with `yhash`, a fingerprint of the text its live document saved; a client that changes the text outside live editing should drop both.
 
 Shared links are managed by the web app only (`/api/shares`, `/api/file-shares`, `/api/share-events`; Access session; tokens get `403`). Their public side is on the share host and needs no auth:
 

@@ -1,7 +1,8 @@
 /**
- * The app's side of a shared notebook's live editing room (worker/roomObject.ts): one WebSocket per
- * notebook, shared by the live documents of the notes open in it, reconnecting with backoff. Each
- * document joins its note when the socket opens and hears only that note's messages.
+ * The app's side of a live editing room (worker/roomObject.ts): one WebSocket per shared notebook,
+ * and one for your own notes, shared by the live documents of the notes open there, reconnecting
+ * with backoff. Each document joins its note when the socket opens and hears only that note's
+ * messages.
  */
 import type { LiveDoc, RoomMessage } from './liveDoc'
 
@@ -24,7 +25,8 @@ export class RoomClient {
   private stopped = false
 
   constructor(
-    readonly space: string,
+    /** The room's address, e.g. /api/spaces/<id>/live. */
+    readonly path: string,
     private readonly makeSocket: (url: string) => Socket = (url) => new WebSocket(url),
   ) {}
 
@@ -59,7 +61,7 @@ export class RoomClient {
   private connect() {
     if (this.ws || this.stopped) return
     clearTimeout(this.retry)
-    const sock = this.makeSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/spaces/${this.space}/live`)
+    const sock = this.makeSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${this.path}`)
     this.ws = sock
     sock.onopen = () => {
       this.backoff = BACKOFF_MIN_MS
@@ -106,13 +108,14 @@ export class RoomClient {
 
 const rooms = new Map<string, RoomClient>()
 
-/** The room of a shared notebook, shared by every live note open in it. */
-export function roomFor(space: string): RoomClient {
-  let room = rooms.get(space)
+/** The room of a shared notebook (or, with null, of your own notes), shared by every note open there. */
+export function roomFor(space: string | null): RoomClient {
+  const path = space ? `/api/spaces/${space}/live` : '/api/live/notes'
+  let room = rooms.get(path)
   // A room whose last note closed has stopped: start a new one.
   if (!room || (room as unknown as { stopped: boolean }).stopped) {
-    room = new RoomClient(space)
-    rooms.set(space, room)
+    room = new RoomClient(path)
+    rooms.set(path, room)
   }
   return room
 }

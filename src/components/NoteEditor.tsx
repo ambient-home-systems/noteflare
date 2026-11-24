@@ -45,7 +45,7 @@ interface Props {
   onClose: (note: Note) => void
   onDeleteForever: (id: string) => void
   onCopy: (note: Note) => void
-  /** A note in a shared notebook: edited live with the others who have it open (see src/lib/live). */
+  /** Edited live with the other apps that have the note open: others in a shared notebook, or your other devices (see src/lib/live). */
   live?: (LiveTarget & { conflictCopy: (title: string, body: string) => void }) | null
 }
 
@@ -375,7 +375,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         </div>
 
         {status && <p className="-mt-1 px-5 text-xs text-muted-foreground sm:hidden">{status}</p>}
-        {(live.status || live.others.length > 0) && <LivePresence status={live.status} others={live.others} typing={live.typing} />}
+        {(live.status || live.others.length > 0) && <LivePresence status={live.status} others={live.others} self={live.self} typing={live.typing} />}
 
         <div
           className="min-h-40 overflow-y-auto overscroll-contain px-5 py-2 max-sm:min-h-0 max-sm:flex-1 sm:max-h-[60vh]"
@@ -427,7 +427,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               spellCheck
               className="field-sizing-content min-h-36 w-full resize-none bg-transparent leading-relaxed outline-none placeholder:text-muted-foreground animate-in fade-in-0 duration-200"
             />
-            {live.active && <LiveCarets textarea={bodyRef} cursors={live.cursors} />}
+            {live.active && <LiveCarets textarea={bodyRef} cursors={live.cursors} self={live.self} />}
             </div>
           )}
         </div>
@@ -610,11 +610,13 @@ function applyTo(el: HTMLTextAreaElement, e: Edit) {
   el.setSelectionRange(e.selStart, e.selEnd)
 }
 
-/** Who else has the note open, who's typing, and whether live editing is connected. */
-function LivePresence({ status, others, typing }: { status: LiveStatus | null; others: Peer[]; typing: string[] }) {
+/** Who else has the note open (other people, or your other devices), who's typing, and whether live editing is connected. */
+function LivePresence({ status, others, self, typing }: { status: LiveStatus | null; others: Peer[]; self: string | null; typing: string[] }) {
   const { t } = useI18n()
-  const people = [...new Map(others.map((p) => [p.user, p])).values()]
+  const people = [...new Map(others.filter((p) => p.user !== self).map((p) => [p.user, p])).values()]
+  const devices = others.filter((p) => p.user === self).length
   const typers = typing.filter((u) => people.some((p) => p.user === u)).map(personName)
+  const typingHere = !!self && typing.includes(self) && devices > 0
   return (
     <div className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 px-5 text-xs text-muted-foreground" role="status">
       {status === 'live' && (
@@ -636,7 +638,9 @@ function LivePresence({ status, others, typing }: { status: LiveStatus | null; o
           {t('live.here', { names: people.map((p) => personName(p.user)).join(', ') })}
         </span>
       )}
+      {devices > 0 && <span>{devices === 1 ? t('live.otherDevice') : t('live.otherDevices', { n: devices })}</span>}
       {typers.length > 0 && <span className="italic">{typers.length === 1 ? t('live.typing', { name: typers[0] }) : t('live.typingMany', { names: typers.join(', ') })}</span>}
+      {typingHere && <span className="italic">{t('live.typingDevice')}</span>}
     </div>
   )
 }

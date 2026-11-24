@@ -48,15 +48,5 @@ export function shiftIndex(index: number, delta: TextDelta): number {
   return Math.max(0, out)
 }
 
-/** A short fingerprint of a note's title and body (FNV-1a, 2 × 32 bits). Not a secret: it's inside the encrypted note. */
-export function textHash(title: string, body: string): string {
-  const s = `${title}\u0000${body}`
-  let a = 0x811c9dc5
-  let b = 0x01000193 ^ s.length
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i)
-    a = Math.imul(a ^ c, 0x01000193)
-    b = Math.imul(b ^ c, 0x5bd1e995) ^ (b >>> 13)
-  }
-  return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0')
-}
+/** A short fingerprint of a note's title and body (it lives with the merge, which reads it too). */
+export { textHash } from '../../../packages/client/src/merge'

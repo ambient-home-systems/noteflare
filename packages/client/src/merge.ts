@@ -18,7 +18,9 @@ export interface MergeSide extends NotePayload {
 export function mergeNotes(base: MergeSide, ours: MergeSide, theirs: MergeSide): MergeSide | null {
   // A note edited live on both sides: its live document already merged both edits, and each side's
   // title and body are that document's text, so there is nothing to clash. This side's copy wins.
-  const live = ours.format === 'yjs' && theirs.format === 'yjs'
+  // Only for saves the live document made (the fingerprint fits the text): an edit made elsewhere
+  // on a note once edited live is merged line by line like any other.
+  const live = isLiveSave(ours) && isLiveSave(theirs)
   const title = live ? pick(base.title, ours.title, theirs.title) : mergeValue(base.title, ours.title, theirs.title)
   const body = live ? pick(base.body, ours.body, theirs.body) : mergeText(base.body, ours.body, theirs.body)
   if (title === CONFLICT || body === null) return null
@@ -189,4 +191,22 @@ function lcsMatch(a: string[], b: string[]): Int32Array {
     else y++
   }
   return match
+}
+
+/** A note's text saved by its live document: `format: yjs`, with the fingerprint of that very text. */
+export function isLiveSave(n: Pick<NotePayload, 'format' | 'yhash' | 'title' | 'body'>): boolean {
+  return n.format === 'yjs' && n.yhash === textHash(n.title, n.body)
+}
+
+/** A short fingerprint of a note's title and body (FNV-1a, 2 × 32 bits). Not a secret: it's inside the encrypted note. */
+export function textHash(title: string, body: string): string {
+  const s = `${title}\u0000${body}`
+  let a = 0x811c9dc5
+  let b = 0x01000193 ^ s.length
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    a = Math.imul(a ^ c, 0x01000193)
+    b = Math.imul(b ^ c, 0x5bd1e995) ^ (b >>> 13)
+  }
+  return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0')
 }
