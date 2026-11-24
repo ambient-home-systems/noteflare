@@ -471,6 +471,30 @@
   cursor: pointer;
   transition: background-color 160ms, border-color 160ms, transform 160ms var(--ease-out);
 }
+/* The box stays 1.05em; a clear layer around it makes the target bigger: at least 24px, and on touch
+   screens as tall as the row, with rows of about 44px. Clicks on it go to the checkbox. It reaches
+   right only to the text (the box's 0.5em margin), and left into the card's padding where it can. */
+.md input[type='checkbox'] {
+  position: relative;
+}
+.md input[type='checkbox']:not(:disabled)::before {
+  content: '';
+  position: absolute;
+  inset: -5px -0.5em -5px -5px;
+}
+@media (pointer: coarse) {
+  .md li:has(> input[type='checkbox']),
+  .md li:has(> p > input[type='checkbox']) {
+    padding-block: 0.6rem;
+  }
+  .md li:has(> input[type='checkbox']) + li,
+  .md li:has(> p > input[type='checkbox']) + li {
+    margin-top: 0;
+  }
+  .md input[type='checkbox']:not(:disabled)::before {
+    inset: -0.85rem -0.5em -0.85rem -0.85rem;
+  }
+}
 .md input[type='checkbox']:not(:disabled):active {
   transform: scale(0.85);
 }
