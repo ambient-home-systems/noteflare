@@ -8,14 +8,14 @@ Status: **everything planned here is built** (2026-11-24). Written 2026-11-23 ag
 | 1 | [Categories](#1-categories) | M | Done, leftovers too |
 | 2 | [Bookmarks, managed like linkding](#2-bookmarks-managed-like-linkding) | L | Done, leftovers too |
 | 3 | [Bigger uploads (250 MB) and animated media](#3-bigger-uploads-and-animated-media) | L | Done, leftovers too |
-| 4 | [File share links with download counts and expiry](#4-file-share-links) | M | Done; two small leftovers |
-| 5 | [Notes shared with other people, editable by all](#5-shared-notes-for-several-people) | XL | Done; import into one, and real-time co-editing, are later |
+| 4 | [File share links with download counts and expiry](#4-file-share-links) | M | Done, leftovers too |
+| 5 | [Notes shared with other people, editable by all](#5-shared-notes-for-several-people) | XL | Done, real-time co-editing too |
 | 6 | [Protected notes](#6-protected-notes) | M | Done |
 | 7 | [Navigation](#7-navigation) | S | Done |
 
 Sizes are rough: S is a day or two, M about a week, L two to three weeks, XL a month or more of evenings.
 
-**Still open:** real-time co-editing in shared notebooks (section 5), in progress. The small items that were listed here are done (2026-11-24): sharing older attachments and streamed saves on the public page (section 4), importing into a shared notebook (section 5), and the attachment clean-up gap (section 0).
+**Nothing is left open** (2026-11-24). The last items were sharing older attachments and streamed saves on the public page (section 4), importing into a shared notebook and real-time co-editing (section 5), and the attachment clean-up gap (section 0).
 
 The order follows the dependencies and happens to match the order the features were asked for. Each feature below says what it is, how the data is stored without giving up end-to-end encryption, what the server would see, and which files change.
 
@@ -384,7 +384,14 @@ Note links get view counts the same way.
 
 - **Import** (done 2026-11-24) goes to the notebook that's open: a shared one you can edit (its images stored as the notebook's) or Protected while it's open. From one you can only read, it goes to your own notes.
 
-**Not yet:** real-time co-editing, below.
+**Real-time co-editing: done (2026-11-24)**, as planned below, with these details:
+
+- **The document.** A note's title and body are a Yjs document. On the server it's a list of encrypted entries in `space_updates` (0013): one `seed` (the note's text, accepted once per note in a single conditional insert), `update`s (batches of edits, sent about 120 ms after typing stops), and `snapshot`s that replace every entry up to a point (the writer stores one every 200 entries). Each entry is AES-GCM under the notebook's key with additional data `space:<id>:item:<id>:live:doc`; cursors use `…:live:aware` and aren't stored.
+- **The room.** One Durable Object per shared notebook (`SpaceRoom`, hibernating WebSockets), not per note. The Worker checks membership and passes the role and key version with the connection. The room stores an edit before relaying it, refuses writes from viewers and under an old key, and closes everyone's socket when a role, the key or the members change, so each reconnects with the access it has now.
+- **The writer.** The first editor to open a note saves its text back to the item (`format: 'yjs'`, with `yhash`, a fingerprint of that text), so cards, search, backups and older apps keep working; the next editor takes over when it leaves. The others save everything but the text. The seed is built in a separate document and applied only once the server took it, so two apps never both seed a note.
+- **Edits made elsewhere** (offline, in an app that couldn't reach the room, or by an older app) reach the item the ordinary way. The writer tells them from its own saves by the fingerprint and merges them in, line by line, against the text they started from; where both changed the same lines it makes a conflict copy, as before. Text typed before the document loaded is merged in the same way. When both sides of a sync clash are live, the merge takes this side's text: the live document already merged them.
+- **In the editor:** "Live", who else is here, who is typing, and their cursors in the text with their names. When the room can't be reached the editor works as before.
+- **Not done:** live editing of your own notes between your devices (it's for shared notebooks), and others' selections drawn as highlights (only their cursors).
 
 **What.** Share a note, or a whole category as a **shared notebook**, with other people on this deployment. Each person can view or edit. Edits merge like edits from two of your own devices do today, and show up live.
 
@@ -431,7 +438,7 @@ Every space request checks membership in the same query. Viewers can read but th
 
 **What the server learns.** Who shares with whom, and who edited what and when. Never content. `SECURITY.md` gets a section on this.
 
-**Later: real-time co-editing.** Merge on save ships first. Real-time comes after, without migrating any notes:
+**Real-time co-editing (the plan; done, see above).** Merge on save ships first. Real-time comes after, without migrating any notes:
 
 - **Built in from the start:**
   - Each shared note's payload carries `format: 'text'`.
