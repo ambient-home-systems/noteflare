@@ -246,7 +246,7 @@ export function FileShareDialog({ file, onOpenChange }: { file: ShareableFile | 
           </div>
         )}
         <DialogFooter className="mt-1">
-          <Button onClick={() => void create()} disabled={busy || !dek || badDate || badCount}>
+          <Button aria-busy={busy || undefined} onClick={() => void create()} disabled={busy || !dek || badDate || badCount}>
             <Link2 />
             {busy ? t('share.creating') : t('share.create')}
           </Button>

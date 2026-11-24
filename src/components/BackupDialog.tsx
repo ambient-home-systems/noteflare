@@ -252,7 +252,7 @@ export function BackupDialog({ open, onOpenChange, dek, items, onImport, protect
               <Button type="button" variant="ghost" onClick={reset} disabled={busy}>
                 {t('common.close')}
               </Button>
-              <Button type="submit" disabled={busy || !pass}>
+              <Button aria-busy={busy || undefined} type="submit" disabled={busy || !pass}>
                 {busy ? t('bk.restoring') : t('bk.restore')}
               </Button>
             </div>

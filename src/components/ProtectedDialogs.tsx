@@ -75,7 +75,7 @@ export function ProtectedUnlockDialog({ open, onOpenChange, onOpened }: { open: 
               {error}
             </p>
           )}
-          <Button type="submit" disabled={!pass || busy}>
+          <Button aria-busy={busy || undefined} type="submit" disabled={!pass || busy}>
             <LockOpen /> {busy ? t('pr.checking') : t('pr.open')}
           </Button>
           {canPasskey && (

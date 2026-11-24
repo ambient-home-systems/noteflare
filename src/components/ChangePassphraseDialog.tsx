@@ -67,7 +67,7 @@ export function ChangePassphraseDialog({ open, onOpenChange }: { open: boolean; 
             </p>
           )}
           <DialogFooter className="mt-2">
-            <Button type="submit" disabled={busy || !current}>
+            <Button aria-busy={busy || undefined} type="submit" disabled={busy || !current}>
               {busy ? t('pw.changing') : t('pw.title')}
             </Button>
           </DialogFooter>

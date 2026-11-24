@@ -180,7 +180,7 @@ function CreateTokenForm({ disabled, onCreated }: { disabled: boolean; onCreated
             </select>
           </div>
         </div>
-        <Button type="submit" disabled={busy || disabled || !name.trim()} className="justify-self-start">
+        <Button aria-busy={busy || undefined} type="submit" disabled={busy || disabled || !name.trim()} className="justify-self-start">
           <KeyRound /> {busy ? t('int.creating') : t('int.create')}
         </Button>
       </form>

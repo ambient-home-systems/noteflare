@@ -114,7 +114,7 @@ export function ShareDialog({ note, open, onOpenChange }: { note: Note; open: bo
           </div>
         )}
         <DialogFooter className="mt-2">
-          <Button onClick={() => void create()} disabled={busy}>
+          <Button aria-busy={busy || undefined} onClick={() => void create()} disabled={busy}>
             <Link2 />
             {busy ? t('share.creating') : t('share.create')}
           </Button>

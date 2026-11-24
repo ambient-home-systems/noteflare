@@ -183,7 +183,7 @@ export function AccessSetupScreen() {
           required
         />
         {error && <ErrorText>{error}</ErrorText>}
-        <Button size="lg" type="submit" disabled={busy || !info?.needed}>
+        <Button aria-busy={busy || undefined} size="lg" type="submit" disabled={busy || !info?.needed}>
           <ShieldCheck />
           {busy ? t('access.working') : t('access.submit')}
         </Button>
@@ -287,7 +287,7 @@ function SetupFlow() {
           onChange={(e) => setConfirm(e.target.value)}
         />
         {error && <ErrorText>{error}</ErrorText>}
-        <Button size="lg" type="submit" disabled={busy}>
+        <Button aria-busy={busy || undefined} size="lg" type="submit" disabled={busy}>
           <KeyRound />
           {busy ? t('unlock.creatingKey') : t('unlock.createKey')}
         </Button>
@@ -394,7 +394,7 @@ function LockedFlow() {
           </>
         )}
         {error && <ErrorText>{error}</ErrorText>}
-        <Button size="lg" type="submit" disabled={busy}>
+        <Button aria-busy={busy || undefined} size="lg" type="submit" disabled={busy}>
           <LockKeyhole />
           {busy ? t('unlock.decrypting') : mode === 'pass' ? t('unlock.unlock') : t('unlock.resetAndUnlock')}
         </Button>

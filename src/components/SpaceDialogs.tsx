@@ -118,7 +118,7 @@ export function SpaceDialog({ mode, onClose, onSave }: { mode: SpaceDialogMode; 
             <Button type="button" variant="ghost" onClick={onClose}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" disabled={!name || busy}>
+            <Button aria-busy={busy || undefined} type="submit" disabled={!name || busy}>
               {mode?.kind === 'edit' ? t('cat.save') : t('sp.create')}
             </Button>
           </DialogFooter>
@@ -365,7 +365,7 @@ export function SpaceMembersDialog({
                       <Button variant="ghost" onClick={() => setFound(null)} disabled={busy}>
                         {t('common.cancel')}
                       </Button>
-                      <Button onClick={add} disabled={busy}>
+                      <Button aria-busy={busy || undefined} onClick={add} disabled={busy}>
                         <UserPlus /> {role === 'editor' ? t('sp.addEditor') : t('sp.addViewer')}
                       </Button>
                     </div>

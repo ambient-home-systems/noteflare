@@ -91,7 +91,7 @@ export function PasskeysDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             </p>
           )}
           <DialogFooter className="mt-2">
-            <Button type="submit" disabled={busy || !pass}>
+            <Button aria-busy={busy || undefined} type="submit" disabled={busy || !pass}>
               <Fingerprint />
               {busy ? t('pk.adding') : t('pk.add')}
             </Button>

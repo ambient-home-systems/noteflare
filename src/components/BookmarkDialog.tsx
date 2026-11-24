@@ -282,7 +282,7 @@ export function BookmarkDialog({ mode, items, byId, categories, allLabels, defau
             <Button type="button" variant="ghost" onClick={onClose}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" disabled={!form.url.trim() || saving}>
+            <Button type="submit" aria-busy={saving || undefined} disabled={!form.url.trim() || saving}>
               {saving && <Loader2 className="animate-spin" />} {editing ? t('cat.save') : t('bm.save')}
             </Button>
           </DialogFooter>
