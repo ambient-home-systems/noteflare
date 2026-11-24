@@ -11,6 +11,7 @@ import { contentChanged, noteSize } from '@/lib/noteModel'
 import { noteDates } from '@/lib/crypto'
 import { supportsViewTransitions, VT_CLASS } from '@/lib/motion'
 import { dateLocale, useI18n } from '@/i18n'
+import { personName, useSpaceBoard } from '@/lib/spaces'
 import { NoteMarkdown } from './NoteMarkdown'
 import { NoteActions, PinButton } from './NoteActions'
 import { ReminderMenu } from './ReminderMenu'
@@ -45,7 +46,11 @@ const opensInPreview = (note: Note | null) => !!note?.body && note.version > 0
 export function NoteEditor({ note, transitionName, allLabels, categories, onCreateCategory, saveState, onSave, onClose, onDeleteForever, onCopy }: Props) {
   const { t } = useI18n()
   const [draft, setDraft] = useState<Note | null>(note)
-  const [preview, setPreview] = useState(() => opensInPreview(note))
+  const [previewState, setPreview] = useState(() => opensInPreview(note))
+  // A viewer in a shared notebook reads; nothing in the editor changes the note.
+  const space = useSpaceBoard()
+  const readOnly = !!space?.readOnly
+  const preview = previewState || readOnly
   // Take the opened note during render, not in an effect: the dialog must be in the
   // DOM when the view transition captures the new state, or the backdrop isn't its
   // own layer and the header and cards show through it while the editor opens.
@@ -80,6 +85,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
     })
 
   const edit = (mode: 'edit' | 'preview') => {
+    if (readOnly) return
     setPreview(mode === 'preview')
     if (mode === 'edit') focusBody()
   }
@@ -149,7 +155,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
     if (closeAfter) onClose(next)
   }
 
-  const canAttach = !!attachments?.enabled && !draft.trashedAt
+  const canAttach = !!attachments?.enabled && !draft.trashedAt && !readOnly
 
   /** Encrypt and upload files, then put their Markdown at the cursor (or at the end, in reading mode). */
   const addFiles = async (files: File[]) => {
@@ -202,8 +208,11 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
     month: 'short',
   })
 
-  const status =
-    saveState === 'local' ? t('ed.savedLocally') : saveState === 'saving' ? t('ed.saving') : isNew ? '' : t('ed.edited', { time: edited })
+  const by = space && draft.updatedBy && draft.updatedBy !== space.me ? personName(draft.updatedBy) : null
+  const editedText = by ? t('sp.editedByAt', { name: by, time: edited }) : t('ed.edited', { time: edited })
+  const status = readOnly
+    ? `${t('sp.viewOnly')} · ${editedText}`
+    : saveState === 'local' ? t('ed.savedLocally') : saveState === 'saving' ? t('ed.saving') : isNew ? '' : editedText
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose(draft)}>
@@ -233,6 +242,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         <div className="flex items-start gap-2 px-5 pt-4">
           <input
             value={draft.title}
+            readOnly={readOnly}
             onChange={(e) => change({ title: e.target.value })}
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
@@ -276,10 +286,10 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
                 // Phones have no double-click: a tap on the text (not a link or checkbox) starts editing.
                 if (matchMedia('(pointer: coarse)').matches && !(e.target as HTMLElement).closest('a, input, button, label')) edit('edit')
               }}
-              title={t('ed.doubleClick')}
+              title={readOnly ? undefined : t('ed.doubleClick')}
             >
               {draft.body ? (
-                <NoteMarkdown source={draft.body} onToggleTask={(i) => change({ body: toggleTask(draft.body, i) })} />
+                <NoteMarkdown source={draft.body} onToggleTask={readOnly ? undefined : (i) => change({ body: toggleTask(draft.body, i) })} />
               ) : (
                 <p className="text-muted-foreground">{t('ed.noContent')}</p>
               )}
@@ -306,7 +316,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           )}
         </div>
 
-        {draft.reminder && !draft.trashedAt && (
+        {draft.reminder && !draft.trashedAt && !space && (
           <div className="flex flex-wrap gap-1.5 px-5 pb-2">
             <ReminderMenu note={draft} onChange={change} variant="chip" />
           </div>
@@ -320,8 +330,9 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
                 <li className="max-w-full">
                   <button
                     type="button"
-                    className="flex max-w-full items-center gap-1 rounded-full bg-foreground/[0.07] py-0.5 pr-2 pl-0.5 text-xs font-medium hover:line-through"
-                    title={t('cat.removeFrom', { name: c.title })}
+                    disabled={readOnly}
+                    className="flex max-w-full items-center gap-1 rounded-full bg-foreground/[0.07] py-0.5 pr-2 pl-0.5 text-xs font-medium enabled:hover:line-through"
+                    title={readOnly ? c.title : t('cat.removeFrom', { name: c.title })}
                     onClick={() => change({ category: undefined })}
                   >
                     <CategoryIcon icon={c.icon} color={c.color} className="size-4 rounded-full [&_svg]:size-2.5" />
@@ -334,8 +345,9 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               <li key={l} className="max-w-full">
                 <button
                   type="button"
-                  className="block max-w-full truncate rounded-full bg-foreground/[0.07] px-2 py-0.5 text-xs hover:line-through"
-                  title={t('ed.removeLabel', { l })}
+                  disabled={readOnly}
+                  className="block max-w-full truncate rounded-full bg-foreground/[0.07] px-2 py-0.5 text-xs enabled:hover:line-through"
+                  title={readOnly ? l : t('ed.removeLabel', { l })}
                   onClick={() => change({ labels: draft.labels.filter((x) => x !== l) })}
                 >
                   {l}
@@ -370,8 +382,8 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         )}
 
         <div className="flex flex-wrap items-center gap-0.5 px-3 pb-3 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none] max-sm:border-t max-sm:border-foreground/10 max-sm:pt-2 max-sm:pb-[calc(0.75rem+env(safe-area-inset-bottom))] [html[data-keyboard=open]_&]:pb-2">
-          {!draft.trashedAt && <LabelMenu value={draft.labels} allLabels={allLabels} onChange={(labels) => change({ labels })} />}
-          {!draft.trashedAt && (
+          {!draft.trashedAt && !readOnly && <LabelMenu value={draft.labels} allLabels={allLabels} onChange={(labels) => change({ labels })} />}
+          {!draft.trashedAt && !readOnly && (
             <CategoryMenu value={draft.category} categories={categories} onChange={(category) => change({ category })} onCreate={onCreateCategory} />
           )}
           <NoteActions
@@ -380,7 +392,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
             onDeleteForever={() => onDeleteForever(draft.id)}
             onCopy={() => onCopy(draft)}
           />
-          {!draft.trashedAt && (
+          {!draft.trashedAt && !readOnly && (
             <Tooltip label={t('ed.checklist')}>
               <Button variant="ghost" size="icon-sm" aria-label={t('ed.checklist')} aria-keyshortcuts="Control+Shift+L" onClick={checklist}>
                 <ListChecks />
@@ -407,7 +419,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               />
             </>
           )}
-          <Segmented
+          {!readOnly && <Segmented
             className="ml-1 shrink-0 max-sm:ml-auto"
             label={t('ed.mode')}
             value={preview ? 'preview' : 'edit'}
@@ -416,7 +428,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               { value: 'edit', label: t('ed.edit') },
               { value: 'preview', label: t('ed.preview') },
             ]}
-          />
+          />}
           <span className="ml-auto px-2 text-xs text-muted-foreground max-sm:hidden" aria-live="polite">
             {status}
           </span>

@@ -12,6 +12,7 @@ import { ReminderMenu } from './ReminderMenu'
 import { colorVar } from './noteColors'
 import { CategoryIcon } from './CategoryIcon'
 import { useI18n } from '@/i18n'
+import { personName, useSpaceBoard } from '@/lib/spaces'
 
 export interface NoteCardProps {
   note: Note
@@ -58,7 +59,10 @@ const reveal =
 
 export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focused, onOpen, onChange, onDeleteForever, onCopy, reorder, dragging, dropTarget, selecting, selected, onSelect, category }: NoteCardProps) {
   const { t } = useI18n()
+  const space = useSpaceBoard()
   const activate = () => (selecting ? onSelect?.(note.id) : onOpen(note.id))
+  // In a shared notebook, a note someone else changed last says who.
+  const editedBy = space && note.updatedBy && note.updatedBy !== space.me ? note.updatedBy : null
   const change = (patch: NotePatch) => onChange(note.id, patch, true)
   const cardRef = useRef<HTMLElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -79,7 +83,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
 
   useEffect(() => skipWhenOffscreen(cardRef.current!), [])
   // New content, new height: measure before the card may be skipped again.
-  useEffect(() => remeasure(cardRef.current!), [note.title, note.body, note.labels, note.reminder, category])
+  useEffect(() => remeasure(cardRef.current!), [note.title, note.body, note.labels, note.reminder, category, editedBy])
 
   const style = {
     background: colorVar(note.color),
@@ -185,14 +189,14 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
             <NoteMarkdown
               source={note.body}
               preview
-              onToggleTask={note.trashedAt || selecting ? undefined : (i) => change({ body: toggleTask(note.body, i) })}
+              onToggleTask={note.trashedAt || selecting || space?.readOnly ? undefined : (i) => change({ body: toggleTask(note.body, i) })}
             />
           </div>
         ) : (
           !note.title && <p className="text-muted-foreground">{t('card.empty')}</p>
         )}
 
-        {note.reminder && !note.trashedAt && (
+        {note.reminder && !note.trashedAt && !space && (
           <div className="mt-3">
             <ReminderMenu note={note} onChange={change} variant="chip" />
           </div>
@@ -212,6 +216,12 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
               </li>
             ))}
           </ul>
+        )}
+
+        {editedBy && (
+          <p className="mt-2.5 truncate text-xs text-muted-foreground" title={editedBy}>
+            {t('sp.editedBy', { name: personName(editedBy) })}
+          </p>
         )}
 
         {selecting ? (

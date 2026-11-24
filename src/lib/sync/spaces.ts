@@ -363,10 +363,13 @@ export class SpacesManager {
     this.publish()
   }
 
-  /** Add someone: the space key is wrapped for the public key the server has for them. Returns that key, to compare fingerprints. */
-  addMember = async (spaceId: string, email: string, role: Exclude<SpaceRole, 'owner'>): Promise<string> => {
+  /**
+   * Add someone: the space key is wrapped for their public key. Pass the key you showed them the
+   * fingerprint of, so it's the one used; without it, the server's current one. Returns the key used.
+   */
+  addMember = async (spaceId: string, email: string, role: Exclude<SpaceRole, 'owner'>, key?: string): Promise<string> => {
     const s = this.session(spaceId)
-    const { publicKey } = await this.deps.http.getUserKey(email)
+    const publicKey = key ?? (await this.deps.http.getUserKey(email)).publicKey
     await this.deps.http.addSpaceMember(spaceId, {
       email,
       role,

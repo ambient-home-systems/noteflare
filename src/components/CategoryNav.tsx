@@ -27,12 +27,14 @@ export interface CategoryNavProps {
   onNew: (parentId?: string) => void
   onEdit: (id: string) => void
   onDelete: (id: string) => void
+  /** A shared notebook you can only read: categories can be picked, not changed. */
+  readOnly?: boolean
 }
 
 const sameScope = (a: Scope, b: Scope) => a.kind === b.kind && (a.kind !== 'category' || a.id === (b as { id: string }).id)
 
 /** The categories down the left side of the notebook on wide screens. */
-export function CategorySidebar({ categories, counts, allLabel, scope, onScope, onNew, onEdit, onDelete, onHide }: CategoryNavProps & { onHide: () => void }) {
+export function CategorySidebar({ categories, counts, allLabel, scope, onScope, onNew, onEdit, onDelete, onHide, readOnly }: CategoryNavProps & { onHide: () => void }) {
   const { t } = useI18n()
   const row = (target: Scope, content: ReactNode, count: number, menu?: Note, indent = false) => {
     const active = sameScope(scope, target)
@@ -51,7 +53,7 @@ export function CategorySidebar({ categories, counts, allLabel, scope, onScope, 
           {content}
           {count > 0 && <span className="ml-auto text-xs tabular-nums text-muted-foreground group-hover/row:invisible group-focus-within/row:invisible">{count}</span>}
         </button>
-        {menu && (
+        {menu && !readOnly && (
           <div className="absolute right-1 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100 [@media(pointer:coarse)]:opacity-100">
             <CategoryActions category={menu} topLevel={!indent} onNew={onNew} onEdit={onEdit} onDelete={onDelete} />
           </div>
@@ -64,11 +66,13 @@ export function CategorySidebar({ categories, counts, allLabel, scope, onScope, 
     <nav aria-label={t('cat.title')} className="grid gap-1">
       <div className="mb-1 flex items-center gap-1 pl-2">
         <h2 className="flex-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">{t('cat.title')}</h2>
-        <Tooltip label={t('cat.new')}>
-          <Button variant="ghost" size="icon-sm" aria-label={t('cat.new')} onClick={() => onNew()}>
-            <Plus />
-          </Button>
-        </Tooltip>
+        {!readOnly && (
+          <Tooltip label={t('cat.new')}>
+            <Button variant="ghost" size="icon-sm" aria-label={t('cat.new')} onClick={() => onNew()}>
+              <Plus />
+            </Button>
+          </Tooltip>
+        )}
         <Tooltip label={t('cat.hideSidebar')}>
           <Button variant="ghost" size="icon-sm" aria-label={t('cat.hideSidebar')} onClick={onHide}>
             <PanelLeftClose />
@@ -121,7 +125,7 @@ export function CategorySidebar({ categories, counts, allLabel, scope, onScope, 
             counts.none,
           )}
       </ul>
-      {categories.tree.length === 0 && (
+      {categories.tree.length === 0 && !readOnly && (
         <button
           type="button"
           onClick={() => onNew()}
@@ -178,6 +182,7 @@ export function CategoryPicker({
   onDelete,
   onShowSidebar,
   wide,
+  readOnly,
 }: CategoryNavProps & { onShowSidebar?: () => void; /** The sidebar is on: hide this chip where the sidebar shows. */ wide?: boolean }) {
   const { t } = useI18n()
   const current = scope.kind === 'category' ? categories.byId.get(scope.id) : undefined
@@ -220,11 +225,13 @@ export function CategoryPicker({
             </Fragment>
           ))}
           {categories.tree.length > 0 && item({ kind: 'none' }, <><Inbox /> {t('cat.none')}</>, counts.none)}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => onNew()}>
-            <FolderPlus /> {t('cat.new')}
-          </DropdownMenuItem>
-          {current && (
+          {!readOnly && <DropdownMenuSeparator />}
+          {!readOnly && (
+            <DropdownMenuItem onSelect={() => onNew()}>
+              <FolderPlus /> {t('cat.new')}
+            </DropdownMenuItem>
+          )}
+          {current && !readOnly && (
             <>
               {!categories.parentOf(current.id) && (
                 <DropdownMenuItem onSelect={() => onNew(current.id)}>

@@ -106,6 +106,8 @@ describe('shared notebooks, synced', () => {
 
     // Both edit at once, different parts: both changes survive, as between your own devices.
     bob.manager.engine(id)!.update(groceries.id, { title: 'Groceries (Sat)' }, { immediate: true })
+    // Bob's own edit makes him the last editor on his device straight away.
+    expect(bob.manager.engine(id)!.getSnapshot().notes.get(groceries.id)?.updatedBy).toBeUndefined()
     alice.manager.engine(id)!.update(groceries.id, { body: 'eggs\nmilk\nbread' }, { immediate: true })
     await settle(bob.manager.engine(id))
     await settle(alice.manager.engine(id))
