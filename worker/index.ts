@@ -8,6 +8,7 @@ import { backupKey, isBackupDate, listBackups, runScheduledBackups, toNote, toVa
 import { versionInfo, type UpdateEnv } from './updates'
 import { notifyLive, notifySpace } from './live'
 import * as live from './spaceLive'
+const liveStore = live // inside noteRoutes, `live` is its notify helper
 import { isRateLimited, rateLimitedBody, RETRY_AFTER_S, type RateLimiter } from './rateLimit'
 import { fetchPictures, unfurl, UnfurlError } from './unfurl'
 import { addUsage, checkQuota, completeFile, createFile, deleteStored, getFile, keepRetired, maxUploadBytes, purgeRetired, purgeStaleUploads, putPart, recountUsage, retiredIds, retireStored, storageInfo, storageLimitBytes } from './files'
@@ -317,20 +318,47 @@ api.delete('/passkeys/:id', sessionOnly, async (c) => {
 
 // ---------- Live sync ----------
 
+/** Browsers send the cookie with cross-site socket upgrades: only our own pages may connect. */
+function sameOrigin(c: Ctx) {
+  try {
+    return new URL(c.req.header('Origin') ?? '').host === new URL(c.req.url).host
+  } catch {
+    return false // no or malformed Origin
+  }
+}
+
+/** Your own notes' live documents are under your data key, which has one version. */
+const OWN_KEY_VERSION = 1
+
 // WebSocket for the web app: the user's other open devices hear about changes (ids and versions only).
 api.get('/live', sessionOnly, async (c) => {
   if (c.req.header('Upgrade')?.toLowerCase() !== 'websocket') return c.json({ error: 'upgrade_required' }, 426)
-  // Browsers send the cookie with cross-site socket upgrades: only our own pages may connect.
-  let originHost = ''
-  try {
-    originHost = new URL(c.req.header('Origin') ?? '').host
-  } catch {
-    // no or malformed Origin
-  }
-  if (!originHost || originHost !== new URL(c.req.url).host) return c.json({ error: 'forbidden' }, 403)
+  if (!sameOrigin(c)) return c.json({ error: 'forbidden' }, 403)
   if (!c.env.LIVE) return c.json({ error: 'live_disabled' }, 501)
   const stub = c.env.LIVE.get(c.env.LIVE.idFromName(c.get('user')))
   return stub.fetch(new Request('https://live/connect', c.req.raw))
+})
+
+// Live editing of your own notes between your devices: your room (the same kind as a shared
+// notebook's, worker/roomObject.ts), and a note's live document (its encrypted entries, under
+// your data key) for an app joining a session.
+api.get('/live/notes', sessionOnly, async (c) => {
+  if (c.req.header('Upgrade')?.toLowerCase() !== 'websocket') return c.json({ error: 'upgrade_required' }, 426)
+  if (!sameOrigin(c)) return c.json({ error: 'forbidden' }, 403)
+  if (!c.env.ROOMS) return c.json({ error: 'live_disabled' }, 501)
+  const headers = new Headers(c.req.raw.headers)
+  headers.set('X-Member', c.get('user'))
+  headers.set('X-Role', 'owner')
+  headers.set('X-Key-Version', String(OWN_KEY_VERSION))
+  headers.set('X-Own-Notes', '1')
+  return c.env.ROOMS.get(c.env.ROOMS.idFromName(`user:${c.get('user')}`)).fetch(new Request('https://room/connect', { headers }))
+})
+
+api.get('/notes/:id/live', sessionOnly, async (c) => {
+  const item = (c.req.param('id') ?? '').toLowerCase()
+  if (!ID_RE.test(item)) return c.json({ error: 'not_found' }, 404)
+  const after = Number(c.req.query('after') ?? 0)
+  return c.json({ entries: await live.listEntries(c.env.DB, { user: c.get('user') }, item, Number.isSafeInteger(after) && after > 0 ? after : 0) })
 })
 
 // ---------- Notes, and protected notes ----------
@@ -483,7 +511,10 @@ function noteRoutes(prefix: string, table: NoteTable) {
       .bind(c.get('user'), id)
       .run()
     if (!res.meta.changes) return c.json({ error: 'not_found' }, 404)
-    if (table === 'notes') await revokeNoteShares(c.env.DB, c.get('user'), id)
+    if (table === 'notes') {
+      await revokeNoteShares(c.env.DB, c.get('user'), id)
+      await liveStore.forgetEntries(c.env.DB, { user: c.get('user') }, id)
+    }
     live(c, [{ id, version: 0 }])
     return c.body(null, 204)
   })
@@ -524,7 +555,11 @@ api.post('/protected/move', sessionOnly, async (c) => {
     if (current.version !== body.baseVersion) return c.json({ error: 'conflict', current: toNote(current) }, 409)
     return c.json({ error: 'exists' }, 409)
   }
-  if (to === 'protected_notes') await revokeNoteShares(c.env.DB, user, body.id)
+  // Protected notes aren't edited live: its live document goes too.
+  if (to === 'protected_notes') {
+    await revokeNoteShares(c.env.DB, user, body.id)
+    await live.forgetEntries(c.env.DB, { user }, body.id)
+  }
   const row = (await getNote(c.env.DB, user, body.id, to))!
   notifyLive(c.env, c.executionCtx, user, [{ id: body.id, version: 0 }], from === 'protected_notes' ? 'protected' : undefined)
   notifyLive(c.env, c.executionCtx, user, [{ id: body.id, version: row.version }], to === 'protected_notes' ? 'protected' : undefined)
@@ -715,14 +750,7 @@ api.post('/spaces/:id/rotate', sessionOnly, async (c) => spaceChange(c, async ()
 // The notebook's room: a WebSocket that relays the encrypted edits of the notes you have open.
 api.get('/spaces/:id/live', sessionOnly, async (c) => {
   if (c.req.header('Upgrade')?.toLowerCase() !== 'websocket') return c.json({ error: 'upgrade_required' }, 426)
-  // As for /live: only our own pages may connect (browsers send the cookie with cross-site upgrades).
-  let originHost = ''
-  try {
-    originHost = new URL(c.req.header('Origin') ?? '').host
-  } catch {
-    // no or malformed Origin
-  }
-  if (!originHost || originHost !== new URL(c.req.url).host) return c.json({ error: 'forbidden' }, 403)
+  if (!sameOrigin(c)) return c.json({ error: 'forbidden' }, 403)
   const id = (c.req.param('id') ?? '').toLowerCase()
   const m = await spaces.memberOf(c.env.DB, id, c.get('user'))
   if (!m) return c.json({ error: 'not_found' }, 404)
@@ -735,29 +763,15 @@ api.get('/spaces/:id/live', sessionOnly, async (c) => {
   return c.env.ROOMS.get(c.env.ROOMS.idFromName(id)).fetch(new Request('https://room/connect', { headers }))
 })
 
-// A note's live document: its encrypted entries in order (any member).
+// A note's live document: its encrypted entries in order (any member), for an app joining a session.
 api.get('/spaces/:id/items/:item/live', sessionOnly, async (c) => {
   const id = (c.req.param('id') ?? '').toLowerCase()
   const item = (c.req.param('item') ?? '').toLowerCase()
   if (!ID_RE.test(item) || !(await spaces.memberOf(c.env.DB, id, c.get('user')))) return c.json({ error: 'not_found' }, 404)
   const after = Number(c.req.query('after') ?? 0)
-  return c.json({ entries: await live.listEntries(c.env.DB, id, item, Number.isSafeInteger(after) && after > 0 ? after : 0) })
+  return c.json({ entries: await live.listEntries(c.env.DB, { space: id }, item, Number.isSafeInteger(after) && after > 0 ? after : 0) })
 })
 
-// A snapshot that stands for every entry up to `upTo` (owners and editors, under the current key).
-api.post('/spaces/:id/items/:item/live', sessionOnly, async (c) => {
-  const id = (c.req.param('id') ?? '').toLowerCase()
-  const item = (c.req.param('item') ?? '').toLowerCase()
-  const m = ID_RE.test(item) ? await spaces.memberOf(c.env.DB, id, c.get('user')) : null
-  if (!m) return c.json({ error: 'not_found' }, 404)
-  if (!live.canEdit(m.role)) return c.json({ error: 'read_only' }, 403)
-  const b = await c.req.json<{ upTo?: unknown; keyVersion?: unknown; iv?: unknown; ciphertext?: unknown }>().catch(() => null)
-  const upTo = b?.upTo
-  if (!b || typeof upTo !== 'number' || !Number.isSafeInteger(upTo) || upTo < 1 || !live.validSealed(b, live.MAX_DOC_CHARS)) return c.json({ error: 'bad_request' }, 400)
-  if (b.keyVersion !== m.keyVersion) return c.json({ error: 'stale_key' }, 409)
-  if (!(await live.itemExists(c.env.DB, id, item))) return c.json({ error: 'not_found' }, 404)
-  return c.json({ seq: await live.addSnapshot(c.env.DB, id, item, upTo, b, c.get('user')) }, 201)
-})
 api.get('/spaces/:id/keys', sessionOnly, async (c) => send(c, await spaces.keyChain(c.env.DB, c.get('user'), c.req.param('id') ?? '')))
 
 api.get('/spaces/:id/items', sessionOnly, async (c) => {
@@ -1280,6 +1294,7 @@ export default {
     await purgeShares(env.DB).catch(() => {}) // the shares table may not exist yet
     await purgeFileShares(env.DB).catch(() => {})
     await spaces.purgeSpaceTrash(env.DB).catch(() => {})
+    await live.purgeNoteUpdates(env.DB)
     if (env.ATTACHMENTS) await purgeStaleUploads(env.DB, env.ATTACHMENTS).catch(() => {})
     if (env.ATTACHMENTS) await purgeRetired(env.DB, env.ATTACHMENTS).catch(() => {})
     await runScheduledBackups(env)

@@ -134,6 +134,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const activeSpace = (spaceId && spaceId !== PROTECTED && shared.spaces.find((v) => v.id === spaceId && v.meta)) || null
   const inProtected = spaceId === PROTECTED && prot.isOpen
   const isOwn = !activeSpace && !inProtected
+  // Your own notes are edited live between your devices under your data key (it has one version).
+  const ownLiveKeys = useMemo(() => ({ version: 1, key: dek, byVersion: (v: number) => (v === 1 ? dek : undefined) }), [dek])
   const notebookId = activeSpace?.id ?? (inProtected ? PROTECTED : null)
   const readOnly = activeSpace?.info.role === 'viewer'
   const spaceStore = useSpaceStore(shared.manager, activeSpace?.id ?? null, readOnly)
@@ -1514,10 +1516,10 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         onDeleteForever={deleteForever}
         onCopy={copy}
         live={
-          activeSpace && editing && shared.manager && import.meta.env.VITE_DEMO !== '1'
+          editing && import.meta.env.VITE_DEMO !== '1' && ((activeSpace && shared.manager) || isOwn)
             ? {
-                space: activeSpace.id,
-                keys: () => shared.manager?.liveKeys(activeSpace.id) ?? null,
+                space: activeSpace?.id ?? null,
+                keys: activeSpace ? () => shared.manager?.liveKeys(activeSpace.id) ?? null : () => ownLiveKeys,
                 current: store.byId.get(editing.id),
                 readOnly,
                 conflictCopy: (title, body) => upsert({ ...copyNote(store.byId.get(editing.id) ?? editing), title: t('store.conflictCopy', { title }), body }),

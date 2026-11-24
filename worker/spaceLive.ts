@@ -1,6 +1,7 @@
 /**
- * Live editing in shared notebooks, on the server's side: each note's live document is a list of
- * encrypted entries in `space_updates`, under the notebook's key. The app sends a `seed` (the note's
+ * Live editing, on the server's side: each note's live document is a list of encrypted entries,
+ * in `space_updates` for a shared notebook (under its key) or `note_updates` for your own notes
+ * (under your data key, between your devices). The app sends a `seed` (the note's
  * text as a first Yjs update, accepted once per note), then `update`s with batches of edits, and
  * now and then a `snapshot` that stands for every entry up to a given one, which are then removed.
  * The server can read none of them: it checks who may write, keeps the order (`seq`) and relays
@@ -26,6 +27,16 @@ export const MAX_DOC_CHARS = 1_900_000
 const MAX_ENTRIES = 5000
 
 export const canEdit = (role: SpaceRole | undefined) => role === 'owner' || role === 'editor'
+
+/** Whose live documents: a shared notebook's, or one person's own notes. */
+export type LiveScope = { space: string } | { user: string }
+
+/** The table and the column that hold a scope's entries, and where its notes are. */
+function where(scope: LiveScope) {
+  return 'space' in scope
+    ? { table: 'space_updates', col: 'space_id', id: scope.space, items: 'space_items', itemsCol: 'space_id' }
+    : { table: 'note_updates', col: 'user_id', id: scope.user, items: 'notes', itemsCol: 'user_id' }
+}
 
 /** Checks a sealed entry from the app: base64 fields of a sane size, and a key version. */
 export function validSealed(b: unknown, max: number): b is { keyVersion: number; iv: string; ciphertext: string } {
@@ -54,17 +65,19 @@ const toEntry = (r: { seq: number; kind: string; key_version: number; iv: string
 })
 
 /** A note's live document, oldest entry first (after `after`, when given). */
-export async function listEntries(db: D1Database, spaceId: string, itemId: string, after = 0): Promise<LiveEntry[]> {
+export async function listEntries(db: D1Database, scope: LiveScope, itemId: string, after = 0): Promise<LiveEntry[]> {
+  const w = where(scope)
   const { results } = await db
-    .prepare('SELECT seq, kind, key_version, iv, ciphertext, created_by FROM space_updates WHERE space_id = ? AND item_id = ? AND seq > ? ORDER BY seq LIMIT ?')
-    .bind(spaceId, itemId, after, MAX_ENTRIES)
+    .prepare(`SELECT seq, kind, key_version, iv, ciphertext, created_by FROM ${w.table} WHERE ${w.col} = ? AND item_id = ? AND seq > ? ORDER BY seq LIMIT ?`)
+    .bind(w.id, itemId, after, MAX_ENTRIES)
     .all<{ seq: number; kind: string; key_version: number; iv: string; ciphertext: string; created_by: string }>()
   return results.map(toEntry)
 }
 
-/** Whether the note exists in the space (live documents are for notes that are there). */
-export async function itemExists(db: D1Database, spaceId: string, itemId: string): Promise<boolean> {
-  return !!(await db.prepare('SELECT 1 FROM space_items WHERE space_id = ? AND id = ?').bind(spaceId, itemId).first())
+/** Whether the note exists there (live documents are for notes that are there). */
+export async function itemExists(db: D1Database, scope: LiveScope, itemId: string): Promise<boolean> {
+  const w = where(scope)
+  return !!(await db.prepare(`SELECT 1 FROM ${w.items} WHERE ${w.itemsCol} = ? AND id = ?`).bind(w.id, itemId).first())
 }
 
 /**
@@ -73,26 +86,27 @@ export async function itemExists(db: D1Database, spaceId: string, itemId: string
  */
 export async function addEntry(
   db: D1Database,
-  spaceId: string,
+  scope: LiveScope,
   itemId: string,
   kind: 'seed' | 'update',
   sealed: { keyVersion: number; iv: string; ciphertext: string },
   user: string,
   now = Date.now(),
 ): Promise<LiveEntry | null> {
-  const values = [spaceId, itemId, kind, sealed.keyVersion, sealed.iv, sealed.ciphertext, user, now]
+  const w = where(scope)
+  const values = [w.id, itemId, kind, sealed.keyVersion, sealed.iv, sealed.ciphertext, user, now]
   const row =
     kind === 'seed'
       ? await db
           .prepare(
-            `INSERT INTO space_updates (space_id, item_id, kind, key_version, iv, ciphertext, created_by, created_at)
-             SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM space_updates WHERE space_id = ? AND item_id = ?)
+            `INSERT INTO ${w.table} (${w.col}, item_id, kind, key_version, iv, ciphertext, created_by, created_at)
+             SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM ${w.table} WHERE ${w.col} = ? AND item_id = ?)
              RETURNING seq`,
           )
-          .bind(...values, spaceId, itemId)
+          .bind(...values, w.id, itemId)
           .first<{ seq: number }>()
       : await db
-          .prepare('INSERT INTO space_updates (space_id, item_id, kind, key_version, iv, ciphertext, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq')
+          .prepare(`INSERT INTO ${w.table} (${w.col}, item_id, kind, key_version, iv, ciphertext, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq`)
           .bind(...values)
           .first<{ seq: number }>()
   if (!row) return null
@@ -106,18 +120,33 @@ export async function addEntry(
  */
 export async function addSnapshot(
   db: D1Database,
-  spaceId: string,
+  scope: LiveScope,
   itemId: string,
   upTo: number,
   sealed: { keyVersion: number; iv: string; ciphertext: string },
   user: string,
   now = Date.now(),
 ): Promise<number> {
+  const w = where(scope)
   const [, inserted] = await db.batch<{ seq: number }>([
-    db.prepare('DELETE FROM space_updates WHERE space_id = ? AND item_id = ? AND seq <= ?').bind(spaceId, itemId, upTo),
+    db.prepare(`DELETE FROM ${w.table} WHERE ${w.col} = ? AND item_id = ? AND seq <= ?`).bind(w.id, itemId, upTo),
     db
-      .prepare('INSERT INTO space_updates (space_id, item_id, kind, key_version, iv, ciphertext, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq')
-      .bind(spaceId, itemId, 'snapshot', sealed.keyVersion, sealed.iv, sealed.ciphertext, user, now),
+      .prepare(`INSERT INTO ${w.table} (${w.col}, item_id, kind, key_version, iv, ciphertext, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq`)
+      .bind(w.id, itemId, 'snapshot', sealed.keyVersion, sealed.iv, sealed.ciphertext, user, now),
   ])
   return inserted.results[0]?.seq ?? 0
+}
+
+/** A note's live document goes (deleted for good, or moved to Protected, which isn't edited live). */
+export async function forgetEntries(db: D1Database, scope: LiveScope, itemId: string) {
+  const w = where(scope)
+  await db.prepare(`DELETE FROM ${w.table} WHERE ${w.col} = ? AND item_id = ?`).bind(w.id, itemId).run().catch(() => {})
+}
+
+/** Daily: live documents of your own notes that are gone (deleted for good, or moved to Protected). */
+export async function purgeNoteUpdates(db: D1Database) {
+  await db
+    .prepare('DELETE FROM note_updates WHERE NOT EXISTS (SELECT 1 FROM notes n WHERE n.user_id = note_updates.user_id AND n.id = note_updates.item_id)')
+    .run()
+    .catch(() => {})
 }
