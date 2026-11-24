@@ -286,6 +286,7 @@ export function openApiSpec(origin: string) {
             403: error('Read-only token'),
             413: error('Larger than the limit'),
             501: error('This deployment has no attachment storage'),
+            507: error('Past MAX_STORAGE_MB_PER_USER: quota_exceeded, with used and limit in bytes'),
           },
         },
         delete: {
@@ -318,6 +319,7 @@ export function openApiSpec(origin: string) {
             409: error('A file with this id exists'),
             413: error('Larger than MAX_UPLOAD_MB'),
             501: error('This deployment has no attachment storage'),
+            507: error('The whole file would go past MAX_STORAGE_MB_PER_USER: quota_exceeded, with used and limit in bytes'),
           },
         },
       },
@@ -369,7 +371,13 @@ export function openApiSpec(origin: string) {
           responses: {
             200: json({
               type: 'object',
-              properties: { used: { type: 'integer' }, bucket: { type: 'integer' }, freeTier: { type: 'integer' }, partial: { type: 'boolean' } },
+              properties: {
+                used: { type: 'integer' },
+                bucket: { type: 'integer' },
+                freeTier: { type: 'integer' },
+                partial: { type: 'boolean' },
+                limit: { type: ['integer', 'null'], description: 'The most each person may store (MAX_STORAGE_MB_PER_USER), or null for no limit' },
+              },
             }),
             501: error('This deployment has no attachment storage'),
           },

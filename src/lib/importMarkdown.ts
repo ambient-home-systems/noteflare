@@ -4,6 +4,7 @@
  */
 import { ATTACHMENT_TYPES } from '../../shared/types'
 import { NOTE_COLORS, type NoteColor, type NotePayload } from './crypto'
+import { CATEGORY_KIND } from './kinds'
 import { readZip } from './zip'
 
 export interface SourceFile {
@@ -29,6 +30,13 @@ export interface ParsedNote extends NotePayload {
   createdAt?: number
   sourcePath: string
   images?: ImportImage[]
+  /** The category to file it in, by name: [top] or [top, sub]. fileInCategories turns it into `category`. */
+  categoryPath?: string[]
+}
+
+export interface MarkdownOptions {
+  /** The dropped folder's own folders become categories (and their folders subcategories) instead of labels. */
+  foldersAsCategories?: boolean
 }
 
 const MD_EXT = /\.(md|markdown|mdown|mkd)$/i
@@ -128,11 +136,12 @@ async function walk(entry: FileSystemEntry, out: SourceFile[]): Promise<void> {
 
 /**
  * Turn a Markdown file into a note:
- * - YAML frontmatter: `title`, `tags`/`labels`, `reminder`, `color`, `pinned`, `archived`, `created`/`date`, `updated`/`modified` (the rest is dropped)
+ * - YAML frontmatter: `title`, `tags`/`labels`, `category`, `reminder`, `color`, `pinned`, `archived`, `created`/`date`, `updated`/`modified` (the rest is dropped)
  * - title: frontmatter → first `# Heading` → file name
- * - labels: tags + the file's folder (relative to the dropped folder)
+ * - category: frontmatter (`Work` or `Work/Clients`), else the file's folders when `foldersAsCategories`
+ * - labels: tags + the file's folder (relative to the dropped folder), when it isn't the category
  */
-export function parseMarkdown(path: string, raw: string, modifiedAt = Date.now()): ParsedNote {
+export function parseMarkdown(path: string, raw: string, modifiedAt = Date.now(), opts: MarkdownOptions = {}): ParsedNote {
   let text = raw.replace(/^﻿/, '').replace(/\r\n?/g, '\n')
   const meta: Record<string, string | string[]> = {}
 
@@ -162,9 +171,16 @@ export function parseMarkdown(path: string, raw: string, modifiedAt = Date.now()
       if (clean) labels.add(clean.slice(0, MAX_LABEL))
     }
   }
-  // Drop the root (the dropped folder) and the file name; what is in between becomes a label.
-  const folder = segments.slice(1, -1).join('/')
-  if (folder) labels.add(folderLabel(folder))
+  // Drop the root (the dropped folder) and the file name; what is in between becomes a label, or the category.
+  // A category in the frontmatter wins, and then the folder isn't a label either: our own export puts each note
+  // in its category's folder.
+  const folders = segments.slice(1, -1)
+  let categoryPath = metaCategory(meta.category)
+  if (!categoryPath && opts.foldersAsCategories && folders.length) {
+    categoryPath = folders.slice(0, 2)
+    // Deeper than a subcategory: the rest is a label.
+    if (folders.length > 2) labels.add(folderLabel(folders.slice(2).join('/')))
+  } else if (!categoryPath && folders.length) labels.add(folderLabel(folders.join('/')))
 
   return {
     title: title.slice(0, 300),
@@ -178,7 +194,48 @@ export function parseMarkdown(path: string, raw: string, modifiedAt = Date.now()
     modifiedAt: metaDate(meta.updated) ?? metaDate(meta.modified) ?? modifiedAt,
     createdAt: metaDate(meta.created) ?? metaDate(meta.date),
     sourcePath: path,
+    ...(categoryPath && { categoryPath }),
   }
+}
+
+/** `category: Work/Clients` or `category: [Work, Clients]` as names, at most two levels. */
+function metaCategory(v: string | string[] | undefined): string[] | undefined {
+  const parts = (Array.isArray(v) ? v : typeof v === 'string' ? v.split('/') : [])
+    .map((p) => p.replace(/^["']|["']$/g, '').trim())
+    .filter(Boolean)
+  if (!parts.length) return undefined
+  // A deeper path keeps its top category and folds the rest into the subcategory's name.
+  return parts.length > 2 ? [parts[0], parts.slice(1).join('/')] : parts
+}
+
+/**
+ * Turn the notes' category names (categoryPath) into category items and point the notes at them,
+ * the way a restored backup does: the import then matches them to your categories by name, or makes them.
+ */
+export function fileInCategories(parsed: ParsedNote[]): ParsedNote[] {
+  const made = new Map<string, ParsedNote>()
+  const now = Date.now()
+  const category = (names: string[]): string => {
+    const key = `category:${names.map((n) => n.toLocaleLowerCase()).join('/')}`
+    if (!made.has(key)) {
+      const parentId = names.length > 1 ? category(names.slice(0, 1)) : undefined
+      made.set(key, {
+        kind: CATEGORY_KIND,
+        title: names[names.length - 1],
+        body: '',
+        color: 'default',
+        labels: [],
+        pinned: false,
+        archived: false,
+        modifiedAt: now,
+        sourcePath: key,
+        ...(parentId && { parentId }),
+      })
+    }
+    return key
+  }
+  const notes = parsed.map(({ categoryPath, ...note }) => (categoryPath?.length ? { ...note, category: category(categoryPath) } : note))
+  return [...made.values(), ...notes]
 }
 
 /** A folder path as a label. When it is too long, keep whole folder names from the end instead of cutting one in half. */

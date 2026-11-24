@@ -14,11 +14,11 @@ const HEADER = btoa('h'.repeat(100))
 const ME = 'me@example.com'
 
 type Bucket = ReturnType<typeof memoryR2>
-function setup(opts: { user?: string; bucket?: Bucket | null; maxMb?: string } = {}) {
+function setup(opts: { user?: string; bucket?: Bucket | null; maxMb?: string; quotaMb?: string } = {}) {
   const db = sqliteD1()
   const bucket = opts.bucket === null ? undefined : (opts.bucket ?? memoryR2())
   const env = (user = opts.user ?? ME) =>
-    ({ ACCESS_TEAM_DOMAIN: '', ACCESS_AUD: '', DEV_USER_EMAIL: user, DB: db, ATTACHMENTS: bucket, MAX_UPLOAD_MB: opts.maxMb }) as never
+    ({ ACCESS_TEAM_DOMAIN: '', ACCESS_AUD: '', DEV_USER_EMAIL: user, DB: db, ATTACHMENTS: bucket, MAX_UPLOAD_MB: opts.maxMb, MAX_STORAGE_MB_PER_USER: opts.quotaMb }) as never
   const call = (method: string, path: string, init: { json?: unknown; bytes?: Uint8Array; headers?: Record<string, string>; user?: string } = {}) => {
     const headers: Record<string, string> = { ...init.headers }
     let body: BodyInit | undefined
@@ -147,9 +147,51 @@ describe('files: upload in parts, download with ranges', () => {
     await bucket.put(`${ME}/${ID2}`, data(200))
     await bucket.put(`other@example.com/${ID}`, data(1000))
     await bucket.put(`backups/${ME}/2026-11-23.json`, data(50))
-    expect(await storageInfo(bucket as never, ME)).toMatchObject({ used: 500, bucket: 1550, partial: false })
+    expect(await storageInfo(sqliteD1() as never, bucket as never, ME, null)).toMatchObject({ used: 500, bucket: 1550, partial: false })
     const { call } = setup({ bucket })
     expect(await (await call('GET', '/storage')).json()).toMatchObject({ used: 500, bucket: 1550, freeTier: 10e9 })
+  })
+})
+
+describe('a storage limit for each person', () => {
+  const MB = 1024 * 1024
+  const start = (call: ReturnType<typeof setup>['call'], id: string, size: number, user?: string) =>
+    call('POST', '/files', { json: { id, size, key: KEY, header: HEADER }, user })
+
+  it('refuses an upload that would go past it, counting the whole file from the start', async () => {
+    const { call } = setup({ quotaMb: '1' })
+    const ok = await start(call, ID, 600 * 1024)
+    expect(ok.status).toBe(201)
+    // The first file isn't even sent yet: it already counts.
+    const over = await start(call, ID2, 500 * 1024)
+    expect(over.status).toBe(507)
+    expect(await over.json()).toMatchObject({ error: 'quota_exceeded', limit: MB })
+    // Small one-piece blobs count too.
+    expect((await call('PUT', `/blobs/${ID2}`, { bytes: new Uint8Array(500 * 1024) })).status).toBe(507)
+    expect((await call('PUT', `/blobs/${ID2}`, { bytes: new Uint8Array(100 * 1024) })).status).toBe(201)
+    // Someone else has their own allowance.
+    expect((await start(call, ID2, 900 * 1024, 'other@example.com')).status).toBe(201)
+  })
+
+  it('makes room again when something is deleted, and shows the limit on the meter', async () => {
+    const { call, db, bucket } = setup({ quotaMb: '1' })
+    const bytes = data(700 * 1024)
+    await start(call, ID, bytes.length)
+    await call('PUT', `/files/${ID}/parts/1`, { bytes })
+    await call('POST', `/files/${ID}/complete`, { json: {} })
+    expect((await start(call, ID2, 400 * 1024)).status).toBe(507)
+    expect((await call('DELETE', `/files/${ID}`)).status).toBe(204)
+    expect((await start(call, ID2, 400 * 1024)).status).toBe(201)
+
+    const meter = await storageInfo(db as never, bucket as never, ME, MB)
+    expect(meter.limit).toBe(MB)
+    expect((await (await call('GET', '/storage')).json()) as { limit: number }).toMatchObject({ limit: MB })
+  })
+
+  it('is off unless the deployment sets it', async () => {
+    const { call } = setup()
+    expect((await start(call, ID, 200 * MB)).status).toBe(201)
+    expect((await (await call('GET', '/storage')).json()) as { limit: null }).toMatchObject({ limit: null })
   })
 })
 

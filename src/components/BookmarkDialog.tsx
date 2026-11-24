@@ -5,9 +5,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { useI18n } from '@/i18n'
-import { useAttachments } from '@/lib/attachments'
+import { deleteAttachments, useAttachments } from '@/lib/attachments'
 import { bookmarkFields, findDuplicate, hostOf, MAX_DESCRIPTION, newBookmark, normalizeUrl } from '@/lib/bookmarks'
-import { knownIcon, storeIcon, unfurlLink } from '@/lib/bookmarkSave'
+import { knownIcon, storeIcon, storePreview, unfurlLink } from '@/lib/bookmarkSave'
 import type { Categories } from '@/lib/categories'
 import type { UnfurlResult } from '../../shared/types'
 import type { Note, NotePatch } from '@/lib/notes'
@@ -37,7 +37,7 @@ interface Props {
   onEditExisting: (id: string) => void
 }
 
-const KNOWN_KEYS = new Set(['url', 'description', 'unread', 'siteName', 'favicon'])
+const KNOWN_KEYS = new Set(['url', 'description', 'unread', 'siteName', 'favicon', 'image'])
 
 /** Add or edit a bookmark. The page's title, description and icon are filled in from the link. */
 export function BookmarkDialog({ mode, items, byId, categories, allLabels, defaultCategory, onCreateCategory, onClose, onCreate, onUpdate, onEditExisting }: Props) {
@@ -94,7 +94,7 @@ export function BookmarkDialog({ mode, items, byId, categories, allLabels, defau
     const mine = ++seq.current
     const timer = window.setTimeout(async () => {
       setFetching('loading')
-      const result = await unfurlLink(fetchable)
+      const result = await unfurlLink(fetchable, { image: true })
       if (seq.current !== mine) return
       setFetching(result ? 'idle' : 'failed')
       setPage(result)
@@ -121,7 +121,14 @@ export function BookmarkDialog({ mode, items, byId, categories, allLabels, defau
       const favicon =
         sameSite ??
         knownIcon(url, items) ??
-        (attachments?.enabled && page?.icon ? await storeIcon(attachments.dek, page.icon) : undefined)
+        (attachments?.enabled && page?.icon ? await storeIcon(attachments.dek, page.icon, attachments.space) : undefined)
+      // The preview goes with the page: a changed link gets the new page's, or none.
+      const oldImage = typeof editing?.bookmark?.image === 'string' ? editing.bookmark.image : undefined
+      const image = page
+        ? attachments?.enabled && page.image
+          ? await storePreview(attachments.dek, page.image, attachments.space)
+          : undefined
+        : oldImage
       const fields = {
         url,
         title: form.title.trim() || page?.title || hostOf(url),
@@ -132,6 +139,7 @@ export function BookmarkDialog({ mode, items, byId, categories, allLabels, defau
         unread: form.unread,
         siteName: page?.siteName ?? editing?.bookmark?.siteName,
         favicon,
+        image,
       }
       if (editing) {
         // Keep what a newer version stored in the bookmark object.
@@ -143,6 +151,7 @@ export function BookmarkDialog({ mode, items, byId, categories, allLabels, defau
           category: fields.category,
           bookmark: { ...kept, ...bookmarkFields(fields) },
         })
+        if (oldImage && oldImage !== image) deleteAttachments([oldImage])
       } else {
         onCreate(newBookmark(fields), { popup: mode?.kind === 'new' && !!mode.popup })
       }

@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { ListChecks, Paperclip } from 'lucide-react'
+import { CloudUpload, ListChecks, Paperclip } from 'lucide-react'
 import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -23,6 +23,9 @@ import type { Categories } from '@/lib/categories'
 import { ImagePlaceholder } from './ImagePlaceholder'
 import { colorVar } from './noteColors'
 import { AttachmentError, formatBytes, uploadAttachment, useAttachments } from '@/lib/attachments'
+import { api, isQuotaError } from '@/lib/api'
+import { ResumeMismatchError, unfinishedHeader, UploadGate } from '@/lib/files'
+import { forgetUpload, rememberUpload, unfinishedFor, type UnfinishedUpload } from '@/lib/unfinishedUploads'
 import { cn } from '@/lib/utils'
 
 interface Props {
@@ -65,8 +68,16 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   const bodyRef = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const attachments = useAttachments()
-  const [uploads, setUploads] = useState<{ key: string; name: string; preview?: string; progress: number; controller: AbortController }[]>([])
+  const [uploads, setUploads] = useState<{ key: string; name: string; preview?: string; progress: number; controller: AbortController; gate: UploadGate; paused: boolean }[]>([])
   const running = useRef(new Set<AbortController>())
+  /** Server ids of the uploads running here, so they aren't also offered as unfinished. */
+  const activeIds = useRef(new Set<string>())
+  // Uploads of this note cut off by a reload: finished by picking the same file again.
+  const [unfinished, setUnfinished] = useState<{ record: UnfinishedUpload; name: string; sent: number }[]>([])
+  const [unfinishedSeq, setUnfinishedSeq] = useState(0)
+  const refreshUnfinished = () => setUnfinishedSeq((n) => n + 1)
+  const resumeInput = useRef<HTMLInputElement>(null)
+  const resumeTarget = useRef<UnfinishedUpload | null>(null)
   // Closing the note (or switching to another) cancels what is still uploading.
   useEffect(
     () => () => {
@@ -77,6 +88,27 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   // The newest draft, for work that finishes after an await (uploads).
   const draftRef = useRef<Note | null>(note)
   draftRef.current = draft
+
+  useEffect(() => {
+    const key = attachments?.space?.key ?? attachments?.dek
+    if (!draftId || !key) return setUnfinished([])
+    let live = true
+    const records = unfinishedFor(draftId).filter((r) => !activeIds.current.has(r.progress.id) && r.space === attachments?.space?.id)
+    void Promise.all(
+      records.map(async (record) => {
+        try {
+          const header = await unfinishedHeader(key, record.progress)
+          const sent = Math.min(1, (record.progress.parts.length * record.progress.partSize) / record.progress.size)
+          return { record, name: header.name || t('att.unnamed'), sent }
+        } catch {
+          return null // another key: not for this notebook
+        }
+      }),
+    ).then((list) => live && setUnfinished(list.filter((x) => x !== null)))
+    return () => {
+      live = false
+    }
+  }, [draftId, attachments?.dek, attachments?.space, unfinishedSeq]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const focusBody = (atEnd = true) =>
     requestAnimationFrame(() => {
@@ -160,7 +192,8 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   const canAttach = !!attachments?.enabled && !draft.trashedAt && !readOnly
 
   /** Encrypt and upload files, then put their Markdown at the cursor (or at the end, in reading mode). */
-  const addFiles = async (files: File[]) => {
+  /** Upload files into the note; `resume` finishes an upload a reload cut off, from the same file. */
+  const addFiles = async (files: File[], resume?: UnfinishedUpload) => {
     if (!attachments || !files.length) return
     const entries = files.map((file) => ({
       file,
@@ -169,15 +202,31 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
       preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined,
       progress: 0,
       controller: new AbortController(),
+      gate: new UploadGate(),
+      paused: false,
     }))
     for (const e of entries) running.current.add(e.controller)
     setUploads((list) => [...list, ...entries.map(({ file: _file, ...tile }) => tile)])
-    for (const { file, key, preview, controller } of entries) {
+    const noteId = draftRef.current?.id
+    for (const { file, key, preview, controller, gate } of entries) {
+      let fileId: string | undefined = resume?.progress.id
+      let keepRecord = false
+      const startedAt = resume?.startedAt ?? Date.now()
       try {
         if (controller.signal.aborted) continue
+        if (fileId) activeIds.current.add(fileId)
         const markdown = await uploadAttachment(attachments.dek, file, {
+          space: attachments.space,
           maxBytes: attachments.maxBytes,
           signal: controller.signal,
+          gate,
+          resume: resume?.progress,
+          // Where it has got to, kept so a reload doesn't lose it.
+          onSaved: (progress) => {
+            fileId = progress.id
+            activeIds.current.add(progress.id)
+            if (noteId) rememberUpload({ noteId, space: attachments.space?.id, startedAt, progress })
+          },
           onProgress: (progress) => setUploads((list) => list.map((u) => (u.key === key ? { ...u, progress } : u))),
         })
         const el = bodyRef.current
@@ -193,13 +242,44 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         toast.success(t('att.added'))
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') continue
-        toast.error(err instanceof AttachmentError ? t('att.tooLarge', { max: formatBytes(attachments.maxBytes) }) : t('att.failed'))
+        if (err instanceof ResumeMismatchError) {
+          keepRecord = true
+          toast.error(t('att.notSameFile'))
+          continue
+        }
+        toast.error(
+          err instanceof AttachmentError
+            ? t('att.tooLarge', { max: formatBytes(attachments.maxBytes) })
+            : isQuotaError(err)
+              ? t('att.quota', { limit: formatBytes(err.body.limit) })
+              : t('att.failed'),
+        )
       } finally {
         running.current.delete(controller)
         setUploads((list) => list.filter((u) => u.key !== key))
         if (preview) URL.revokeObjectURL(preview)
+        if (fileId) {
+          activeIds.current.delete(fileId)
+          if (!keepRecord) forgetUpload(fileId)
+        }
+        if (resume) refreshUnfinished()
       }
     }
+  }
+  const togglePause = (key: string) =>
+    setUploads((list) =>
+      list.map((u) => {
+        if (u.key !== key) return u
+        if (u.paused) u.gate.resume()
+        else u.gate.pause()
+        return { ...u, paused: !u.paused }
+      }),
+    )
+  /** Give up on an upload a reload cut off: what reached the server is deleted. */
+  const discardUnfinished = (record: UnfinishedUpload) => {
+    forgetUpload(record.progress.id)
+    void api.deleteFile(record.progress.id).catch(() => {})
+    refreshUnfinished()
   }
   const imagesOf = (list: FileList | null | undefined) => Array.from(list ?? []).filter((f) => f.type.startsWith('image/'))
 
@@ -318,7 +398,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           )}
         </div>
 
-        {draft.reminder && !draft.trashedAt && !space && !inProtected && (
+        {draft.reminder && !draft.trashedAt && !inProtected && (
           <div className="flex flex-wrap gap-1.5 px-5 pb-2">
             <ReminderMenu note={draft} onChange={change} variant="chip" />
           </div>
@@ -368,10 +448,51 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
                 alt={u.name}
                 preview={u.preview}
                 progress={u.progress}
+                paused={u.paused}
+                onPauseToggle={() => togglePause(u.key)}
                 onCancel={() => u.controller.abort()}
               />
             ))}
           </div>
+        )}
+
+        {unfinished.length > 0 && !readOnly && (
+          <ul className="grid gap-2 px-5 pb-2">
+            {unfinished.map(({ record, name, sent }) => (
+              <li key={record.progress.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-dashed px-3 py-2 text-sm">
+                <CloudUpload className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{t('att.unfinished', { name, done: Math.round(sent * 100) })}</span>
+                <span className="flex gap-1">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      resumeTarget.current = record
+                      resumeInput.current?.click()
+                    }}
+                  >
+                    {t('att.finishUpload')}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => discardUnfinished(record)}>
+                    {t('att.discardUpload')}
+                  </Button>
+                </span>
+              </li>
+            ))}
+            <input
+              ref={resumeInput}
+              type="file"
+              hidden
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                const record = resumeTarget.current
+                e.target.value = ''
+                if (!file || !record) return
+                setUnfinished((list) => list.filter((u) => u.record.progress.id !== record.progress.id))
+                void addFiles([file], record)
+              }}
+            />
+          </ul>
         )}
 
         {size && size.level !== 'ok' && (

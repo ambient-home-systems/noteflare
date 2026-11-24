@@ -30,7 +30,8 @@ import { api, ApiError } from './api'
 import { blobCache, type BlobCache, type BlobKind } from './blobCache'
 import { decryptBlob, encryptBlob, FileFormatError, type AttachmentFile as StoredFile } from './crypto'
 import { downloadFile } from './exportNotes'
-import { cleanFileName, loadFile, saveFile, uploadFile, type FileLoadDeps } from './files'
+import { cleanFileName, loadFile, saveFile, uploadFile, type FileLoadDeps, type UploadGate, type UploadProgress } from './files'
+import { withAnyKey, type SpaceTarget } from './keyring'
 import { imageAlt } from './importMarkdown'
 import { prefersReducedMotion } from './motion'
 import { cn } from './utils'
@@ -129,10 +130,10 @@ export const attachmentBlobIds = (body: string) => [
     }),
   ),
 ]
-/** Every stored object an item keeps alive: its attachments and their small versions, and a bookmark's icon. */
-export const itemBlobIds = (n: { body: string; bookmark?: { favicon?: string } }) => [
+/** Every stored object an item keeps alive: its attachments and their small versions, and a bookmark's icon, preview and saved copy. */
+export const itemBlobIds = (n: { body: string; bookmark?: { favicon?: string; image?: string; copy?: string } }) => [
   ...attachmentBlobIds(n.body),
-  ...(n.bookmark?.favicon ? [n.bookmark.favicon] : []),
+  ...[n.bookmark?.favicon, n.bookmark?.image, n.bookmark?.copy].filter((id): id is string => typeof id === 'string' && !!id),
 ]
 /** The objects that notes being deleted forever used and no remaining note does. Arguments are note bodies. */
 export function unusedAttachments(deleted: string[], remaining: string[]) {
@@ -204,12 +205,13 @@ export async function loadAttachment(dek: CryptoKey, ref: string | AttachmentRef
   const cached = await blobCache.get(id)
   if (cached) {
     try {
-      return await decryptBlob(dek, id, cached)
+      return await withAnyKey(dek, (k) => decryptBlob(k, id, cached))
     } catch {
       await blobCache.delete([id])
     }
   }
-  return decryptBlob(dek, id, await api.getBlob(id))
+  const blob = await api.getBlob(id)
+  return withAnyKey(dek, (k) => decryptBlob(k, id, blob))
 }
 
 export type { ImageFailure }
@@ -252,7 +254,7 @@ export async function loadImage(
   const open = async (blob: Uint8Array) => {
     let image: Attachment
     try {
-      image = await decryptBlob(dek, id, blob)
+      image = await withAnyKey(dek, (k) => decryptBlob(k, id, blob))
     } catch {
       throw new ImageLoadError('undecryptable')
     }
@@ -386,11 +388,26 @@ function isAnimatedWebp(bytes: Uint8Array) {
   return bytes.length > 20 && tag(0) === 'RIFF' && tag(8) === 'WEBP' && tag(12) === 'VP8X' && (bytes[20] & 0x02) !== 0
 }
 
+/**
+ * True for an AVIF image sequence: its `ftyp` box names the `avis` brand, as the major brand or a
+ * compatible one. A still AVIF says `avif` only.
+ */
+function isAnimatedAvif(bytes: Uint8Array) {
+  const tag = (at: number) => String.fromCharCode(...bytes.subarray(at, at + 4))
+  if (bytes.length < 16 || tag(4) !== 'ftyp') return false
+  const size = Math.min(bytes.length, ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0)
+  if (tag(8) === 'avis') return true
+  // After the major brand (8) and its version (12): the compatible brands, four bytes each.
+  for (let at = 16; at + 4 <= size; at += 4) if (tag(at) === 'avis') return true
+  return false
+}
+
 /** Whether the start of an image file shows it has more than one frame. Exported for tests. */
 export function isAnimatedImage(type: string, head: Uint8Array) {
   if (type === 'image/gif') return isAnimatedGif(head)
   if (type === 'image/png') return isApng(head)
   if (type === 'image/webp') return isAnimatedWebp(head)
+  if (type === 'image/avif') return isAnimatedAvif(head)
   return false
 }
 
@@ -404,7 +421,7 @@ export interface MediaInfo {
 }
 
 /** Draw a picture into a WebP (or JPEG, where the browser can't write WebP) no larger than `side` on its longest side. */
-async function still(source: CanvasImageSource, w: number, h: number, side: number): Promise<{ bytes: Uint8Array; type: string } | undefined> {
+export async function still(source: CanvasImageSource, w: number, h: number, side: number): Promise<{ bytes: Uint8Array; type: string } | undefined> {
   const longest = Math.max(w, h)
   const scale = Math.min(1, side / longest)
   const canvas = document.createElement('canvas')
@@ -500,7 +517,16 @@ export interface UploadDeps {
 export async function uploadAttachment(
   dek: CryptoKey,
   file: File,
-  opts?: { onProgress?: (fraction: number) => void; signal?: AbortSignal; maxBytes?: number },
+  opts?: {
+    onProgress?: (fraction: number) => void
+    signal?: AbortSignal
+    maxBytes?: number
+    space?: SpaceTarget
+    /** Pause between parts; finish an upload cut off earlier; hear where it has got to. See uploadFile. */
+    gate?: UploadGate
+    resume?: UploadProgress
+    onSaved?: (progress: UploadProgress) => void
+  },
   deps: Partial<UploadDeps> = {},
 ): Promise<string> {
   const {
@@ -520,15 +546,26 @@ export async function uploadAttachment(
   const aborted = () => new DOMException('Aborted', 'AbortError')
   const remove = (blobId: string) => void deleteBlob(blobId).catch(() => {})
 
-  const { id } = await upload(dek, file, { name: file.name, type: file.type || 'application/octet-stream', onProgress: opts?.onProgress, signal: opts?.signal })
+  const space = opts?.space
+  const { id } = await upload(dek, file, {
+    name: file.name,
+    type: file.type || 'application/octet-stream',
+    onProgress: opts?.onProgress,
+    signal: opts?.signal,
+    space,
+    gate: opts?.gate,
+    resume: opts?.resume,
+    onSaved: opts?.onSaved,
+  })
   if (!inline) return `[${label(file.name) || 'file'} (${formatBytes(file.size)})](${attachmentUrl(id, undefined, undefined, { v2: true })})`
 
   let thumbId: string | undefined
   if (info.thumb) {
     const candidate = crypto.randomUUID()
     try {
-      const small = await encryptBlob(dek, candidate, info.thumb.bytes, info.thumb.type)
-      await putBlob(candidate, small, opts?.signal ? { signal: opts.signal } : undefined)
+      // In a shared notebook the small version is the notebook's too, under its key.
+      const small = await encryptBlob(space?.key ?? dek, candidate, info.thumb.bytes, info.thumb.type)
+      await putBlob(candidate, small, opts?.signal || space ? { signal: opts?.signal, space: space?.id } : undefined)
       await cache.put(candidate, small, 'thumb')
       thumbId = candidate
     } catch {
@@ -546,6 +583,25 @@ export async function uploadAttachment(
   return `![${imageAlt(file.name)}](${attachmentUrl(id, info.size, thumbId, { v2: true, motion })})`
 }
 
+/**
+ * Copy a note's attachments into another notebook's storage: a shared notebook's (`space`), or
+ * yours when it's undefined. Each is decrypted and uploaded again under the other key, with new
+ * small versions. Returns the body with its links pointing at the copies; the originals stay
+ * with the note they came from. Throws if one can't be copied (nothing half-moved is saved).
+ */
+export async function copyAttachments(dek: CryptoKey, body: string, space: SpaceTarget | undefined, maxBytes?: number): Promise<string> {
+  const links = new Map<string, string>()
+  for (const ref of attachmentRefs(body)) {
+    const a = await loadAttachment(dek, ref)
+    const file = new File([a.bytes], a.file?.name || ref.id, { type: a.file?.type || a.type })
+    const markdown = await uploadAttachment(dek, file, { space, maxBytes })
+    const url = /\]\(([^()\s]+)\)$/.exec(markdown)?.[1]
+    if (!url) throw new Error('No link for the copy')
+    links.set(ref.id, url)
+  }
+  return rewriteAttachments(body, (id) => links.get(id))
+}
+
 /** Best-effort removal of attachments that no note refers to any more, from the server and this device. Either format. */
 export function deleteAttachments(ids: string[], deps: { deleteBlob: (id: string) => Promise<void>; cache: Pick<BlobCache, 'delete'> } = { deleteBlob: api.deleteBlob, cache: blobCache }) {
   void deps.cache.delete(ids)
@@ -559,6 +615,8 @@ export function deleteAttachments(ids: string[], deps: { deleteBlob: (id: string
 // ---------------------------------------------------------------- React
 
 export interface AttachmentsState {
+  /** In a shared notebook: uploads are the notebook's, under its key. */
+  space?: SpaceTarget
   dek: CryptoKey
   /** False when the deployment has no attachment storage: existing links still render if they can. */
   enabled: boolean
@@ -596,13 +654,44 @@ function useLoaded(load: (() => Promise<string>) | null, deps: unknown[]) {
   return { ...state, retry }
 }
 
-/** An image attachment, shown whole. */
-export function AttachmentImage({ id, v2 = false, alt, width, height }: { id: string; v2?: boolean; alt?: string; width?: number; height?: number }) {
+/** An image attachment, shown whole. `overlay` (a share button) sits on top of it once it's shown. */
+export function AttachmentImage({ id, v2 = false, alt, width, height, overlay }: { id: string; v2?: boolean; alt?: string; width?: number; height?: number; overlay?: ReactNode }) {
   const dek = useAttachments()?.dek
   const { url, failure, retry } = useLoaded(dek ? () => mediaUrl(dek, { id, v2 }) : null, [dek, id, v2])
   if (!dek) return <ImagePlaceholder state="undecryptable" alt={alt} width={width} height={height} />
-  if (url) return <img src={url} alt={alt ?? ''} draggable={false} width={width} height={height} />
+  if (url) {
+    const img = <img src={url} alt={alt ?? ''} draggable={false} width={width} height={height} />
+    return overlay ? (
+      <span className="group/media relative inline-block max-w-full align-bottom">
+        {img}
+        {overlay}
+      </span>
+    ) : (
+      img
+    )
+  }
   return <ImagePlaceholder state={failure ?? 'loading'} alt={alt} width={width} height={height} onRetry={retry} />
+}
+
+/** Share an image in a note by link, from a button on its corner (shown on hover, always on touch screens). */
+function ShareMediaButton({ id, name }: { id: string; name?: string }) {
+  const { t } = useI18n()
+  const share = useFileShare()
+  if (!share) return null
+  return (
+    <button
+      type="button"
+      aria-label={t('fs.shareImage')}
+      title={t('fs.shareImage')}
+      onClick={(e) => {
+        e.stopPropagation()
+        share({ id, name: name || t('fs.image') })
+      }}
+      className="absolute top-2 right-2 grid size-8 place-items-center rounded-full bg-black/60 text-white opacity-0 backdrop-blur-sm transition-opacity outline-none group-hover/media:opacity-100 focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-white/70 [@media(hover:none)]:opacity-100"
+    >
+      <Share2 className="size-4" aria-hidden />
+    </button>
+  )
 }
 
 /**
@@ -611,16 +700,32 @@ export function AttachmentImage({ id, v2 = false, alt, width, height }: { id: st
  * badge and plays while the pointer is over it. In a note it plays on its own, unless the
  * system asks for reduced motion; then it waits for a click.
  */
-export function AttachmentMedia({ src, alt, preview = false }: { src: string; alt?: string; preview?: boolean }) {
+export function AttachmentMedia({ src, alt, preview = false, shareable = false }: { src: string; alt?: string; preview?: boolean; shareable?: boolean }) {
   const ref = attachmentRef(src)
   const size = attachmentSize(src)
   const motion = attachmentMotion(src)
   if (!ref) return null
-  if (!motion) return <AttachmentImage id={ref.id} v2={ref.v2} alt={alt} width={size?.w} height={size?.h} />
-  return <MovingMedia src={src} motion={motion} alt={alt} size={size} preview={preview} />
+  // In a note (not on a card), an image in the chunked format can be shared by link, like a file.
+  const overlay = shareable && !preview && ref.v2 ? <ShareMediaButton id={ref.id} name={alt} /> : undefined
+  if (!motion) return <AttachmentImage id={ref.id} v2={ref.v2} alt={alt} width={size?.w} height={size?.h} overlay={overlay} />
+  return <MovingMedia src={src} motion={motion} alt={alt} size={size} preview={preview} overlay={overlay} />
 }
 
-function MovingMedia({ src, motion, alt, size, preview }: { src: string; motion: Motion; alt?: string; size: { w: number; h: number } | null; preview: boolean }) {
+function MovingMedia({
+  src,
+  motion,
+  alt,
+  size,
+  preview,
+  overlay,
+}: {
+  src: string
+  motion: Motion
+  alt?: string
+  size: { w: number; h: number } | null
+  preview: boolean
+  overlay?: ReactNode
+}) {
   const { t } = useI18n()
   const dek = useAttachments()?.dek
   const [playing, setPlaying] = useState(() => !preview && !prefersReducedMotion())
@@ -633,7 +738,7 @@ function MovingMedia({ src, motion, alt, size, preview }: { src: string; motion:
 
   if (!dek) return <ImagePlaceholder state="undecryptable" alt={alt} width={size?.w} height={size?.h} />
   return (
-    <span data-media className="relative block overflow-hidden rounded-md bg-foreground/[0.07]" style={box} {...hover}>
+    <span data-media className="group/media relative block overflow-hidden rounded-md bg-foreground/[0.07]" style={box} {...hover}>
       {motion === 'video' && playing && full.url ? (
         <video
           src={full.url}
@@ -679,6 +784,7 @@ function MovingMedia({ src, motion, alt, size, preview }: { src: string; motion:
           className="absolute inset-0 cursor-pointer"
         />
       )}
+      {overlay}
     </span>
   )
 }

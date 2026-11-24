@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../src/lib/api'
 import { FileFormatError } from '../src/lib/crypto'
-import { loadFile, pack, unpack, uploadFile, MAX_CACHED_FILE_BYTES } from '../src/lib/files'
+import { loadFile, pack, ResumeMismatchError, unfinishedHeader, unpack, UploadGate, uploadFile, MAX_CACHED_FILE_BYTES, type UploadProgress } from '../src/lib/files'
 import type { CreateFileBody, FilePart } from '../shared/types'
 
 const dek = () => crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
@@ -137,5 +137,96 @@ describe('uploading a file in parts', () => {
     const got = await loadFile(key, id, { getFile: s.getFile, cache: { get: async () => bad, put: async () => {}, delete: async (ids) => void dropped.push(...ids) } })
     expect(got.bytes).toEqual(bytes(30))
     expect(dropped).toEqual([id])
+  })
+})
+
+describe('files in shared notebooks', () => {
+  it('go up under the notebook’s key, to the notebook, and open with that key from the keyring', async () => {
+    const { setOtherKeys } = await import('../src/lib/keyring')
+    const mine = await dek()
+    const spaceKey = await dek()
+    const older = await dek()
+    const s = server(1 << 20)
+    const seen: (string | undefined)[] = []
+    const deps = {
+      ...s.deps,
+      createFile: async (body: CreateFileBody, space?: string) => (seen.push(space), s.deps.createFile(body)),
+      putFilePart: async (id: string, n: number, data: Uint8Array, opts?: { space?: string }) => (seen.push(opts?.space), s.deps.putFilePart(id, n, data)),
+      completeFile: async (id: string, parts: FilePart[], space?: string) => (seen.push(space), s.deps.completeFile(id, parts)),
+    }
+    const plain = bytes(5000)
+    const { id } = await uploadFile(mine, new Blob([plain]), { name: 'a.bin', space: { id: 'sp-1', key: spaceKey } }, deps)
+    expect(seen).toEqual(['sp-1', 'sp-1', 'sp-1'])
+
+    const noCache = { get: async () => undefined, put: async () => {}, delete: async () => {} }
+    // Your own key alone can't open it.
+    await expect(loadFile(mine, id, { getFile: s.getFile, cache: noCache })).rejects.toBeInstanceOf(FileFormatError)
+    // With the notebook's keys registered (an older one first), it opens.
+    const stop = setOtherKeys(() => [older, spaceKey])
+    try {
+      expect((await loadFile(mine, id, { getFile: s.getFile, cache: noCache })).bytes).toEqual(plain)
+    } finally {
+      stop()
+    }
+    await expect(loadFile(mine, id, { getFile: s.getFile, cache: noCache })).rejects.toBeInstanceOf(FileFormatError)
+  })
+})
+
+describe('pausing and finishing an upload later', () => {
+  const MB = 1024 * 1024
+  const big = () => new File([bytes(9 * MB, 7)], 'clip.mp4', { type: 'video/mp4' })
+  // Two encrypted chunks per part, as the Worker asks.
+  const PART = 2 * (4 * MB + 16)
+
+  it('waits between parts while paused, and goes on when resumed', async () => {
+    const key = await dek()
+    const s = server(PART)
+    const gate = new UploadGate()
+    gate.pause()
+    const done = uploadFile(key, big(), { gate }, s.deps)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(s.log).toEqual([])
+    expect(gate.paused).toBe(true)
+    gate.resume()
+    const { id } = await done
+    expect(s.log).toEqual([`part 1 ${PART}`, `part 2 ${9 * MB + 48 - PART}`, 'complete 1,2'])
+    expect((await loadFile(key, id, { getFile: s.getFile, cache: noCache })).bytes).toEqual(bytes(9 * MB, 7))
+  })
+
+  it('a paused upload can still be cancelled', async () => {
+    const key = await dek()
+    const s = server(PART)
+    const gate = new UploadGate()
+    gate.pause()
+    const controller = new AbortController()
+    const done = uploadFile(key, big(), { gate, signal: controller.signal }, s.deps)
+    await new Promise((r) => setTimeout(r, 30))
+    controller.abort()
+    await expect(done).rejects.toMatchObject({ name: 'AbortError' })
+    expect(s.log).toEqual(['delete'])
+  })
+
+  it('after a reload, sends only the parts the server doesn’t have, from the same file', async () => {
+    const key = await dek()
+    const s = server(PART)
+    // The tab goes away while part 2 is on its way: it never answers.
+    const first = { ...s.deps, putFilePart: (id: string, n: number, data: Uint8Array, o?: object) => (n === 2 ? new Promise<FilePart>(() => {}) : s.deps.putFilePart(id, n, data, o)) }
+    let saved: UploadProgress | undefined
+    void uploadFile(key, big(), { onSaved: (p) => (saved = p) }, first)
+    await new Promise((r) => setTimeout(r, 200))
+    expect(saved?.parts).toEqual([{ n: 1, etag: 'etag-1' }])
+    // What the device kept says nothing about the file without the key.
+    expect(JSON.stringify(saved)).not.toContain('clip.mp4')
+    expect(await unfinishedHeader(key, saved!)).toMatchObject({ name: 'clip.mp4', size: 9 * MB })
+
+    // Another file doesn't fit it, and leaves the upload alone.
+    await expect(uploadFile(key, new File([bytes(100)], 'clip.mp4'), { resume: saved }, s.deps)).rejects.toBeInstanceOf(ResumeMismatchError)
+    expect(s.log).not.toContain('delete')
+
+    s.log.length = 0
+    const { id } = await uploadFile(key, big(), { resume: saved }, s.deps)
+    expect(id).toBe(saved!.id)
+    expect(s.log).toEqual([`part 2 ${9 * MB + 48 - PART}`, 'complete 1,2'])
+    expect((await loadFile(key, id, { getFile: s.getFile, cache: noCache })).bytes).toEqual(bytes(9 * MB, 7))
   })
 })

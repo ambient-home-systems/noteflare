@@ -112,6 +112,9 @@
 		// Largest attachment, in MB before encryption. Uploads go in parts of about 8 MB, so this
 		// isn't bound by Cloudflare's 100 MB request limit; R2's free tier holds 10 GB in all.
 		"MAX_UPLOAD_MB": "250",
+		// The most each person's attachments may take, in MB (files they add to shared notebooks
+		// count as theirs). Unset means no limit; for example "2000" for 2 GB each.
+		// "MAX_STORAGE_MB_PER_USER": "2000",
 		// Public links (shared notes and files) are served on this hostname only. It must also be
 		// in "routes" above, with no Access application in front of it. Remove both to serve links
 		// on the main host instead.

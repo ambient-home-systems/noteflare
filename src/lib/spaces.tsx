@@ -9,6 +9,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { api } from './api'
+import { deleteAttachments, itemBlobIds } from './attachments'
+import { setOtherKeys } from './keyring'
 import type { IdentityState } from './identity'
 import { closedActions, EMPTY_SNAPSHOT, useStoreShape, type EngineActions, type NotesStore } from './notes'
 import type { Note, NotePatch } from './noteModel'
@@ -21,8 +23,9 @@ const noSubscribe = () => () => {}
 /** Your shared notebooks while unlocked. Null manager in the demo, offline at unlock, or before your key is ready. */
 export function useSpaces(identity: IdentityState, email: string | null) {
   const ready = identity.status === 'ready' ? identity : null
-  const manager = useMemo(
-    () =>
+  const manager = useMemo(() => {
+    let current: SpacesManager | null = null
+    current =
       ready && email && import.meta.env.VITE_DEMO !== '1'
         ? new SpacesManager({
             me: email,
@@ -32,15 +35,22 @@ export function useSpaces(identity: IdentityState, email: string | null) {
               onConflict: () => toast(t('store.conflict')),
               onMerged: () => toast(t('store.merged')),
               onRejected: () => toast.error(t('sp.saveFailed')),
-              // Shared notes carry no attachments yet: nothing to free.
-              onDeletedForever: () => {},
+              // A shared note deleted for good: its images and files go, unless a note in a shared notebook still uses them.
+              onDeletedForever: (blobs) => {
+                const used = new Set(
+                  (current?.getSnapshot() ?? []).flatMap((v) => [...(v.snapshot?.notes.values() ?? [])]).flatMap(itemBlobIds),
+                )
+                deleteAttachments(blobs.filter((id) => !used.has(id)))
+              },
               onLoadFailed: () => {},
               conflictTitle: (title) => (title ? t('store.conflictCopy', { title }) : t('store.conflictUntitled')),
             },
           })
-        : null,
-    [ready?.publicKey, email], // eslint-disable-line react-hooks/exhaustive-deps
-  )
+        : null
+    return current
+  }, [ready?.publicKey, email]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Their attachments open with the spaces' keys (keyring.ts).
+  useEffect(() => (manager ? setOtherKeys(() => manager.allKeys()) : undefined), [manager])
   const spaces = useSyncExternalStore(manager?.subscribe ?? noSubscribe, manager?.getSnapshot ?? (() => NO_VIEWS))
 
   useEffect(() => {

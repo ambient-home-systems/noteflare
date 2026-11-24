@@ -474,7 +474,7 @@ describe('format v2 links, moving pictures and video', () => {
     ])
   })
 
-  it('tells animated GIF, APNG and WebP from still ones by their first bytes', () => {
+  it('tells animated GIF, APNG, WebP and AVIF from still ones by their first bytes', () => {
     const frame = [0x21, 0xf9, 0x04, 0, 0, 0, 0, 0x00]
     expect(isAnimatedImage('image/gif', new Uint8Array([...frame, 1, 2, ...frame, 3]))).toBe(true)
     expect(isAnimatedImage('image/gif', new Uint8Array([...frame, 1, 2, 3]))).toBe(false)
@@ -486,6 +486,15 @@ describe('format v2 links, moving pictures and video', () => {
     expect(isAnimatedImage('image/webp', webp(0x02))).toBe(true)
     expect(isAnimatedImage('image/webp', webp(0x10))).toBe(false)
     expect(isAnimatedImage('image/jpeg', new Uint8Array(30))).toBe(false)
+    const ftyp = (...brands: string[]) => {
+      const text = [...brands.join('')].map((c) => c.charCodeAt(0))
+      const size = 8 + text.length + 4
+      // size, 'ftyp', major brand, version 0, compatible brands
+      return new Uint8Array([0, 0, 0, size, ...[...'ftyp'].map((c) => c.charCodeAt(0)), ...text.slice(0, 4), 0, 0, 0, 0, ...text.slice(4), 0, 0, 0, 0])
+    }
+    expect(isAnimatedImage('image/avif', ftyp('avis', 'avif', 'mif1'))).toBe(true)
+    expect(isAnimatedImage('image/avif', ftyp('avif', 'mif1', 'avis'))).toBe(true)
+    expect(isAnimatedImage('image/avif', ftyp('avif', 'mif1', 'miaf'))).toBe(false)
   })
 
   it('says why a file could not be shown', async () => {

@@ -29,13 +29,18 @@ import {
   type FileHeader,
 } from './crypto'
 import { downloadFile } from './exportNotes'
+import { withAnyKey, type SpaceTarget } from './keyring'
+import { serviceWorkerSink, type FileSink } from './swDownload'
 
+/** Without a save picker, files from this size are streamed to disk through the service worker rather than built in memory. */
+export const STREAM_SAVE_BYTES = 32 * 1024 * 1024
 /** Files up to this size (encrypted) are kept on the device once shown or uploaded; larger ones never are. */
 export const MAX_CACHED_FILE_BYTES = 20 * 1024 * 1024
 const RETRY_DELAYS = [1000, 3000, 8000]
 
 const aborted = () => new DOMException('Aborted', 'AbortError')
-const retryable = (err: unknown) => err instanceof TypeError || (err instanceof ApiError && (err.status >= 500 || err.status === 429 || err.status === 408))
+const retryable = (err: unknown) =>
+  err instanceof TypeError || (err instanceof ApiError && ((err.status >= 500 && err.status !== 507) || err.status === 429 || err.status === 408))
 
 export interface FileUploadDeps {
   createFile: typeof api.createFile
@@ -62,39 +67,135 @@ export interface UploadedFile {
 }
 
 /**
+ * Holds an upload between parts while it's paused. The part being sent finishes first; nothing
+ * is lost, since the server keeps the parts it has.
+ */
+export class UploadGate {
+  #paused = false
+  #waiting: (() => void)[] = []
+  get paused() {
+    return this.#paused
+  }
+  pause() {
+    this.#paused = true
+  }
+  resume() {
+    this.#paused = false
+    for (const go of this.#waiting.splice(0)) go()
+  }
+  /** Resolves once not paused; rejects with an AbortError if `signal` aborts first. */
+  wait(signal?: AbortSignal): Promise<void> {
+    if (!this.#paused) return Promise.resolve()
+    if (signal?.aborted) return Promise.reject(aborted())
+    return new Promise((resolve, reject) => {
+      const stop = () => reject(aborted())
+      this.#waiting.push(() => {
+        signal?.removeEventListener('abort', stop)
+        resolve()
+      })
+      signal?.addEventListener('abort', stop, { once: true })
+    })
+  }
+}
+
+/**
+ * Where an upload has got to, to finish it after a reload with the same file. Nothing in it is
+ * readable without the key: the name and type are inside the encrypted header.
+ */
+export interface UploadProgress {
+  id: string
+  /** The file key, wrapped by the data key (or the shared notebook's key). */
+  wrapped: string
+  /** The encrypted header: name, type and size. */
+  header: string
+  /** Ciphertext bytes in all, and per part. */
+  size: number
+  partSize: number
+  /** The parts the server has, in order from 1. */
+  parts: FilePart[]
+}
+
+/** The picked file isn't the one the unfinished upload was for. */
+export class ResumeMismatchError extends Error {
+  constructor() {
+    super('Not the same file')
+  }
+}
+
+/** The name, type and size of an unfinished upload, from its encrypted header. */
+export async function unfinishedHeader(key: CryptoKey, u: Pick<UploadProgress, 'id' | 'wrapped' | 'header'>): Promise<FileHeader> {
+  return decryptFileHeader(await unwrapFileKey(key, u.id, u.wrapped), u.id, u.header)
+}
+
+/**
  * Encrypt and upload a file in parts. `onProgress` gets 0…1 as bytes reach the server. Aborting
- * `signal` stops it and throws an AbortError; any failure removes what was stored.
+ * `signal` stops it and throws an AbortError; any failure removes what was stored. `gate` can
+ * pause it between parts. `onSaved` hears where it has got to after each part, so it can be
+ * finished after a reload: pass that back as `resume` with the same file to send only the rest.
  */
 export async function uploadFile(
   dek: CryptoKey,
   file: Blob,
-  opts: { name?: string; type?: string; onProgress?: (fraction: number) => void; signal?: AbortSignal } = {},
+  opts: {
+    name?: string
+    type?: string
+    onProgress?: (fraction: number) => void
+    signal?: AbortSignal
+    space?: SpaceTarget
+    gate?: UploadGate
+    resume?: UploadProgress
+    onSaved?: (progress: UploadProgress) => void
+  } = {},
   deps: Partial<FileUploadDeps> = {},
 ): Promise<UploadedFile> {
   const d = { ...uploadDefaults(), ...deps }
-  const id = crypto.randomUUID()
-  const { key, raw } = await createFileKey()
-  const header: FileHeader = {
-    name: opts.name ?? (file instanceof File ? file.name : undefined),
-    type: opts.type ?? (file.type || 'application/octet-stream'),
-    size: file.size,
-    chunk: FILE_CHUNK_BYTES,
+  // In a shared notebook: stored as the notebook's, its key wrapped by the notebook's key.
+  const space = opts.space?.id
+  const wrapKey = opts.space?.key ?? dek
+  let id: string, key: CryptoKey, header: FileHeader, wrapped: string, sealed: string, total: number, partSize: number
+  const parts: FilePart[] = []
+  if (opts.resume) {
+    // The same key and chunk numbers give the same ciphertext, so the parts still to send fit the ones sent.
+    const r = opts.resume
+    ;({ id, wrapped, header: sealed, size: total, partSize } = r)
+    key = await unwrapFileKey(wrapKey, id, wrapped)
+    header = await decryptFileHeader(key, id, sealed)
+    if (header.size !== file.size || (header.name !== undefined && file instanceof File && header.name !== file.name)) throw new ResumeMismatchError()
+    parts.push(...r.parts)
+  } else {
+    id = crypto.randomUUID()
+    const made = await createFileKey()
+    key = made.key
+    header = {
+      name: opts.name ?? (file instanceof File ? file.name : undefined),
+      type: opts.type ?? (file.type || 'application/octet-stream'),
+      size: file.size,
+      chunk: FILE_CHUNK_BYTES,
+    }
+    wrapped = await wrapFileKey(wrapKey, id, made.raw)
+    sealed = await encryptFileHeader(key, id, header)
+    total = encryptedSize(file.size, header.chunk)
+    if (opts.signal?.aborted) throw aborted()
+    ;({ partSize } = await d.createFile({ id, size: total, key: wrapped, header: sealed }, space))
   }
-  const wrapped = await wrapFileKey(dek, id, raw)
-  const sealed = await encryptFileHeader(key, id, header)
-  const total = encryptedSize(file.size, header.chunk)
-  if (opts.signal?.aborted) throw aborted()
-  const { partSize } = await d.createFile({ id, size: total, key: wrapped, header: sealed })
-  // A small file is kept on the device as it is sent, so it shows offline without a download.
-  const kept: Uint8Array[] | null = total <= MAX_CACHED_FILE_BYTES ? [] : null
+  const saved = () => opts.onSaved?.({ id, wrapped, header: sealed, size: total, partSize, parts: [...parts] })
+  saved()
+  // A small file is kept on the device as it is sent, so it shows offline without a download (not when resumed: the first parts are gone).
+  const kept: Uint8Array[] | null = total <= MAX_CACHED_FILE_BYTES && !opts.resume ? [] : null
   try {
-    const parts: FilePart[] = []
-    let sent = 0
+    const cipherChunk = encryptedSize(header.chunk, header.chunk) // one whole chunk, encrypted
+    // Parts are whole groups of chunks, so a resumed upload starts at a chunk.
+    const skipChunks = parts.length * (partSize / cipherChunk)
+    if (!Number.isInteger(skipChunks)) throw new ResumeMismatchError()
+    let sent = parts.length * partSize
+    opts.onProgress?.(sent / total)
     const send = async (n: number, bytes: Uint8Array<ArrayBuffer>) => {
+      await opts.gate?.wait(opts.signal)
       for (let attempt = 0; ; attempt++) {
         if (opts.signal?.aborted) throw aborted()
         try {
           const part = await d.putFilePart(id, n, bytes, {
+            space,
             signal: opts.signal,
             onProgress: (f) => opts.onProgress?.((sent + f * bytes.length) / total),
           })
@@ -102,6 +203,7 @@ export async function uploadFile(
           sent += bytes.length
           opts.onProgress?.(sent / total)
           kept?.push(bytes)
+          saved()
           return
         } catch (err) {
           if (opts.signal?.aborted || !retryable(err) || attempt >= RETRY_DELAYS.length) throw err
@@ -111,10 +213,10 @@ export async function uploadFile(
     }
 
     const count = chunkCount(file.size, header.chunk)
-    let n = 1
-    let part = new Uint8Array(Math.min(partSize, total))
+    let n = parts.length + 1
+    let part = new Uint8Array(Math.min(partSize, total - sent))
     let filled = 0
-    for (let k = 0; k < count; k++) {
+    for (let k = skipChunks; k < count; k++) {
       if (opts.signal?.aborted) throw aborted()
       const plain = new Uint8Array(await file.slice(k * header.chunk, (k + 1) * header.chunk).arrayBuffer())
       const cipher = await encryptChunk(key, id, k, k === count - 1, plain)
@@ -132,11 +234,12 @@ export async function uploadFile(
         }
       }
     }
-    await d.completeFile(id, parts)
+    await opts.gate?.wait(opts.signal)
+    await d.completeFile(id, parts, space)
     if (kept) await d.cache.put(id, pack(wrapped, sealed, kept), 'full')
     return { id, header }
   } catch (err) {
-    void d.deleteFile(id).catch(() => {})
+    if (!(err instanceof ResumeMismatchError)) void d.deleteFile(id).catch(() => {})
     throw err
   }
 }
@@ -172,7 +275,8 @@ async function open(dek: CryptoKey, id: string, wrapped: string | null, sealed: 
   if (!wrapped || !sealed) throw new FileFormatError('header')
   let key: CryptoKey
   try {
-    key = await unwrapFileKey(dek, id, wrapped)
+    // Your data key, or a shared notebook's (current or older) for its files.
+    key = await withAnyKey(dek, (k) => unwrapFileKey(k, id, wrapped))
   } catch {
     throw new FileFormatError('header')
   }
@@ -260,24 +364,27 @@ export async function saveFile(
       writable = null // not allowed here (a sandboxed frame, say): fall back
     }
   }
+  let sink: FileSink | null = writable
   try {
     const res = await api.getFile(id, { signal: opts.signal })
     const f = await open(dek, id, res.headers.get('X-File-Key'), res.headers.get('X-File-Header'))
     if (!res.body) throw new FileFormatError('truncated')
+    // No picker (Firefox, Safari): a large file streams to disk through the service worker where it can.
+    if (!sink && f.header.size >= STREAM_SAVE_BYTES) sink = await serviceWorkerSink(cleanFileName(f.header.name, suggestedName), f.header.size).catch(() => null)
     let done = 0
     const blobs: Blob[] = []
     for await (const chunk of decryptFileStream(f.key, id, f.header, res.body)) {
-      if (writable) await writable.write(chunk)
+      if (sink) await sink.write(chunk)
       else blobs.push(new Blob([chunk]))
       done += chunk.length
       opts.onProgress?.(f.header.size ? done / f.header.size : 1)
     }
-    if (writable) await writable.close()
+    if (sink) await sink.close()
     // Always a download with a neutral type: a decrypted file never opens inside the app's origin.
     else downloadFile(cleanFileName(f.header.name, suggestedName), new Blob(blobs), 'application/octet-stream')
     return true
   } catch (err) {
-    await writable?.abort().catch(() => {})
+    await sink?.abort().catch(() => {})
     throw err
   }
 }

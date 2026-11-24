@@ -7,6 +7,7 @@ import type {
   EncryptedNote,
   MeResponse,
   MoveNoteBody,
+  SpacesBackup,
   PutNoteBody,
   PasskeyRecord,
   CreateShareBody,
@@ -45,6 +46,10 @@ export class ApiError extends Error {
   }
 }
 
+/** The deployment's storage limit for each person (MAX_STORAGE_MB_PER_USER) refused an upload. */
+export const isQuotaError = (err: unknown): err is ApiError & { body: { used: number; limit: number } } =>
+  err instanceof ApiError && err.status === 507 && typeof (err.body as { limit?: unknown } | null)?.limit === 'number'
+
 /**
  * Network failures (offline) surface as a plain TypeError from fetch;
  * everything the server answered surfaces as ApiError.
@@ -80,7 +85,12 @@ async function raw(path: string, init?: RequestInit): Promise<Response> {
   return res
 }
 
+/** The query that puts an upload in a shared notebook. */
+const inSpace = (space: string | undefined) => (space ? `?space=${encodeURIComponent(space)}` : '')
+
 export interface PutBlobOptions {
+  /** Upload into this shared notebook. */
+  space?: string
   onProgress?: (fraction: number) => void
   signal?: AbortSignal
 }
@@ -167,7 +177,8 @@ export const api = {
     req<EncryptedNote[]>(`/notes?since=${since}${page ? `&limit=${page.limit}${page.after ? `&after=${page.after}` : ''}` : ''}`),
   noteIndex: () => req<{ id: string; version: number }[]>('/notes/index'),
   getNote: (id: string) => req<EncryptedNote>(`/notes/${id}`),
-  unfurl: (url: string) => req<UnfurlResult>('/unfurl', { method: 'POST', body: JSON.stringify({ url }) }),
+  /** What a page is; `image` also fetches its preview image, `page` sends the page itself back for a saved copy. */
+  unfurl: (url: string, opts: { image?: boolean; page?: boolean } = {}) => req<UnfurlResult>('/unfurl', { method: 'POST', body: JSON.stringify({ url, ...opts }) }),
   putNote: (id: string, body: PutNoteBody) =>
     req<EncryptedNote>(`/notes/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   createNotes: (notes: BatchNoteItem[]) =>
@@ -181,6 +192,8 @@ export const api = {
   putProtected: (id: string, body: PutNoteBody) => req<EncryptedNote>(`/protected/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   createProtected: (notes: BatchNoteItem[]) => req<BatchResult>('/protected/batch', { method: 'POST', body: JSON.stringify({ notes }) }),
   deleteProtected: (id: string) => req<void>(`/protected/${id}`, { method: 'DELETE' }),
+  /** Your shared notebooks for a downloaded backup, still encrypted; null when there are none. */
+  backupSpaces: () => req<SpacesBackup | null>('/backup/spaces'),
   moveNote: (body: MoveNoteBody) => req<EncryptedNote>('/protected/move', { method: 'POST', body: JSON.stringify(body) }),
   listTokens: () => req<ApiToken[]>('/tokens'),
   createToken: (body: CreateTokenBody) =>
@@ -188,20 +201,22 @@ export const api = {
   revokeToken: (id: string) => req<void>(`/tokens/${id}`, { method: 'DELETE' }),
   putBlob: (id: string, data: Uint8Array<ArrayBuffer>, opts?: PutBlobOptions) =>
     opts
-      ? putWithProgress(`/blobs/${id}`, data, opts).then(() => undefined)
+      ? putWithProgress(`/blobs/${id}${inSpace(opts.space)}`, data, opts).then(() => undefined)
       : raw(`/blobs/${id}`, { method: 'PUT', body: data, headers: { 'Content-Type': 'application/octet-stream' } }).then(() => undefined),
   getBlob: (id: string) => raw(`/blobs/${id}`).then(async (res) => new Uint8Array(await res.arrayBuffer())),
   listBackups: () => req<{ backups: { date: string; size: number }[] }>('/backups').then((r) => r.backups),
   getBackup: (date: string) => raw(`/backups/${date}`).then((res) => res.text()),
   deleteBlob: (id: string) => raw(`/blobs/${id}`, { method: 'DELETE' }).then(() => undefined),
   // Files (attachment format v2): uploaded in parts, read as a stream.
-  createFile: (body: CreateFileBody) =>
+  /** In a shared notebook (`space`), the file is the notebook's. */
+  createFile: (body: CreateFileBody, space?: string) =>
     import.meta.env.VITE_DEMO === '1'
       ? Promise.reject(new ApiError(404, { error: 'not_in_demo' }))
-      : req<CreateFileResponse>('/files', { method: 'POST', body: JSON.stringify(body) }),
+      : req<CreateFileResponse>(`/files${inSpace(space)}`, { method: 'POST', body: JSON.stringify(body) }),
   putFilePart: (id: string, n: number, data: Uint8Array<ArrayBuffer>, opts: PutBlobOptions = {}) =>
-    putWithProgress(`/files/${id}/parts/${n}`, data, opts) as Promise<FilePart>,
-  completeFile: (id: string, parts: FilePart[]) => req<{ id: string; size: number }>(`/files/${id}/complete`, { method: 'POST', body: JSON.stringify({ parts }) }),
+    putWithProgress(`/files/${id}/parts/${n}${inSpace(opts.space)}`, data, opts) as Promise<FilePart>,
+  completeFile: (id: string, parts: FilePart[], space?: string) =>
+    req<{ id: string; size: number }>(`/files/${id}/complete${inSpace(space)}`, { method: 'POST', body: JSON.stringify({ parts }) }),
   /** The encrypted file as a response, so it can be read as it arrives. Its key and header are in X-File-* headers. */
   getFile: (id: string, init?: RequestInit) => raw(`/files/${id}`, init),
   deleteFile: (id: string) => raw(`/files/${id}`, { method: 'DELETE' }).then(() => undefined),

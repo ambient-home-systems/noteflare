@@ -55,7 +55,7 @@ export const NoteMarkdown = memo(function NoteMarkdown({ source, onToggleTask, c
     },
     img: (props: ComponentProps<'img'>) =>
       images && attachmentRef(props.src) ? (
-        <AttachmentMedia src={props.src!} alt={props.alt} preview={preview} />
+        <AttachmentMedia src={props.src!} alt={props.alt} preview={preview} shareable={!preview} />
       ) : images ? (
         <img {...props} loading="lazy" referrerPolicy="no-referrer" draggable={false} />
       ) : props.alt ? (

@@ -102,6 +102,39 @@ describe('reading a page', () => {
     expect((await unfurl('https://example.com/', { ownHosts: OWN, fetcher })).icon).toBeUndefined()
   })
 
+  it('fetches the preview image and sends the page back only when asked', async () => {
+    const page = `<head><meta property="og:image" content="/cover.jpg"><meta name="twitter:image" content="/other.png"></head><body>Text</body>`
+    const { fetcher, calls } = web({
+      'https://example.com/a': html(page),
+      'https://example.com/cover.jpg': () => new Response(new Uint8Array(500).fill(3), { headers: { 'Content-Type': 'image/jpeg' } }),
+    })
+    const plain = await unfurl('https://example.com/a', { ownHosts: OWN, fetcher })
+    expect(plain.image).toBeUndefined()
+    expect(plain.page).toBeUndefined()
+    expect(calls.some((c) => c.url.endsWith('/cover.jpg'))).toBe(false)
+
+    const full = await unfurl('https://example.com/a', { ownHosts: OWN, fetcher, image: true, page: true })
+    expect(full.image?.type).toBe('image/jpeg')
+    expect(atob(full.image!.data)).toHaveLength(500)
+    expect(full.page).toBe(page)
+  })
+
+  it('skips a preview image that is too large, an SVG, or not an image, and checks its host like any link', async () => {
+    const at = (src: string) => html(`<head><meta property="og:image" content="${src}"></head>`)
+    const { fetcher } = web({
+      'https://example.com/big': at('/big.png'),
+      'https://example.com/big.png': () => new Response(new Uint8Array(2 * 1024 * 1024 + 10), { headers: { 'Content-Type': 'image/png' } }),
+      'https://example.com/svg': at('/x.svg'),
+      'https://example.com/x.svg': () => new Response('<svg/>', { headers: { 'Content-Type': 'image/svg+xml' } }),
+      'https://example.com/local': at('http://127.0.0.1/x.png'),
+      'https://example.com/own': at('https://notes.example.org/api/blobs/x'),
+    })
+    for (const path of ['big', 'svg', 'local', 'own']) {
+      const r = await unfurl(`https://example.com/${path}`, { ownHosts: OWN, fetcher, image: true })
+      expect(r.image, path).toBeUndefined()
+    }
+  })
+
   it('orders icon candidates: touch icon, then PNG or SVG, then any, then /favicon.ico', () => {
     const { icons } = parseHead(
       '<head><link rel="icon" href="a.ico"><link rel="icon" type="image/svg+xml" href="b.svg"><link rel="apple-touch-icon" href="c.png"><link rel="mask-icon" href="d.svg"></head>',

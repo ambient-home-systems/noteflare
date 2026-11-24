@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CloudAlert, HardDrive, ImageOff, LockKeyhole, Paperclip, WifiOff, X, type LucideIcon } from 'lucide-react'
+import { CloudAlert, HardDrive, ImageOff, LockKeyhole, Pause, Paperclip, Play, WifiOff, X, type LucideIcon } from 'lucide-react'
 import { useI18n, type MessageKey } from '@/i18n'
 import { ATTACHMENTS_GUIDE_URL } from '@/lib/links'
 import { cipherNoise, prefersReducedMotion } from '@/lib/motion'
@@ -42,6 +42,9 @@ interface Props {
   progress?: number
   onRetry?: () => void
   onCancel?: () => void
+  /** Uploading: held between parts. */
+  paused?: boolean
+  onPauseToggle?: () => void
   /** Cover the parent box (a grid tile) instead of reserving a ratio. */
   fill?: boolean
 }
@@ -58,7 +61,7 @@ const FAILURES: Record<ImageFailure, { icon: LucideIcon; message: MessageKey }> 
  * The box shown instead of an image that is not (yet) on screen: loading, uploading or why it
  * failed. Only inline elements, so it can sit inside a Markdown paragraph.
  */
-export function ImagePlaceholder({ state, alt, width, height, preview, progress = 0, onRetry, onCancel, fill }: Props) {
+export function ImagePlaceholder({ state, alt, width, height, preview, progress = 0, onRetry, onCancel, paused = false, onPauseToggle, fill }: Props) {
   const { t } = useI18n()
   const uploading = state === 'uploading'
   const box = cn(
@@ -93,8 +96,8 @@ export function ImagePlaceholder({ state, alt, width, height, preview, progress 
         ) : (
           <Paperclip className="absolute top-1/2 left-1/2 size-6 -translate-x-1/2 -translate-y-1/2 text-muted-foreground" aria-hidden />
         )}
-        <CipherVeil progress={Math.min(1, Math.max(0, progress))} />
-        <span className="absolute top-1.5 left-1.5 rounded bg-background/75 px-1 text-[11px] font-medium tabular-nums">{pct}%</span>
+        {!paused && <CipherVeil progress={Math.min(1, Math.max(0, progress))} />}
+        <span className="absolute top-1.5 left-1.5 max-w-[calc(100%-4.25rem)] truncate rounded bg-background/75 px-1 text-[11px] font-medium tabular-nums">{paused ? t('att.paused') : `${pct}%`}</span>
         {alt && (
           <span className="absolute inset-x-1.5 bottom-2.5 block truncate rounded bg-background/70 px-1 text-center text-xs">{alt}</span>
         )}
@@ -108,6 +111,20 @@ export function ImagePlaceholder({ state, alt, width, height, preview, progress 
         >
           <span className="block h-full bg-primary transition-[width]" style={{ width: `${pct}%` }} />
         </span>
+        {onPauseToggle && (
+          <button
+            type="button"
+            className="absolute top-1 right-8 grid size-6 place-items-center rounded-full bg-background/80 hover:bg-background"
+            aria-label={paused ? t('att.resumeUpload') : t('att.pauseUpload')}
+            aria-pressed={paused}
+            onClick={(e) => {
+              e.stopPropagation()
+              onPauseToggle()
+            }}
+          >
+            {paused ? <Play className="size-3 fill-current" aria-hidden /> : <Pause className="size-3 fill-current" aria-hidden />}
+          </button>
+        )}
         {onCancel && (
           <button
             type="button"

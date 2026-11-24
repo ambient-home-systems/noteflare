@@ -198,7 +198,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
           !note.title && <p className="text-muted-foreground">{t('card.empty')}</p>
         )}
 
-        {note.reminder && !note.trashedAt && !space && !inProtected && (
+        {note.reminder && !note.trashedAt && !inProtected && (
           <div className="mt-3">
             <ReminderMenu note={note} onChange={change} variant="chip" />
           </div>

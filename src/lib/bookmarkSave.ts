@@ -5,18 +5,21 @@
  * always display, and nothing from the site ever runs: it's only ever drawn from a blob URL.
  */
 import type { UnfurlResult } from '../../shared/types'
+import type { SpaceTarget } from './keyring'
 import { api } from './api'
+import { loadAttachment, still } from './attachments'
 import { blobCache } from './blobCache'
 import { hostOf, isBookmark } from './bookmarks'
 import { encryptBlob } from './crypto'
 import type { Note } from './noteModel'
+import { readableCopy } from './pageCopy'
 
 const ICON_SIZE = 64
 
 /** What the Worker says about a page, or null when it can't tell (offline, blocked, the demo). */
-export async function unfurlLink(url: string): Promise<UnfurlResult | null> {
+export async function unfurlLink(url: string, opts?: { image?: boolean }): Promise<UnfurlResult | null> {
   try {
-    return await api.unfurl(url)
+    return await api.unfurl(url, opts)
   } catch {
     return null
   }
@@ -53,17 +56,64 @@ export async function iconToPng(icon: NonNullable<UnfurlResult['icon']>): Promis
 }
 
 /** Encrypt and store a site's icon; returns its id, or undefined when it couldn't be kept. Never throws. */
-export async function storeIcon(dek: CryptoKey, icon: UnfurlResult['icon']): Promise<string | undefined> {
+export async function storeIcon(dek: CryptoKey, icon: UnfurlResult['icon'], space?: SpaceTarget): Promise<string | undefined> {
   if (!icon) return undefined
   try {
     const png = await iconToPng(icon)
     if (!png) return undefined
     const id = crypto.randomUUID()
-    const blob = await encryptBlob(dek, id, png, 'image/png')
-    await api.putBlob(id, blob)
+    // In a shared notebook the icon is the notebook's, under its key, so everyone in it sees it.
+    const blob = await encryptBlob(space?.key ?? dek, id, png, 'image/png')
+    await api.putBlob(id, blob, space ? { space: space.id } : undefined)
     await blobCache.put(id, blob, 'thumb') // small, and shown in every list: always kept on the device
     return id
   } catch {
     return undefined
   }
+}
+
+/** Longest side of a bookmark's preview image as kept. */
+const PREVIEW_SIDE = 800
+
+/** Keep a page's preview image: a smaller WebP (or JPEG) copy, encrypted. Its id, or undefined. Never throws. */
+export async function storePreview(dek: CryptoKey, image: UnfurlResult['image'], space?: SpaceTarget): Promise<string | undefined> {
+  if (!image) return undefined
+  try {
+    const bytes = Uint8Array.from(atob(image.data), (c) => c.charCodeAt(0))
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: image.type }))
+    const small = await still(bitmap, bitmap.width, bitmap.height, PREVIEW_SIDE)
+    bitmap.close()
+    if (!small) return undefined
+    const id = crypto.randomUUID()
+    const blob = await encryptBlob(space?.key ?? dek, id, small.bytes, small.type)
+    await api.putBlob(id, blob, space ? { space: space.id } : undefined)
+    await blobCache.put(id, blob, 'thumb')
+    return id
+  } catch {
+    return undefined
+  }
+}
+
+export type CopyResult = { id: string; savedAt: number } | 'not_a_page'
+
+/**
+ * Save a copy of a page: the Worker fetches it, and what is kept is a cleaned-up version (text,
+ * headings, lists, tables and links; no scripts, styles or pictures), encrypted like an attachment.
+ * Throws when the page can't be fetched or stored.
+ */
+export async function savePageCopy(dek: CryptoKey, url: string, space?: SpaceTarget): Promise<CopyResult> {
+  const page = await api.unfurl(url, { page: true })
+  if (!page.page) return 'not_a_page'
+  const savedAt = Date.now()
+  const html = readableCopy(page.page, page.url, page.title)
+  const id = crypto.randomUUID()
+  const blob = await encryptBlob(space?.key ?? dek, id, new TextEncoder().encode(html), 'text/html')
+  await api.putBlob(id, blob, space ? { space: space.id } : undefined)
+  return { id, savedAt }
+}
+
+/** A saved copy as HTML, to show in a sandboxed frame. */
+export async function loadPageCopy(dek: CryptoKey, id: string): Promise<string> {
+  const a = await loadAttachment(dek, id)
+  return new TextDecoder().decode(a.bytes)
 }

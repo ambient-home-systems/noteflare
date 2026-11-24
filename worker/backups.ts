@@ -1,4 +1,5 @@
-import type { EncryptedNote, VaultRecord } from '../shared/types'
+import type { EncryptedNote, SpacesBackup, VaultRecord } from '../shared/types'
+import { backupSpaces } from './spaces'
 
 /** Dated backups kept per user; older ones are deleted after each run. */
 export const BACKUP_KEEP = 14
@@ -43,7 +44,7 @@ export function toVault(row: VaultRow): VaultRecord {
 }
 
 /** The file the app exports by hand (see buildBackup in src/lib/exportNotes.ts). */
-interface BackupFile {
+type BackupFile = {
   format: 'noteflare-backup'
   version: 1
   exportedAt: string
@@ -51,7 +52,7 @@ interface BackupFile {
   notes: EncryptedNote[]
   /** Protected notes, encrypted under the additional data `protected:<id>`. Absent in older backups. */
   protected?: EncryptedNote[]
-}
+} & Partial<SpacesBackup>
 
 /** Users are emails, so this never collides with attachment keys (`<email>/<id>`). */
 export const backupPrefix = (user: string) => `backups/${user}/`
@@ -85,6 +86,8 @@ export async function buildServerBackup(db: D1Database, user: string, now: Date)
     vault: toVault(vault),
     notes: results.map(toNote),
     ...(prot.length > 0 && { protected: prot.map(toNote) }),
+    // Shared notebooks you're in, still encrypted (before their migration, there are none).
+    ...((await backupSpaces(db, user).catch(() => null)) ?? {}),
   }
 }
 

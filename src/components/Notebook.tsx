@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Check, Download, FileInput, Fingerprint, FileUp, FolderUp, HardDrive, HardDriveDownload, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, Link2, Lock, LogOut, Menu, Moon, Pencil, Plug, Plus, RefreshCw, Rows3, Search, ShieldCheck, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Download, FileInput, Fingerprint, FileUp, FolderTree, FolderUp, HardDrive, HardDriveDownload, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, Link2, Lock, LogOut, Menu, Moon, Pencil, Plug, Plus, RefreshCw, Rows3, Search, ShieldCheck, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -11,6 +11,7 @@ import { copyNote, emptyNote, isEmptyNote, useNotes, type Note, type NotePatch }
 import { prefersReducedMotion, transition, VT_CLASS, vtName } from '@/lib/motion'
 import { LANGS, useI18n } from '@/i18n'
 import { useTheme } from '@/hooks/useTheme'
+import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { useInstallPrompt } from '@/lib/pwa'
 import { NoteCard, type ReorderHandlers } from './NoteCard'
 import { cardProps, MAX_REVEAL, stableHandlers, type BoardState, type CardHandlers } from '@/lib/cardProps'
@@ -32,11 +33,12 @@ import { NotebookSidebar } from './SpaceNav'
 import { BinsNav, NavDrawer, PlacesNav, type Place } from './Sidebar'
 import { ProtectedBanner, ProtectedUnlockDialog } from './ProtectedDialogs'
 import { lockedProtectedPending, moveOnServer, PROTECTED, ProtectedBoardContext, protectedBackupRows, useProtected } from '@/lib/protected'
-import { ApiError } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
+import { intoOwnNotes, type RestoredSpace } from '@/lib/spaceBackup'
 import type { SpaceView } from '@/lib/sync/spaces'
 import { IntegrationsDialog } from './IntegrationsDialog'
 import { BackupDialog } from './BackupDialog'
-import { AttachmentsContext, clearAttachments, itemBlobIds, uploadAttachment } from '@/lib/attachments'
+import { AttachmentsContext, attachmentRefs, clearAttachments, copyAttachments, itemBlobIds, uploadAttachment } from '@/lib/attachments'
 import { SaveIndicator, useSyncLabel } from './SaveIndicator'
 import { AboutDialog, type AboutTab } from './AboutDialog'
 import { ShortcutsDialog } from './ShortcutsDialog'
@@ -55,7 +57,7 @@ import { CategoryMenu } from './CategoryMenu'
 import { Bookmarks } from './Bookmarks'
 import { BookmarkDialog, type BookmarkDialogMode } from './BookmarkDialog'
 import { CaptureDialog } from './CaptureDialog'
-import { isBookmark, isCategory, isFiled } from '@/lib/kinds'
+import { isBookmark, isCategory, isFiled, isNote } from '@/lib/kinds'
 import { useReminderAlerts, withReminders } from '@/lib/reminders'
 
 type View = { kind: 'notes' } | { kind: 'archive' } | { kind: 'trash' } | { kind: 'label'; label: string } | { kind: 'images' } | { kind: 'reminders' } | { kind: 'bookmarks' }
@@ -138,7 +140,12 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     [activeSpace?.id, activeName, email, readOnly], // eslint-disable-line react-hooks/exhaustive-deps
   )
   // Attachments live in your own storage, under your key: not in shared notebooks yet.
-  const attachmentsState = useMemo(() => ({ dek, enabled: attachments && !activeSpace, maxBytes: maxUploadBytes }), [dek, attachments, maxUploadBytes, !activeSpace]) // eslint-disable-line react-hooks/exhaustive-deps
+  // In a shared notebook, attachments are the notebook's: stored as its, under its key.
+  const spaceTarget = activeSpace ? (shared.manager?.uploadTarget(activeSpace.id) ?? undefined) : undefined
+  const attachmentsState = useMemo(
+    () => ({ dek, enabled: attachments, maxBytes: maxUploadBytes, space: spaceTarget }),
+    [dek, attachments, maxUploadBytes, spaceTarget?.id, spaceTarget?.key], // eslint-disable-line react-hooks/exhaustive-deps
+  )
   const [spaceDialog, setSpaceDialog] = useState<SpaceDialogMode>(null)
   const [membersOf, setMembersOf] = useState<string | null>(null)
   const [layout, setLayoutState] = useState<Layout>(readLayout)
@@ -258,7 +265,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     [ownLibrary],
   )
   // Public file links: not from Protected (its notes are never public).
-  const canShareFiles = attachmentsState.enabled && !inProtected && import.meta.env.VITE_DEMO !== '1'
+  // Public file links are for your own files: not Protected's, and not a shared notebook's.
+  const canShareFiles = attachmentsState.enabled && !inProtected && !activeSpace && import.meta.env.VITE_DEMO !== '1'
   const showLibrary = attachmentsState.enabled || library.images.length + library.files.length > 0
 
   const visible = useMemo(() => {
@@ -381,7 +389,21 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     if (!isOwn) pickNotebook(null)
     transition(() => setEditing(n), 'none')
   }
-  useReminderAlerts(own.notes, openOwn)
+  // Reminders ring for your notes and for every shared notebook you're in (not Protected: it'd show what's locked).
+  const reminderNotes = useMemo(
+    () => [...own.notes, ...shared.spaces.flatMap((v) => [...(v.snapshot?.notes.values() ?? [])].filter(isNote))],
+    [own.notes, shared.spaces],
+  )
+  /** Open a note a reminder rang for, in whichever notebook it's in. */
+  const openReminder = (id: string) => {
+    if (own.byId.has(id)) return openOwn(id)
+    const v = shared.spaces.find((s) => s.snapshot?.notes.has(id))
+    const n = v?.snapshot?.notes.get(id)
+    if (!v || !n) return
+    if (notebookId !== v.id) pickNotebook(v.id)
+    transition(() => setEditing(n), 'none')
+  }
+  useReminderAlerts(reminderNotes, openReminder)
   const openFromLibrary = (id: string) => {
     const n = store.byId.get(id)
     if (n) transition(() => setEditing(n), 'none')
@@ -515,14 +537,25 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   }
 
   /** Move a note to another notebook. Into or out of a shared notebook: a copy there, the original to this one's trash. One toast undoes it. */
-  const moveNote = (note: Note, target: string | null) => {
+  const moveNote = async (note: Note, target: string | null) => {
     if (notebookId === null && target === PROTECTED) return void moveAcross(note, 'protected')
     if (notebookId === PROTECTED && target === null) return void moveAcross(note, 'notes')
-    // The others in a shared notebook can't open your attachments.
-    if (itemBlobIds(note).length) return void toast.error(t('sp.moveAttachments'))
     const dest = target === null ? own : target === PROTECTED ? null : shared.manager?.engine(target)
     if (!dest) return
     const { category: _, ...moved } = { ...copyNote(note), createdAt: note.createdAt }
+    // Its images and files are copied first, encrypted for the notebook it goes to: the others
+    // there couldn't open yours (and you keep the originals until the note leaves the trash).
+    if (attachmentRefs(note.body).length) {
+      const into = target === null ? undefined : (shared.manager?.uploadTarget(target) ?? null)
+      if (into === null) return
+      const copying = toast.loading(t('sp.copyingFiles'))
+      try {
+        moved.body = await copyAttachments(dek, note.body, into, maxUploadBytes)
+      } catch {
+        return void toast.error(t('sp.copyFailed'), { id: copying })
+      }
+      toast.dismiss(copying)
+    }
     const sourceUpdate = update
     const trashedAt = Date.now()
     transition(() => {
@@ -540,6 +573,12 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         },
       },
     })
+  }
+  /** A shared notebook from a backup: back into it if you can still edit it, else into your own notes, in a category named after it. */
+  const restoreSpace = (space: RestoredSpace) => {
+    const here = shared.spaces.find((v) => v.id === space.id && v.meta && v.info.role !== 'viewer')
+    const engine = here ? shared.manager?.engine(space.id) : null
+    return engine ? engine.importMany(space.notes) : own.importMany(intoOwnNotes(space, t('sp.untitled')))
   }
   const moveRef = useRef(moveNote)
   moveRef.current = moveNote
@@ -752,6 +791,18 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       },
     })
   }
+  /** A card dropped on a category in the sidebar (or on Uncategorized) moves there; undo puts it back. */
+  const dropOnCategory = (id: string, target: Scope) => {
+    const n = store.byId.get(id)
+    const category = target.kind === 'category' ? target.id : undefined
+    if (!n || readOnly || n.category === category) return
+    const before = n.category
+    update(id, { category }, { immediate: true })
+    const name = category ? cats.byId.get(category)?.title : undefined
+    toast(name ? t('cat.movedTo', { n: 1, name }) : t('cat.movedOut', { n: 1 }), {
+      action: { label: t('common.undo'), onClick: () => update(id, { category: before }, { immediate: true }) },
+    })
+  }
   /** Move the picked notes into a category (or out of any). */
   const moveSelected = (category: string | undefined) => {
     for (const n of picked) update(n.id, { category }, { immediate: true })
@@ -772,6 +823,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     onEdit: (id: string) => setCatDialog({ kind: 'edit', id }),
     onDelete: deleteCategory,
     readOnly,
+    onDropNote: dropOnCategory,
   }
   const notebookNav = {
     spaces: shared.spaces,
@@ -885,6 +937,47 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
   const isNewDraft = !!editing && editing.version === 0 && !store.byId.has(editing.id)
 
+  // The account menu's two lists. Wide screens show them as submenus beside it; on phones there's
+  // no room beside it, so they open in its place, with Back.
+  const narrow = useMediaQuery('(max-width: 639px)')
+  const [menuPanel, setMenuPanel] = useState<'main' | 'import' | 'language'>('main')
+  const currentLang = LANGS.find((l) => l.code === lang)?.name
+  const importItems = (
+    <>
+      <DropdownMenuItem onSelect={() => importer.current?.pickFolder()}>
+        <FolderUp /> {t('nb.importFolder')}
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => importer.current?.pickFolderAsCategories()}>
+        <FolderTree /> {t('nb.importFolderCategories')}
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => importer.current?.pickFiles()}>
+        <FileUp /> {t('nb.importFiles')}
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        onSelect={() => {
+          toast(t('imp.keepHint'))
+          importer.current?.pickFolder()
+        }}
+      >
+        <StickyNote /> {t('nb.importKeep')}
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        onSelect={() => {
+          toast(t('imp.otherHint'))
+          importer.current?.pickFiles()
+        }}
+      >
+        <FileInput /> {t('nb.importOther')}
+      </DropdownMenuItem>
+    </>
+  )
+  const languageItems = LANGS.map((l) => (
+    <DropdownMenuItem key={l.code} onSelect={() => setLang(l.code)} lang={l.code}>
+      <span className="grid size-4 place-items-center">{lang === l.code && <Check />}</span>
+      {l.name}
+    </DropdownMenuItem>
+  ))
+
   return (
     <AttachmentsContext.Provider value={attachmentsState}>
     <IdentityContext.Provider value={identity}>
@@ -955,7 +1048,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
               <Button
                 variant="ghost"
                 size="icon"
-                className="max-md:hidden"
+                // Bookmarks have their own switch, above the list.
+                className={cn('max-md:hidden', view.kind === 'bookmarks' && 'hidden')}
                 aria-label={layout === 'grid' ? t('nb.layoutList') : t('nb.layoutGrid')}
                 onClick={() => setLayout(layout === 'grid' ? 'list' : 'grid')}
               >
@@ -980,7 +1074,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 <Lock />
               </Button>
             </Tooltip>
-            <DropdownMenu>
+            <DropdownMenu onOpenChange={(o) => !o && setMenuPanel('main')}>
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
@@ -997,6 +1091,23 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="max-h-[calc(var(--radix-dropdown-menu-content-available-height)-0.5rem)] w-64 overflow-y-auto">
+                {narrow && menuPanel !== 'main' ? (
+                  <>
+                    <DropdownMenuItem
+                      onSelect={(e) => {
+                        e.preventDefault()
+                        setMenuPanel('main')
+                      }}
+                      className="text-muted-foreground"
+                    >
+                      <ChevronLeft /> {t('nb.back')}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel>{menuPanel === 'import' ? t('nb.import') : t('nb.language')}</DropdownMenuLabel>
+                    {menuPanel === 'import' ? importItems : languageItems}
+                  </>
+                ) : (
+                <>
                 <DropdownMenuLabel className="truncate">{email}</DropdownMenuLabel>
                 {/* The sync state in words: on a phone the header only has room for its icon. */}
                 <DropdownMenuItem onSelect={syncNow} className="text-xs text-muted-foreground">
@@ -1004,35 +1115,16 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 </DropdownMenuItem>
 
                 <MenuHeading>{t('menu.data')}</MenuHeading>
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger>
-                    <Import /> {t('nb.import')}
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent>
-                    <DropdownMenuItem onSelect={() => importer.current?.pickFolder()}>
-                      <FolderUp /> {t('nb.importFolder')}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => importer.current?.pickFiles()}>
-                      <FileUp /> {t('nb.importFiles')}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        toast(t('imp.keepHint'))
-                        importer.current?.pickFolder()
-                      }}
-                    >
-                      <StickyNote /> {t('nb.importKeep')}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        toast(t('imp.otherHint'))
-                        importer.current?.pickFiles()
-                      }}
-                    >
-                      <FileInput /> {t('nb.importOther')}
-                    </DropdownMenuItem>
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
+                {narrow ? (
+                  <PanelItem icon={<Import />} label={t('nb.import')} onOpen={() => setMenuPanel('import')} />
+                ) : (
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger>
+                      <Import /> {t('nb.import')}
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>{importItems}</DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                )}
                 <DropdownMenuItem onSelect={() => (flush(), own.flush(), setBackupOpen(true))}>
                   <HardDriveDownload /> {t('nb.backup')}
                 </DropdownMenuItem>
@@ -1069,20 +1161,17 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 )}
 
                 <MenuHeading>{t('menu.app')}</MenuHeading>
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger>
-                    <Languages /> <span className="flex-1">{t('nb.language')}</span>
-                    <span className="text-xs text-muted-foreground" lang={lang}>{LANGS.find((l) => l.code === lang)?.name}</span>
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent>
-                    {LANGS.map((l) => (
-                      <DropdownMenuItem key={l.code} onSelect={() => setLang(l.code)} lang={l.code}>
-                        <span className="grid size-4 place-items-center">{lang === l.code && <Check />}</span>
-                        {l.name}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
+                {narrow ? (
+                  <PanelItem icon={<Languages />} label={t('nb.language')} value={currentLang} onOpen={() => setMenuPanel('language')} />
+                ) : (
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger>
+                      <Languages /> <span className="flex-1">{t('nb.language')}</span>
+                      <span className="text-xs text-muted-foreground" lang={lang}>{currentLang}</span>
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>{languageItems}</DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                )}
                 {(canInstall || needsIosHelp) && (
                   <DropdownMenuItem onSelect={() => (canInstall ? void install() : setIosHelpOpen(true))}>
                     <Download /> {t('nb.install')}
@@ -1106,6 +1195,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                   <DropdownMenuItem onSelect={() => void handleSignOut()}>
                     <LogOut /> {t('nb.signOut')}
                   </DropdownMenuItem>
+                )}
+                </>
                 )}
               </DropdownMenuContent>
             </DropdownMenu>
@@ -1365,6 +1456,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         onImport={(found) => own.importMany(found)}
         protectedRows={protectedAvailable ? protectedBackupRows : null}
         onImportProtected={prot.isOpen ? (found) => prot.store.importMany(found) : null}
+        spacesBackup={import.meta.env.VITE_DEMO !== '1' ? api.backupSpaces : null}
+        onImportSpace={import.meta.env.VITE_DEMO !== '1' ? restoreSpace : null}
       />
       <AboutDialog
         open={aboutOpen}
@@ -1522,5 +1615,21 @@ function PageTitle({ as: Tag, scope, place }: { as: 'h1' | 'h2'; scope: string |
       )}
       <span className="min-w-0 truncate">{place}</span>
     </Tag>
+  )
+}
+
+/** A row that opens a list in the menu's place (phones), with what's chosen now on the right. */
+function PanelItem({ icon, label, value, onOpen }: { icon: ReactNode; label: string; value?: string; onOpen: () => void }) {
+  return (
+    <DropdownMenuItem
+      onSelect={(e) => {
+        e.preventDefault()
+        onOpen()
+      }}
+    >
+      {icon} <span className="flex-1">{label}</span>
+      {value && <span className="text-xs text-muted-foreground">{value}</span>}
+      <ChevronRight className="size-4 text-muted-foreground" />
+    </DropdownMenuItem>
   )
 }

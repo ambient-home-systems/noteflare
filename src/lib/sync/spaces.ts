@@ -235,6 +235,15 @@ export class SpacesManager {
   /** The engine of one space, to read and change its notes. */
   engine = (spaceId: string) => this.sessions.get(spaceId)?.engine ?? null
 
+  /** Every key of the spaces open here, current and older: their attachments open with one of them. */
+  allKeys = (): CryptoKey[] => [...this.sessions.values()].flatMap((s) => (s.cipher ? [s.cipher.current.key, ...s.cipher.older.values()] : []))
+
+  /** Where an attachment added to a space goes: the space, under its current key. */
+  uploadTarget = (spaceId: string): { id: string; key: CryptoKey } | null => {
+    const s = this.sessions.get(spaceId)
+    return s?.cipher ? { id: spaceId, key: s.cipher.current.key } : null
+  }
+
   /** Fetch your spaces, open new ones, follow key changes, drop the ones you left. */
   refresh = (): Promise<void> =>
     (this.refreshing ??= (async () => {

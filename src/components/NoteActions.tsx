@@ -5,7 +5,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Tooltip } from '@/components/ui/tooltip'
 import { useI18n } from '@/i18n'
 import type { Note, NotePatch } from '@/lib/notes'
-import { useNoteMove, useReadOnly, useSpaceBoard } from '@/lib/spaces'
+import { useNoteMove, useReadOnly } from '@/lib/spaces'
 import { PROTECTED, useInProtected } from '@/lib/protected'
 import { ColorPicker } from './ColorPicker'
 import { ReminderMenu } from './ReminderMenu'
@@ -50,7 +50,6 @@ export function PinButton({ note, onChange }: Pick<Props, 'note' | 'onChange'>) 
 export function NoteActions({ note, onChange, onDeleteForever, onCopy }: Props) {
   const { t } = useI18n()
   const [sharing, setSharing] = useState(false)
-  const space = useSpaceBoard()
   const inProtected = useInProtected()
   const readOnly = useReadOnly()
   if (note.trashedAt) {
@@ -69,8 +68,8 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy }: Props) 
   return (
     <>
       {!readOnly && <ColorPicker value={note.color} onChange={(color) => onChange({ color })} />}
-      {/* Reminders ring for your own notes only: in a shared notebook, whose would ring? Protected ones would show while locked. */}
-      {!space && !inProtected && <ReminderMenu note={note} onChange={onChange} variant="icon" />}
+      {/* A reminder in a shared notebook rings for everyone in it; Protected ones would show while it's locked. */}
+      {!inProtected && !readOnly && <ReminderMenu note={note} onChange={onChange} variant="icon" />}
       <Act
         label={note.archived ? t('act.unarchive') : t('act.archive')}
         onClick={() => onChange({ archived: !note.archived, pinned: false })}

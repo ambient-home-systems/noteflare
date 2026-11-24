@@ -9,7 +9,7 @@ import { versionInfo, type UpdateEnv } from './updates'
 import { notifyLive, notifySpace } from './live'
 import { isRateLimited, rateLimitedBody, RETRY_AFTER_S, type RateLimiter } from './rateLimit'
 import { unfurl, UnfurlError } from './unfurl'
-import { completeFile, createFile, deleteStored, getFile, maxUploadBytes, purgeStaleUploads, putPart, storageInfo } from './files'
+import { addUsage, checkQuota, completeFile, createFile, deleteStored, getFile, maxUploadBytes, purgeStaleUploads, putPart, recountUsage, storageInfo, storageLimitBytes } from './files'
 import { countShareView, publicShare, purgeShares, revokeNoteShares, sharePage, sharePageHeaders, toShareInfo, type ShareRow } from './shares'
 import {
   browserFamily,
@@ -67,6 +67,8 @@ interface Env extends AccessEnv, UpdateEnv {
   UNFURL_LIMITER?: RateLimiter
   /** Largest file, in MB before encryption (default 250). */
   MAX_UPLOAD_MB?: string
+  /** The most each person's attachments may take, in MB; unset for no limit. */
+  MAX_STORAGE_MB_PER_USER?: string
   /**
    * The hostname public links are served on (no Access application in front of it). That host
    * serves only the shared-link pages and their API; the vault never loads there. Unset: links
@@ -660,9 +662,24 @@ api.put('/keys/me', sessionOnly, async (c) => send(c, await spaces.putMyKey(c.en
 api.get('/keys/:email', sessionOnly, async (c) => send(c, await spaces.getUserKey(c.env.DB, decodeURIComponent(c.req.param('email') ?? ''))))
 
 api.get('/spaces', sessionOnly, async (c) => c.json(await spaces.listSpaces(c.env.DB, c.get('user'))))
+// Your shared notebooks for a downloaded backup, still encrypted (null when there are none).
+api.get('/backup/spaces', sessionOnly, async (c) => c.json(await spaces.backupSpaces(c.env.DB, c.get('user'))))
 api.post('/spaces', sessionOnly, async (c) => send(c, await spaces.createSpace(c.env.DB, c.get('user'), await jsonBody(c))))
 api.patch('/spaces/:id', sessionOnly, async (c) => spaceChange(c, async () => spaces.updateSpaceMeta(c.env.DB, c.get('user'), c.req.param('id') ?? '', await jsonBody(c))))
-api.delete('/spaces/:id', sessionOnly, async (c) => spaceChange(c, () => spaces.deleteSpace(c.env.DB, c.get('user'), c.req.param('id') ?? '')))
+api.delete('/spaces/:id', sessionOnly, async (c) =>
+  spaceChange(c, async () => {
+    const id = c.req.param('id') ?? ''
+    const stored = await spaces.spaceObjects(c.env.DB, id)
+    const r = await spaces.deleteSpace(c.env.DB, c.get('user'), id)
+    // Its images and files go with it.
+    const bucket = c.env.ATTACHMENTS
+    if (r.status < 300 && bucket) {
+      for (const obj of stored) await deleteStored(c.env.DB, bucket, spaces.spaceOwner(id), obj).catch(() => {})
+      await spaces.forgetSpaceObjects(c.env.DB, stored)
+    }
+    return r
+  }),
+)
 api.post('/spaces/:id/members', sessionOnly, async (c) => spaceChange(c, async () => spaces.addMember(c.env.DB, c.get('user'), c.req.param('id') ?? '', await jsonBody(c))))
 // Leaving is DELETE …/members/me; removing someone else is part of a key rotation.
 api.delete('/spaces/:id/members/me', sessionOnly, async (c) => spaceChange(c, () => spaces.leaveSpace(c.env.DB, c.get('user'), c.req.param('id') ?? '')))
@@ -698,10 +715,10 @@ api.put('/spaces/:id/items/:item/flags', sessionOnly, async (c) =>
 
 api.post('/unfurl', sessionOnly, async (c) => {
   if (await isRateLimited(c.env.UNFURL_LIMITER, c.req.raw)) return tooMany(c)
-  const body = await c.req.json<{ url?: unknown }>().catch(() => null)
+  const body = await c.req.json<{ url?: unknown; image?: unknown; page?: unknown }>().catch(() => null)
   if (typeof body?.url !== 'string') return c.json({ error: 'bad_request' }, 400)
   try {
-    return c.json(await unfurl(body.url, { ownHosts: [new URL(c.req.url).hostname] }))
+    return c.json(await unfurl(body.url, { ownHosts: [new URL(c.req.url).hostname], image: body.image === true, page: body.page === true }))
   } catch (e) {
     if (e instanceof UnfurlError) return c.json({ error: e.code }, 422)
     throw e
@@ -715,6 +732,30 @@ api.post('/unfurl', sessionOnly, async (c) => {
 // The server never sees what they are: the bytes and the file type are inside the ciphertext.
 
 const blobKey = (c: Ctx, id: string) => `${c.get('user')}/${id}`
+
+/**
+ * Whose storage an upload goes to: yours, or a shared notebook's when it says `?space=<id>`. That
+ * needs you to be one of the notebook's owners or editors, in the web app. Null when refused.
+ */
+async function uploadOwner(c: Ctx): Promise<{ owner: string; space: string | null } | null> {
+  const space = c.req.query('space')
+  if (!space) return { owner: c.get('user'), space: null }
+  if (c.get('via') !== 'session' || !(await spaces.canWriteSpace(c.env.DB, space, c.get('user')))) return null
+  return { owner: spaces.spaceOwner(space), space: space.toLowerCase() }
+}
+const notYours = (c: Ctx) => c.json({ error: 'forbidden', message: 'Only owners and editors of this shared notebook can add files to it.' }, 403)
+
+/** Remove an attachment: yours, or a shared notebook's you can edit. */
+async function removeAttachment(c: Ctx, bucket: R2Bucket, id: string) {
+  await deleteStored(c.env.DB, bucket, c.get('user'), id)
+  await recountUsage(c.env.DB, c.get('user'))
+  await revokeFileSharesOf(c.env.DB, c.get('user'), id.toLowerCase()).catch(() => {})
+  const space = c.get('via') === 'session' ? await spaces.spaceOfObject(c.env.DB, id, c.get('user'), true) : null
+  if (space) {
+    await deleteStored(c.env.DB, bucket, spaces.spaceOwner(space), id)
+    await spaces.forgetSpaceObjects(c.env.DB, [id.toLowerCase()])
+  }
+}
 const noAttachments = (c: Ctx) =>
   c.json({ error: 'attachments_disabled', message: 'This deployment has no storage for attachments. Add the ATTACHMENTS R2 binding.' }, 501)
 
@@ -731,7 +772,14 @@ api.put('/blobs/:id', needWrite, async (c) => {
   if (size > MAX_BLOB_BYTES) return c.json({ error: 'too_large', message: `An attachment can be at most ${MAX_ATTACHMENT_BYTES} bytes.` }, 413)
   const body = c.req.raw.body
   if (!size || !body) return c.json({ error: 'invalid_body', message: 'Send the encrypted attachment as the request body.' }, 400)
-  await bucket.put(blobKey(c, id), body)
+  const to = await uploadOwner(c)
+  if (!to) return notYours(c)
+  const limit = storageLimitBytes(c.env.MAX_STORAGE_MB_PER_USER)
+  const full = await checkQuota(c.env.DB, bucket, c.get('user'), limit, size)
+  if (full) return c.json(full.body, full.status)
+  await bucket.put(`${to.owner}/${id}`, body)
+  if (to.space) await spaces.recordSpaceObject(c.env.DB, id, to.space, c.get('user'))
+  if (limit !== null) await addUsage(c.env.DB, c.get('user'), size)
   return c.json({ id, size }, 201)
 })
 
@@ -740,7 +788,12 @@ api.get('/blobs/:id', async (c) => {
   if (!bucket) return noAttachments(c)
   const id = c.req.param('id') ?? ''
   if (!ID_RE.test(id)) return c.json({ error: 'invalid_id' }, 400)
-  const object = await bucket.get(blobKey(c, id))
+  let object = await bucket.get(blobKey(c, id))
+  // Not yours: maybe a shared notebook's you're in.
+  if (!object && c.get('via') === 'session') {
+    const space = await spaces.spaceOfObject(c.env.DB, id, c.get('user'))
+    if (space) object = await bucket.get(`${spaces.spaceOwner(space)}/${id}`)
+  }
   if (!object) return c.json({ error: 'not_found' }, 404)
   return new Response(object.body, {
     headers: {
@@ -760,8 +813,7 @@ api.delete('/blobs/:id', needWrite, async (c) => {
   if (!bucket) return noAttachments(c)
   const id = c.req.param('id') ?? ''
   if (!ID_RE.test(id)) return c.json({ error: 'invalid_id' }, 400)
-  await deleteStored(c.env.DB, bucket, c.get('user'), id)
-  await revokeFileSharesOf(c.env.DB, c.get('user'), id.toLowerCase()).catch(() => {})
+  await removeAttachment(c, bucket, id)
   return c.body(null, 204)
 })
 
@@ -771,7 +823,16 @@ api.post('/files', needWrite, async (c) => {
   const bucket = c.env.ATTACHMENTS
   if (!bucket) return noAttachments(c)
   const body = await c.req.json().catch(() => null)
-  const r = await createFile(c.env.DB, bucket, c.get('user'), maxUploadBytes(c.env.MAX_UPLOAD_MB), body)
+  const to = await uploadOwner(c)
+  if (!to) return notYours(c)
+  // The whole file counts from the start, so a large upload can't slip past the limit part by part.
+  const limit = storageLimitBytes(c.env.MAX_STORAGE_MB_PER_USER)
+  const declared = Number.isSafeInteger((body as { size?: unknown } | null)?.size) ? (body as { size: number }).size : 0
+  const full = await checkQuota(c.env.DB, bucket, c.get('user'), limit, declared)
+  if (full) return c.json(full.body, full.status)
+  const r = await createFile(c.env.DB, bucket, to.owner, maxUploadBytes(c.env.MAX_UPLOAD_MB), body)
+  if (r.status === 201 && to.space) await spaces.recordSpaceObject(c.env.DB, (r.body as { id: string }).id, to.space, c.get('user'))
+  if (r.status === 201 && limit !== null) await addUsage(c.env.DB, c.get('user'), declared)
   return c.json(r.body, r.status)
 })
 
@@ -785,7 +846,9 @@ api.put('/files/:id/parts/:n', needWrite, async (c) => {
   const length = c.req.header('Content-Length')
   const size = length && /^\d+$/.test(length) ? Number(length) : NaN
   if (!Number.isSafeInteger(size)) return c.json({ error: 'length_required', message: 'Send each part with a Content-Length header.' }, 411)
-  const r = await putPart(c.env.DB, bucket, c.get('user'), id, n, size, c.req.raw.body)
+  const to = await uploadOwner(c)
+  if (!to) return notYours(c)
+  const r = await putPart(c.env.DB, bucket, to.owner, id, n, size, c.req.raw.body)
   return c.json(r.body, r.status)
 })
 
@@ -794,7 +857,9 @@ api.post('/files/:id/complete', needWrite, async (c) => {
   if (!bucket) return noAttachments(c)
   const id = c.req.param('id') ?? ''
   if (!ID_RE.test(id)) return c.json({ error: 'invalid_id' }, 400)
-  const r = await completeFile(c.env.DB, bucket, c.get('user'), id, await c.req.json().catch(() => null))
+  const to = await uploadOwner(c)
+  if (!to) return notYours(c)
+  const r = await completeFile(c.env.DB, bucket, to.owner, id, await c.req.json().catch(() => null))
   return c.json(r.body, r.status)
 })
 
@@ -803,7 +868,12 @@ api.get('/files/:id', async (c) => {
   if (!bucket) return noAttachments(c)
   const id = c.req.param('id') ?? ''
   if (!ID_RE.test(id)) return c.json({ error: 'invalid_id' }, 400)
-  const r = await getFile(bucket, c.get('user'), id, c.req.header('Range'))
+  let r = await getFile(bucket, c.get('user'), id, c.req.header('Range'))
+  // Not yours: maybe a shared notebook's you're in.
+  if (!(r instanceof Response) && r.status === 404 && c.get('via') === 'session') {
+    const space = await spaces.spaceOfObject(c.env.DB, id, c.get('user'))
+    if (space) r = await getFile(bucket, spaces.spaceOwner(space), id, c.req.header('Range'))
+  }
   return r instanceof Response ? r : c.json(r.body, r.status)
 })
 
@@ -812,8 +882,7 @@ api.delete('/files/:id', needWrite, async (c) => {
   if (!bucket) return noAttachments(c)
   const id = c.req.param('id') ?? ''
   if (!ID_RE.test(id)) return c.json({ error: 'invalid_id' }, 400)
-  await deleteStored(c.env.DB, bucket, c.get('user'), id)
-  await revokeFileSharesOf(c.env.DB, c.get('user'), id.toLowerCase()).catch(() => {})
+  await removeAttachment(c, bucket, id)
   return c.body(null, 204)
 })
 
@@ -821,7 +890,7 @@ api.delete('/files/:id', needWrite, async (c) => {
 api.get('/storage', async (c) => {
   const bucket = c.env.ATTACHMENTS
   if (!bucket) return noAttachments(c)
-  return c.json(await storageInfo(bucket, c.get('user')))
+  return c.json(await storageInfo(c.env.DB, bucket, c.get('user'), storageLimitBytes(c.env.MAX_STORAGE_MB_PER_USER)))
 })
 
 // ---------- Scheduled backups ----------
@@ -1055,6 +1124,9 @@ app.get('/f/:id/data', async (c) => {
 app.route('/api/v1', api)
 app.route('/api', api)
 app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404))
+// Answered by the app's service worker only (streamed saves, src/lib/swDownload.ts). Reaching the
+// server means no worker took it: say so, rather than loading the app in the hidden frame.
+app.all('/__download/*', (c) => c.text('Not found', 404))
 
 // Everything else is the app itself (the Worker runs first for every path, so the share host
 // above can refuse it). Without an ASSETS binding (tests), there is nothing to serve.

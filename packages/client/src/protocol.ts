@@ -184,7 +184,7 @@ export interface CompleteFileBody {
 
 /** GET /storage: what the attachments use in R2. */
 export interface StorageInfo {
-  /** Bytes this user's attachments use (both formats, thumbnails included). */
+  /** Bytes this user's attachments use (both formats, thumbnails included, and files they added to shared notebooks). */
   used: number
   /** Everything in the bucket: all users' attachments and the daily backups. */
   bucket: number
@@ -192,6 +192,8 @@ export interface StorageInfo {
   freeTier: number
   /** True when there were too many objects to count them all; the numbers are then too low. */
   partial: boolean
+  /** The most each person may store (MAX_STORAGE_MB_PER_USER), in bytes; null when there's no limit. */
+  limit: number | null
 }
 
 // ---------------------------------------------------------------- bookmarks
@@ -205,6 +207,10 @@ export interface UnfurlResult {
   siteName?: string
   /** The site's icon, base64; the app turns it into a small PNG and encrypts it. */
   icon?: { type: string; data: string }
+  /** The page's preview image (og:image), base64, when asked for; the app makes a smaller copy and encrypts it. */
+  image?: { type: string; data: string }
+  /** The page's HTML (at most 1 MB), when asked for: the app keeps a cleaned-up, encrypted copy. */
+  page?: string
 }
 
 // ---------------------------------------------------------------- shared links
@@ -394,6 +400,41 @@ export interface RotateSpaceBody {
 export interface SpaceKeyLink {
   version: number
   sealed: string
+}
+
+/** A shared note in a backup: still encrypted, under the space key of `keyVersion`. */
+export interface BackupSpaceItem {
+  id: string
+  ciphertext: string
+  iv: string
+  keyVersion: number
+  createdAt: number
+  updatedAt: number
+}
+
+/** One shared notebook in a backup: everything needed to read it again, nothing in the clear. */
+export interface BackupSpace {
+  id: string
+  /** Its name, color and icon, under the current key. */
+  meta: string
+  keyVersion: number
+  /** The current key, wrapped for the backup's owner (`spacesFor`). */
+  wrappedKey: string
+  /** Older keys, each sealed under the next. */
+  chain: SpaceKeyLink[]
+  /** Its notes outside the trash. */
+  items: BackupSpaceItem[]
+}
+
+/**
+ * Your shared notebooks for a backup (GET /backup/spaces, and the daily backup). The identity
+ * key's private half is wrapped by the data key, so the backup's passphrase opens all of it.
+ */
+export interface SpacesBackup {
+  /** Whose: space keys are wrapped for this address. */
+  spacesFor: string
+  identity: { publicKey: string; wrappedPrivate: string }
+  spaces: BackupSpace[]
 }
 
 /** A shared note as stored, with your own pin, archive and order. */
