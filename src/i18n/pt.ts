@@ -102,6 +102,7 @@ export const pt: Record<MessageKey, string> = {
   'nb.toggleTheme': 'Alternar entre tema claro e escuro',
   'nb.lockNow': 'Bloquear agora',
   'nb.account': 'Conta',
+  'nb.back': "Voltar",
   'nb.changePassphrase': 'Alterar passphrase',
   'nb.signOut': 'Sair',
   'nb.signOutUnsynced': "{n} mudanças ainda não sincronizaram. Sair remove as mudanças deste dispositivo. Sair mesmo assim?",

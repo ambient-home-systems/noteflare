@@ -104,6 +104,7 @@ export const vi: Record<MessageKey, string> = {
   'nb.toggleTheme': 'Đổi giao diện sáng/tối',
   'nb.lockNow': 'Khoá ngay',
   'nb.account': 'Tài khoản',
+  'nb.back': "Quay lại",
   'nb.changePassphrase': 'Đổi passphrase',
   'nb.passkeys': 'Mở khoá bằng passkey…',
   'nb.signOut': 'Đăng xuất',

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Check, Download, FileInput, Fingerprint, FileUp, FolderUp, HardDrive, HardDriveDownload, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, Link2, Lock, LogOut, Menu, Moon, Pencil, Plug, Plus, RefreshCw, Rows3, Search, ShieldCheck, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Download, FileInput, Fingerprint, FileUp, FolderUp, HardDrive, HardDriveDownload, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, Link2, Lock, LogOut, Menu, Moon, Pencil, Plug, Plus, RefreshCw, Rows3, Search, ShieldCheck, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -11,6 +11,7 @@ import { copyNote, emptyNote, isEmptyNote, useNotes, type Note, type NotePatch }
 import { prefersReducedMotion, transition, VT_CLASS, vtName } from '@/lib/motion'
 import { LANGS, useI18n } from '@/i18n'
 import { useTheme } from '@/hooks/useTheme'
+import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { useInstallPrompt } from '@/lib/pwa'
 import { NoteCard, type ReorderHandlers } from './NoteCard'
 import { cardProps, MAX_REVEAL, stableHandlers, type BoardState, type CardHandlers } from '@/lib/cardProps'
@@ -885,6 +886,44 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
   const isNewDraft = !!editing && editing.version === 0 && !store.byId.has(editing.id)
 
+  // The account menu's two lists. Wide screens show them as submenus beside it; on phones there's
+  // no room beside it, so they open in its place, with Back.
+  const narrow = useMediaQuery('(max-width: 639px)')
+  const [menuPanel, setMenuPanel] = useState<'main' | 'import' | 'language'>('main')
+  const currentLang = LANGS.find((l) => l.code === lang)?.name
+  const importItems = (
+    <>
+      <DropdownMenuItem onSelect={() => importer.current?.pickFolder()}>
+        <FolderUp /> {t('nb.importFolder')}
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => importer.current?.pickFiles()}>
+        <FileUp /> {t('nb.importFiles')}
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        onSelect={() => {
+          toast(t('imp.keepHint'))
+          importer.current?.pickFolder()
+        }}
+      >
+        <StickyNote /> {t('nb.importKeep')}
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        onSelect={() => {
+          toast(t('imp.otherHint'))
+          importer.current?.pickFiles()
+        }}
+      >
+        <FileInput /> {t('nb.importOther')}
+      </DropdownMenuItem>
+    </>
+  )
+  const languageItems = LANGS.map((l) => (
+    <DropdownMenuItem key={l.code} onSelect={() => setLang(l.code)} lang={l.code}>
+      <span className="grid size-4 place-items-center">{lang === l.code && <Check />}</span>
+      {l.name}
+    </DropdownMenuItem>
+  ))
+
   return (
     <AttachmentsContext.Provider value={attachmentsState}>
     <IdentityContext.Provider value={identity}>
@@ -980,7 +1019,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 <Lock />
               </Button>
             </Tooltip>
-            <DropdownMenu>
+            <DropdownMenu onOpenChange={(o) => !o && setMenuPanel('main')}>
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
@@ -997,6 +1036,23 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="max-h-[calc(var(--radix-dropdown-menu-content-available-height)-0.5rem)] w-64 overflow-y-auto">
+                {narrow && menuPanel !== 'main' ? (
+                  <>
+                    <DropdownMenuItem
+                      onSelect={(e) => {
+                        e.preventDefault()
+                        setMenuPanel('main')
+                      }}
+                      className="text-muted-foreground"
+                    >
+                      <ChevronLeft /> {t('nb.back')}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel>{menuPanel === 'import' ? t('nb.import') : t('nb.language')}</DropdownMenuLabel>
+                    {menuPanel === 'import' ? importItems : languageItems}
+                  </>
+                ) : (
+                <>
                 <DropdownMenuLabel className="truncate">{email}</DropdownMenuLabel>
                 {/* The sync state in words: on a phone the header only has room for its icon. */}
                 <DropdownMenuItem onSelect={syncNow} className="text-xs text-muted-foreground">
@@ -1004,35 +1060,16 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 </DropdownMenuItem>
 
                 <MenuHeading>{t('menu.data')}</MenuHeading>
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger>
-                    <Import /> {t('nb.import')}
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent>
-                    <DropdownMenuItem onSelect={() => importer.current?.pickFolder()}>
-                      <FolderUp /> {t('nb.importFolder')}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => importer.current?.pickFiles()}>
-                      <FileUp /> {t('nb.importFiles')}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        toast(t('imp.keepHint'))
-                        importer.current?.pickFolder()
-                      }}
-                    >
-                      <StickyNote /> {t('nb.importKeep')}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        toast(t('imp.otherHint'))
-                        importer.current?.pickFiles()
-                      }}
-                    >
-                      <FileInput /> {t('nb.importOther')}
-                    </DropdownMenuItem>
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
+                {narrow ? (
+                  <PanelItem icon={<Import />} label={t('nb.import')} onOpen={() => setMenuPanel('import')} />
+                ) : (
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger>
+                      <Import /> {t('nb.import')}
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>{importItems}</DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                )}
                 <DropdownMenuItem onSelect={() => (flush(), own.flush(), setBackupOpen(true))}>
                   <HardDriveDownload /> {t('nb.backup')}
                 </DropdownMenuItem>
@@ -1069,20 +1106,17 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 )}
 
                 <MenuHeading>{t('menu.app')}</MenuHeading>
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger>
-                    <Languages /> <span className="flex-1">{t('nb.language')}</span>
-                    <span className="text-xs text-muted-foreground" lang={lang}>{LANGS.find((l) => l.code === lang)?.name}</span>
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent>
-                    {LANGS.map((l) => (
-                      <DropdownMenuItem key={l.code} onSelect={() => setLang(l.code)} lang={l.code}>
-                        <span className="grid size-4 place-items-center">{lang === l.code && <Check />}</span>
-                        {l.name}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
+                {narrow ? (
+                  <PanelItem icon={<Languages />} label={t('nb.language')} value={currentLang} onOpen={() => setMenuPanel('language')} />
+                ) : (
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger>
+                      <Languages /> <span className="flex-1">{t('nb.language')}</span>
+                      <span className="text-xs text-muted-foreground" lang={lang}>{currentLang}</span>
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>{languageItems}</DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                )}
                 {(canInstall || needsIosHelp) && (
                   <DropdownMenuItem onSelect={() => (canInstall ? void install() : setIosHelpOpen(true))}>
                     <Download /> {t('nb.install')}
@@ -1106,6 +1140,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                   <DropdownMenuItem onSelect={() => void handleSignOut()}>
                     <LogOut /> {t('nb.signOut')}
                   </DropdownMenuItem>
+                )}
+                </>
                 )}
               </DropdownMenuContent>
             </DropdownMenu>
@@ -1522,5 +1558,21 @@ function PageTitle({ as: Tag, scope, place }: { as: 'h1' | 'h2'; scope: string |
       )}
       <span className="min-w-0 truncate">{place}</span>
     </Tag>
+  )
+}
+
+/** A row that opens a list in the menu's place (phones), with what's chosen now on the right. */
+function PanelItem({ icon, label, value, onOpen }: { icon: ReactNode; label: string; value?: string; onOpen: () => void }) {
+  return (
+    <DropdownMenuItem
+      onSelect={(e) => {
+        e.preventDefault()
+        onOpen()
+      }}
+    >
+      {icon} <span className="flex-1">{label}</span>
+      {value && <span className="text-xs text-muted-foreground">{value}</span>}
+      <ChevronRight className="size-4 text-muted-foreground" />
+    </DropdownMenuItem>
   )
 }

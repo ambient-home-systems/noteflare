@@ -38,6 +38,7 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 ### Fixed
 
 - The iPhone Shortcut steps under Bookmarks → Save links from anywhere match the current Shortcuts app (iOS 27), one tap at a time, with a picture of the finished shortcut: Details in the bottom bar, actions added from Search, the address built in a Text action, and the back arrow to save. The link opens in Safari.
+- On phones, the account menu's Import and Language lists opened off the side of the screen. They now open in the menu's place, with Back.
 - Bookmarks with long titles made the whole page scroll sideways on phones. Titles now wrap to two lines, and a row's actions are in a ⋯ menu on phones.
 - Chrome's tab could crash on a board where a card held tall pictures or video next to other cards.
 - A change the server refused was dropped, and could then be overwritten from another device. It now stays on this device, listed in a banner with Try again, Copy text and Undo my change, and the header says "not saved". A note too large to save is held back instead of being sent.

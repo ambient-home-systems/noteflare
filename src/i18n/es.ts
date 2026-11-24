@@ -104,6 +104,7 @@ export const es: Record<MessageKey, string> = {
   'nb.toggleTheme': 'Cambiar tema claro/oscuro',
   'nb.lockNow': 'Bloquear ahora',
   'nb.account': 'Cuenta',
+  'nb.back': "Atrás",
   'nb.changePassphrase': 'Cambiar la frase de contraseña',
   'nb.passkeys': 'Desbloquear con llave de acceso…',
   'nb.signOut': 'Cerrar sesión',

@@ -104,6 +104,7 @@ export const de: Record<MessageKey, string> = {
   'nb.toggleTheme': 'Helles/dunkles Design wechseln',
   'nb.lockNow': 'Jetzt sperren',
   'nb.account': 'Konto',
+  'nb.back': "Zurück",
   'nb.changePassphrase': 'Passphrase ändern',
   'nb.passkeys': 'Mit Passkey entsperren…',
   'nb.signOut': 'Abmelden',

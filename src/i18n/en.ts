@@ -102,6 +102,7 @@ export const en = {
   'nb.toggleTheme': 'Switch light/dark theme',
   'nb.lockNow': 'Lock now',
   'nb.account': 'Account',
+  'nb.back': "Back",
   'nb.changePassphrase': 'Change passphrase',
   'nb.passkeys': 'Unlock with passkey…',
   'nb.signOut': 'Sign out',
