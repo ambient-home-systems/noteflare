@@ -327,6 +327,7 @@ export const de: Record<MessageKey, string> = {
   'sp.myNotes': "Meine Notizen",
   'sp.new': "Neues geteiltes Notizbuch",
   'sp.newLead': "Seine Notizen werden mit einem Schlüssel verschlüsselt, den nur seine Mitglieder haben. Auch sein Name ist verschlüsselt.",
+  'sp.more': 'Mehr zu {name}',
   'sp.rename': "Notizbuch umbenennen",
   'sp.renameLead': "Alle Mitglieder sehen den neuen Namen und die neue Farbe.",
   'sp.name': "Name",

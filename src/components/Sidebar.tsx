@@ -32,6 +32,7 @@ export function SideRow({
   onClick,
   extra,
   muted,
+  menu,
 }: {
   mark: RowMark
   icon: ReactNode
@@ -40,9 +41,11 @@ export function SideRow({
   onClick: () => void
   extra?: ReactNode
   muted?: boolean
+  /** A ⋯ menu at the row's end: shown on hover or focus (always on touch screens), and while it's open. */
+  menu?: ReactNode
 }) {
   return (
-    <li>
+    <li className={cn(menu && 'group/row relative flex items-center')}>
       <button
         type="button"
         onClick={onClick}
@@ -51,6 +54,7 @@ export function SideRow({
           'relative flex h-9 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:h-11',
           rowMarkClass(mark),
           muted && !mark && 'text-muted-foreground',
+          menu && 'flex-1 pr-9',
         )}
       >
         <span aria-hidden className="grid size-6 shrink-0 place-items-center [&_svg]:size-4">
@@ -60,6 +64,11 @@ export function SideRow({
         {extra}
         {!!count && <span className="ml-auto pl-2 text-xs tabular-nums text-muted-foreground">{count}</span>}
       </button>
+      {menu && (
+        <div className="absolute right-1 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100 has-[[aria-expanded=true]]:opacity-100 [@media(pointer:coarse)]:opacity-100">
+          {menu}
+        </div>
+      )}
     </li>
   )
 }

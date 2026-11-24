@@ -327,6 +327,7 @@ export const vi: Record<MessageKey, string> = {
   'sp.myNotes': "Ghi chú của tôi",
   'sp.new': "Sổ chia sẻ mới",
   'sp.newLead': "Ghi chú trong sổ được mã hoá bằng một khoá chỉ các thành viên có. Tên sổ cũng được mã hoá.",
+  'sp.more': 'Thêm cho {name}',
   'sp.rename': "Đổi tên sổ",
   'sp.renameLead': "Mọi thành viên đều thấy tên và màu mới.",
   'sp.name': "Tên",

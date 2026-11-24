@@ -325,6 +325,7 @@ export const en = {
   'sp.myNotes': "My notes",
   'sp.new': "New shared notebook",
   'sp.newLead': "Its notes are encrypted with a key only its members hold. Its name is encrypted too.",
+  'sp.more': 'More for {name}',
   'sp.rename': "Rename notebook",
   'sp.renameLead': "Everyone in it sees the new name and color.",
   'sp.name': "Name",

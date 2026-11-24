@@ -1,11 +1,12 @@
 import { useEffect, useId, useState, type FormEvent } from 'react'
-import { Check, KeyRound, LogOut, Pencil, Trash2, UserPlus, Users, X } from 'lucide-react'
+import { Check, Ellipsis, KeyRound, LogOut, Pencil, Trash2, UserPlus, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Tooltip } from '@/components/ui/tooltip'
-import { useI18n } from '@/i18n'
+import { t as translate, useI18n } from '@/i18n'
 import { api, ApiError } from '@/lib/api'
 import { fingerprint, NOTE_COLORS, type NoteColor, type SpaceMeta } from '@/lib/crypto'
 import { useIdentity } from '@/lib/identity'
@@ -35,6 +36,80 @@ export function SpaceIcon({ color, className }: { color?: string; className?: st
     >
       <Users />
     </span>
+  )
+}
+
+/**
+ * Leave a shared notebook, or delete it for everyone if it's yours, after asking. Resolves true once
+ * it's done. `onDeparting` hears first, so the board doesn't announce the notebook as gone.
+ */
+export async function exitSpace(space: SpaceView, manager: SpacesManager, onDeparting: (id: string) => void): Promise<boolean> {
+  const name = spaceName(space)
+  const owner = space.info.role === 'owner'
+  const ok = await confirm(
+    owner
+      ? { title: translate('sp.deleteTitle'), message: translate('sp.deleteConfirm', { name }), confirmLabel: translate('sp.delete'), destructive: true }
+      : { title: translate('sp.leaveTitle'), message: translate('sp.leaveConfirm', { name }), confirmLabel: translate('sp.leave'), destructive: true },
+  )
+  if (!ok) return false
+  onDeparting(space.id)
+  try {
+    await (owner ? manager.deleteSpace(space.id) : manager.leave(space.id))
+    toast(owner ? translate('sp.deleted', { name }) : translate('sp.left', { name }))
+    return true
+  } catch {
+    toast.error(navigator.onLine ? translate('sp.failed') : translate('sp.offline'))
+    return false
+  }
+}
+
+/**
+ * A shared notebook's ⋯ menu, on its banner and its row in the sidebar: rename it (and its color),
+ * see its people, and leave it, or delete it if it's yours. Each is left out where it doesn't apply.
+ */
+export function SpaceMenu({
+  space,
+  onRename,
+  onPeople,
+  onExit,
+  variant = 'ghost',
+}: {
+  space: SpaceView
+  /** Undefined when you can't rename it (a viewer, or a notebook that didn't open here). */
+  onRename?: () => void
+  onPeople?: () => void
+  onExit: () => void
+  variant?: 'ghost' | 'outline'
+}) {
+  const { t } = useI18n()
+  const owner = space.info.role === 'owner'
+  const label = t('sp.more', { name: spaceName(space) })
+  return (
+    <DropdownMenu>
+      <Tooltip label={label}>
+        <DropdownMenuTrigger asChild>
+          <Button variant={variant} size="icon-sm" aria-label={label}>
+            <Ellipsis />
+          </Button>
+        </DropdownMenuTrigger>
+      </Tooltip>
+      <DropdownMenuContent align="end" className="w-52">
+        {onRename && (
+          <DropdownMenuItem onSelect={onRename}>
+            <Pencil /> {t('sp.rename')}
+          </DropdownMenuItem>
+        )}
+        {onPeople && (
+          <DropdownMenuItem onSelect={onPeople}>
+            <Users /> {t('sp.peopleButton')}
+          </DropdownMenuItem>
+        )}
+        {(onRename || onPeople) && <DropdownMenuSeparator />}
+        <DropdownMenuItem variant={owner ? 'destructive' : undefined} onSelect={onExit}>
+          {owner ? <Trash2 /> : <LogOut />} {owner ? t('sp.delete') : t('sp.leave')}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -248,17 +323,13 @@ export function SpaceMembersDialog({
     if (!(await confirm({ title: t('sp.removeTitle'), message: t('sp.removeConfirm', { who }), confirmLabel: t('sp.remove'), destructive: true }))) return
     void run(() => manager.removeMember(space.id, who), t('sp.removed', { who }))
   }
-  const leave = async () => {
-    if (!space || !manager) return
-    if (!(await confirm({ title: t('sp.leaveTitle'), message: t('sp.leaveConfirm', { name: spaceName(space) }), confirmLabel: t('sp.leave'), destructive: true }))) return
-    onDeparting(space.id)
-    void run(() => manager.leave(space.id), t('sp.left', { name: spaceName(space) })).then((ok) => ok && onClose())
-  }
-  const destroy = async () => {
-    if (!space || !manager) return
-    if (!(await confirm({ title: t('sp.deleteTitle'), message: t('sp.deleteConfirm', { name: spaceName(space) }), confirmLabel: t('sp.delete'), destructive: true }))) return
-    onDeparting(space.id)
-    void run(() => manager.deleteSpace(space.id), t('sp.deleted', { name: spaceName(space) })).then((ok) => ok && onClose())
+  /** Leave it, or delete it if it's yours (the same as from its ⋯ menu). */
+  const exit = async () => {
+    if (!space || !manager || busy) return
+    setBusy(true)
+    const done = await exitSpace(space, manager, onDeparting)
+    setBusy(false)
+    if (done) onClose()
   }
 
   const roleName = (r: SpaceRole) => t(r === 'owner' ? 'sp.roleOwner' : r === 'editor' ? 'sp.roleEditor' : 'sp.roleViewer')
@@ -406,11 +477,11 @@ export function SpaceMembersDialog({
 
             <DialogFooter className="border-t pt-4 sm:justify-between">
               {owner ? (
-                <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={() => void destroy()} disabled={busy}>
+                <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={() => void exit()} disabled={busy}>
                   <Trash2 /> {t('sp.delete')}
                 </Button>
               ) : (
-                <Button variant="ghost" onClick={() => void leave()} disabled={busy}>
+                <Button variant="ghost" onClick={() => void exit()} disabled={busy}>
                   <LogOut /> {t('sp.leave')}
                 </Button>
               )}

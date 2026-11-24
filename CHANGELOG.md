@@ -47,6 +47,7 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- A shared notebook has a ⋯ menu beside People on its banner, and on its row in the sidebar: Rename notebook, People, and Leave notebook (or Delete notebook, if it's yours). Before, these were only inside the People dialog.
 - Destructive actions ask in the app's own dialog instead of the browser's: a title, what will happen, Cancel, and a button named after the action, red when it deletes something, with focus on Cancel. Deleting one note forever from the trash, from its card or from the editor, now asks first too, naming the note.
 - Notes still open in reading mode, as their card shows them, but one click or tap on the text starts editing where you clicked. It took a double-click before.
 - The note editor: Edit/Preview sits under the title. On phones, Archive, Share, Make a copy, Move to and Move to trash are in a ⋯ menu, so the toolbar fits. Wider screens name the Labels and Category buttons, and Close is back on the toolbar's row. The bookmark dialog names Labels and Category too.

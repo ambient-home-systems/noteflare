@@ -6,7 +6,7 @@ import { useI18n } from '@/i18n'
 import { PROTECTED } from '@/lib/protected'
 import { spaceName } from '@/lib/spaces'
 import type { SpaceView } from '@/lib/sync/spaces'
-import { SpaceIcon } from './SpaceDialogs'
+import { SpaceIcon, SpaceMenu } from './SpaceDialogs'
 import { SideRow, type RowMark } from './Sidebar'
 
 export interface NotebookNavProps {
@@ -18,8 +18,12 @@ export interface NotebookNavProps {
   protectedState: { open: boolean } | null
   /** New shared notebook; null while shared notebooks aren't available (your key isn't ready). */
   onNew: (() => void) | null
-  /** A notebook whose key didn't open here: show who's in it (and let you leave). */
+  /** Who's in a notebook (and, for one whose key didn't open here, the way to leave it). */
   onDetails: (id: string) => void
+  /** Rename a shared notebook and change its color. */
+  onRename: (id: string) => void
+  /** Leave a shared notebook, or delete it if it's yours. */
+  onExit: (id: string) => void
 }
 
 const tile = (icon: ReactNode, className = 'bg-primary/15') => (
@@ -27,7 +31,7 @@ const tile = (icon: ReactNode, className = 'bg-primary/15') => (
 )
 
 /** Your notes, Protected and your shared notebooks, in the sidebar. */
-export function NotebookSidebar({ spaces, active, onPick, protectedState, onNew, onDetails }: NotebookNavProps) {
+export function NotebookSidebar({ spaces, active, onPick, protectedState, onNew, onDetails, onRename, onExit }: NotebookNavProps) {
   const { t } = useI18n()
   // The notebook narrows the place you're in (Notes, Archive…): marked lighter than that place.
   const mark = (id: string | null): RowMark => (active === id ? 'chosen' : undefined)
@@ -61,6 +65,14 @@ export function NotebookSidebar({ spaces, active, onPick, protectedState, onNew,
             label={spaceName(v)}
             muted={!v.meta}
             onClick={() => (v.meta ? onPick(v.id) : onDetails(v.id))}
+            menu={
+              <SpaceMenu
+                space={v}
+                onRename={v.meta && v.info.role !== 'viewer' ? () => onRename(v.id) : undefined}
+                onPeople={() => onDetails(v.id)}
+                onExit={() => onExit(v.id)}
+              />
+            }
             extra={
               v.info.role === 'viewer' ? (
                 <span className="ml-auto text-muted-foreground" title={t('sp.viewOnly')}>

@@ -327,6 +327,7 @@ export const es: Record<MessageKey, string> = {
   'sp.myNotes': "Mis notas",
   'sp.new': "Nuevo cuaderno compartido",
   'sp.newLead': "Sus notas se cifran con una clave que solo tienen sus miembros. Su nombre también se cifra.",
+  'sp.more': 'Más opciones de {name}',
   'sp.rename': "Cambiar nombre del cuaderno",
   'sp.renameLead': "Todos los que están en él ven el nuevo nombre y color.",
   'sp.name': "Nombre",
