@@ -59,6 +59,7 @@ import { BookmarkDialog, type BookmarkDialogMode } from './BookmarkDialog'
 import { CaptureDialog } from './CaptureDialog'
 import { isBookmark, isCategory, isFiled, isNote } from '@/lib/kinds'
 import { copyBookmarkFiles, hasBookmarkFiles } from '@/lib/bookmarkSave'
+import { keepUsedAttachments } from '@/lib/keepAttachments'
 import { useReminderAlerts, withReminders } from '@/lib/reminders'
 
 type View = { kind: 'notes' } | { kind: 'archive' } | { kind: 'trash' } | { kind: 'label'; label: string } | { kind: 'images' } | { kind: 'reminders' } | { kind: 'bookmarks' }
@@ -382,6 +383,21 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     if (own.loading) return
     return onLaunch((a) => launchRef.current(a))
   }, [own.loading])
+
+  // Deleted attachments are kept on the server for a while; keep the ones a note here still uses (another
+  // device may have deleted them while this one had a note using them). Once your notes and shared
+  // notebooks have loaded, and again when Protected opens.
+  const keepItemsRef = useRef<() => Note[]>(() => [])
+  keepItemsRef.current = () => [
+    ...own.items,
+    ...(prot.isOpen ? prot.store.items : []),
+    ...shared.spaces.flatMap((v) => [...(v.snapshot?.notes.values() ?? [])]),
+  ]
+  useEffect(() => {
+    if (own.loading || import.meta.env.VITE_DEMO === '1') return
+    const timer = window.setTimeout(() => void keepUsedAttachments(keepItemsRef.current()), 8000)
+    return () => window.clearTimeout(timer)
+  }, [own.loading, prot.isOpen])
 
   const handleSignOut = async () => {
     flush()

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import worker from '../worker/index'
 import { sqliteD1 } from './helpers/d1'
 import { memoryR2 } from './helpers/r2'
+import { purgeRetired, RETIRE_MS } from '../worker/files'
 
 vi.mock('cloudflare:workers', () => ({ DurableObject: class {} }))
 
@@ -70,14 +71,25 @@ describe('files in shared notebooks', () => {
   })
 
   it('are removed by owners and editors, not viewers, and go with the notebook', async () => {
-    const { call, upload, bucket } = setup()
+    const { call, upload, bucket, db } = setup()
     await upload(EDITOR)
     await call(EDITOR, 'PUT', `/blobs/${THUMB}?space=${SPACE}`, { bytes: new Uint8Array(40) })
 
     await call(VIEWER, 'DELETE', `/blobs/${FILE}`)
-    expect(bucket.objects.has(`space:${SPACE}/${FILE}`)).toBe(true)
+    const retired = () => db.prepare('SELECT owner FROM retired_objects WHERE id = ?').bind(FILE).first()
+    expect(await retired()).toBeNull()
     expect((await call(OWNER, 'DELETE', `/blobs/${FILE}`)).status).toBe(204)
+    // Kept for a while (a member's device may still show it): any member can say so.
+    expect(await retired()).toEqual({ owner: `space:${SPACE}` })
+    expect(((await (await call(VIEWER, 'GET', '/attachments/retired')).json()) as { ids: string[] }).ids).toEqual([FILE])
+    expect(((await (await call(STRANGER, 'GET', '/attachments/retired')).json()) as { ids: string[] }).ids).toEqual([])
+    expect(((await (await call(VIEWER, 'POST', '/attachments/keep', { json: { ids: [FILE] } })).json()) as { kept: number }).kept).toBe(1)
+    expect(await retired()).toBeNull()
+    // Deleted again and not kept: gone after 30 days, with its record.
+    await call(EDITOR, 'DELETE', `/blobs/${FILE}`)
+    await purgeRetired(db as never, bucket as never, Date.now() + RETIRE_MS + 60_000)
     expect(bucket.objects.has(`space:${SPACE}/${FILE}`)).toBe(false)
+    expect(await db.prepare('SELECT 1 FROM space_objects WHERE id = ?').bind(FILE).first()).toBeNull()
 
     expect((await call(OWNER, 'DELETE', `/spaces/${SPACE}`)).status).toBe(204)
     expect([...bucket.objects.keys()]).toEqual([])

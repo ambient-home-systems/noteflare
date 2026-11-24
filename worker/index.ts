@@ -9,7 +9,7 @@ import { versionInfo, type UpdateEnv } from './updates'
 import { notifyLive, notifySpace } from './live'
 import { isRateLimited, rateLimitedBody, RETRY_AFTER_S, type RateLimiter } from './rateLimit'
 import { fetchPictures, unfurl, UnfurlError } from './unfurl'
-import { addUsage, checkQuota, completeFile, createFile, deleteStored, getFile, maxUploadBytes, purgeStaleUploads, putPart, recountUsage, storageInfo, storageLimitBytes } from './files'
+import { addUsage, checkQuota, completeFile, createFile, deleteStored, getFile, keepRetired, maxUploadBytes, purgeRetired, purgeStaleUploads, putPart, recountUsage, retiredIds, retireStored, storageInfo, storageLimitBytes } from './files'
 import { countShareView, publicShare, purgeShares, revokeNoteShares, sharePage, sharePageHeaders, toShareInfo, type ShareRow } from './shares'
 import {
   browserFamily,
@@ -674,8 +674,10 @@ api.delete('/spaces/:id', sessionOnly, async (c) =>
     // Its images and files go with it.
     const bucket = c.env.ATTACHMENTS
     if (r.status < 300 && bucket) {
+      // At once: the whole notebook is gone, so nothing can still use them.
       for (const obj of stored) await deleteStored(c.env.DB, bucket, spaces.spaceOwner(id), obj).catch(() => {})
       await spaces.forgetSpaceObjects(c.env.DB, stored)
+      await c.env.DB.prepare('DELETE FROM retired_objects WHERE owner = ?').bind(spaces.spaceOwner(id)).run().catch(() => {})
     }
     return r
   }),
@@ -755,13 +757,13 @@ const notYours = (c: Ctx) => c.json({ error: 'forbidden', message: 'Only owners 
 
 /** Remove an attachment: yours, or a shared notebook's you can edit. */
 async function removeAttachment(c: Ctx, bucket: R2Bucket, id: string) {
-  await deleteStored(c.env.DB, bucket, c.get('user'), id)
+  // Kept for a while, in case a note on another device still uses it (see retireStored).
+  await retireStored(c.env.DB, bucket, c.get('user'), id)
   await recountUsage(c.env.DB, c.get('user'))
   await revokeFileSharesOf(c.env.DB, c.get('user'), id.toLowerCase()).catch(() => {})
   const space = c.get('via') === 'session' ? await spaces.spaceOfObject(c.env.DB, id, c.get('user'), true) : null
   if (space) {
-    await deleteStored(c.env.DB, bucket, spaces.spaceOwner(space), id)
-    await spaces.forgetSpaceObjects(c.env.DB, [id.toLowerCase()])
+    await retireStored(c.env.DB, bucket, spaces.spaceOwner(space), id)
   }
 }
 const noAttachments = (c: Ctx) =>
@@ -892,6 +894,19 @@ api.delete('/files/:id', needWrite, async (c) => {
   if (!ID_RE.test(id)) return c.json({ error: 'invalid_id' }, 400)
   await removeAttachment(c, bucket, id)
   return c.body(null, 204)
+})
+
+// Deleted attachments still kept (see retireStored): yours, and your shared notebooks'. The app
+// checks them against its notes and keeps the ones a note still uses, without saying which.
+const attachmentOwners = async (c: Ctx) => [c.get('user'), ...(await spaces.listSpaces(c.env.DB, c.get('user'))).map((s) => spaces.spaceOwner(s.id))]
+api.get('/attachments/retired', sessionOnly, async (c) => c.json({ ids: await retiredIds(c.env.DB, await attachmentOwners(c)).catch(() => []) }))
+api.post('/attachments/keep', sessionOnly, async (c) => {
+  const body = await c.req.json<{ ids?: unknown }>().catch(() => null)
+  const ids = Array.isArray(body?.ids) ? body.ids.filter((i): i is string => typeof i === 'string' && ID_RE.test(i)).slice(0, 500) : null
+  if (!ids) return c.json({ error: 'bad_request' }, 400)
+  const kept = await keepRetired(c.env.DB, await attachmentOwners(c), ids)
+  if (kept) await recountUsage(c.env.DB, c.get('user'))
+  return c.json({ kept })
 })
 
 /** What the attachments take in R2, for the storage meter. */
@@ -1197,6 +1212,7 @@ export default {
     await purgeFileShares(env.DB).catch(() => {})
     await spaces.purgeSpaceTrash(env.DB).catch(() => {})
     if (env.ATTACHMENTS) await purgeStaleUploads(env.DB, env.ATTACHMENTS).catch(() => {})
+    if (env.ATTACHMENTS) await purgeRetired(env.DB, env.ATTACHMENTS).catch(() => {})
     await runScheduledBackups(env)
   },
 } satisfies ExportedHandler<Env>

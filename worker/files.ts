@@ -65,7 +65,7 @@ async function sharedUploads(db: D1Database, user: string): Promise<number> {
     .prepare(
       `SELECT COALESCE(SUM(f.size), 0) AS bytes FROM space_objects o
        JOIN files f ON f.id = o.id AND f.user_id = 'space:' || o.space_id
-       WHERE o.created_by = ?`,
+       WHERE o.created_by = ? AND NOT EXISTS (SELECT 1 FROM retired_objects r WHERE r.owner = f.user_id AND r.id = f.id)`,
     )
     .bind(user)
     .first<{ bytes: number }>()
@@ -74,9 +74,19 @@ async function sharedUploads(db: D1Database, user: string): Promise<number> {
 }
 
 /** Count what a person's attachments take now, and keep the count. */
+/** Bytes of your deleted attachments still kept: they don't count against your limit. */
+async function retiredBytes(db: D1Database, owner: string): Promise<number> {
+  const r = await db
+    .prepare('SELECT COALESCE(SUM(size), 0) AS bytes FROM retired_objects WHERE owner = ?')
+    .bind(owner)
+    .first<{ bytes: number }>()
+    .catch(() => null)
+  return r?.bytes ?? 0
+}
+
 async function countUsage(db: D1Database, bucket: R2Bucket, user: string, now: number) {
-  const [own, shared] = await Promise.all([totalSize(bucket, `${user}/`), sharedUploads(db, user)])
-  const bytes = own.bytes + shared
+  const [own, shared, retired] = await Promise.all([totalSize(bucket, `${user}/`), sharedUploads(db, user), retiredBytes(db, user)])
+  const bytes = Math.max(0, own.bytes - retired) + shared
   await db
     .prepare('INSERT INTO storage_usage (user_id, bytes, counted_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET bytes = excluded.bytes, counted_at = excluded.counted_at')
     .bind(user, bytes, now)
@@ -259,7 +269,66 @@ export async function getFile(bucket: R2Bucket, user: string, id: string, range:
   return new Response(object.body, { status: wanted ? 206 : 200, headers })
 }
 
-/** Remove an attachment of either format, and any upload of it still in progress. */
+/** How long a deleted attachment is kept before it's removed for good, unless a device says it's still used. */
+export const RETIRE_MS = 30 * 24 * 60 * 60 * 1000
+
+/**
+ * Delete an attachment from the app: kept (still encrypted, still readable) for RETIRE_MS, in case a
+ * note on another device still uses it, then removed by the cron. An upload still in progress, or
+ * an object that isn't there, goes at once.
+ */
+export async function retireStored(db: D1Database, bucket: R2Bucket, owner: string, id: string, now = Date.now()) {
+  const key = id.toLowerCase()
+  const r = await row(db, owner, key).catch(() => null)
+  if (r?.state === 'uploading') return deleteStored(db, bucket, owner, key)
+  const object = await bucket.head(objectKey(owner, key))
+  if (!object) return deleteStored(db, bucket, owner, key)
+  try {
+    await db
+      .prepare('INSERT INTO retired_objects (owner, id, size, retired_at) VALUES (?, ?, ?, ?) ON CONFLICT (owner, id) DO NOTHING')
+      .bind(owner, key, object.size, now)
+      .run()
+  } catch {
+    await deleteStored(db, bucket, owner, key) // before the table exists: delete as before
+  }
+}
+
+/** The deleted attachments still kept for these owners (you, and the shared notebooks you're in). */
+export async function retiredIds(db: D1Database, owners: string[]): Promise<string[]> {
+  if (!owners.length) return []
+  const { results } = await db
+    .prepare(`SELECT DISTINCT id FROM retired_objects WHERE owner IN (${owners.map(() => '?').join(',')})`)
+    .bind(...owners)
+    .all<{ id: string }>()
+  return results.map((r) => r.id)
+}
+
+/** A device still uses these: keep them. Returns how many were kept. */
+export async function keepRetired(db: D1Database, owners: string[], ids: string[]): Promise<number> {
+  if (!owners.length || !ids.length) return 0
+  const r = await db
+    .prepare(`DELETE FROM retired_objects WHERE owner IN (${owners.map(() => '?').join(',')}) AND id IN (${ids.map(() => '?').join(',')})`)
+    .bind(...owners, ...ids.map((i) => i.toLowerCase()))
+    .run()
+  return r.meta.changes ?? 0
+}
+
+/** Daily: remove deleted attachments nobody said they still use within RETIRE_MS. */
+export async function purgeRetired(db: D1Database, bucket: R2Bucket, now = Date.now()) {
+  const { results } = await db
+    .prepare('SELECT owner, id FROM retired_objects WHERE retired_at < ? LIMIT 500')
+    .bind(now - RETIRE_MS)
+    .all<{ owner: string; id: string }>()
+  for (const r of results) {
+    await deleteStored(db, bucket, r.owner, r.id).catch(() => {})
+    await db.prepare('DELETE FROM retired_objects WHERE owner = ? AND id = ?').bind(r.owner, r.id).run()
+    // A shared notebook's file: its record of who added it goes too.
+    if (r.owner.startsWith('space:')) await db.prepare('DELETE FROM space_objects WHERE id = ?').bind(r.id).run().catch(() => {})
+  }
+  return results.length
+}
+
+/** Remove an attachment of either format at once, and any upload of it still in progress. */
 export async function deleteStored(db: D1Database, bucket: R2Bucket, user: string, id: string) {
   const r = await row(db, user, id.toLowerCase()).catch(() => null) // the table may not exist yet
   const key = objectKey(user, id.toLowerCase())

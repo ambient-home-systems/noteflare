@@ -225,4 +225,7 @@ export const api = {
   deleteFile: (id: string) => raw(`/files/${id}`, { method: 'DELETE' }).then(() => undefined),
   storage: () =>
     import.meta.env.VITE_DEMO === '1' ? Promise.reject(new ApiError(404, { error: 'not_in_demo' })) : req<StorageInfo>('/storage'),
+  /** Deleted attachments the server still keeps (yours and your shared notebooks'), and keeping the ones a note uses. */
+  retiredAttachments: () => req<{ ids: string[] }>('/attachments/retired'),
+  keepAttachments: (ids: string[]) => req<{ kept: number }>('/attachments/keep', { method: 'POST', body: JSON.stringify({ ids }) }),
 }

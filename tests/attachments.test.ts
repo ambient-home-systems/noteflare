@@ -170,6 +170,10 @@ describe('attachment routes', () => {
         const value = objects.get(key)
         return value ? { body: value, size: value.byteLength } : null
       },
+      head: async (key: string) => {
+        const value = objects.get(key)
+        return value ? { size: value.byteLength } : null
+      },
       delete: async (key: string) => void objects.delete(key),
     }
   }
