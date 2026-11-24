@@ -50,6 +50,14 @@ export interface NotePayload {
   parentId?: string
   /** A category's place among its siblings, once they've been put in order by hand; without it, by name. */
   order?: number
+  /**
+   * `yjs` once a note in a shared notebook has been edited live: its title and body are then kept
+   * as a live document (encrypted updates beside the item), and these fields are its text as last
+   * saved. Absent for an ordinary note.
+   */
+  format?: string
+  /** For a live note: a fingerprint of the title and body the live document saved, to tell its own saves from other edits. */
+  yhash?: string
   /** A bookmark's link and details (kind `bookmark`): `title` is its title, `body` your notes about it. */
   bookmark?: BookmarkFields
   /**
@@ -94,6 +102,8 @@ const KNOWN_FIELDS: ReadonlySet<string> = new Set([
   'icon',
   'parentId',
   'order',
+  'format',
+  'yhash',
   'bookmark',
 ])
 
@@ -247,6 +257,8 @@ export async function decryptPayload(key: CryptoKey, aad: string, ciphertext: st
     ...textField('icon', raw.icon, 32),
     ...textField('parentId', raw.parentId, 64),
     ...orderField(raw.order),
+    ...textField('format', raw.format, 16),
+    ...textField('yhash', raw.yhash, 32),
     ...bookmarkField(raw.bookmark),
     ...extraField(extra),
   }
@@ -267,6 +279,8 @@ export function notePayload(n: NotePayload): NotePayload {
     ...textField('icon', n.icon, 32),
     ...textField('parentId', n.parentId, 64),
     ...orderField(n.order),
+    ...textField('format', n.format, 16),
+    ...textField('yhash', n.yhash, 32),
     ...bookmarkField(n.bookmark),
     ...extraField(n.extra),
   }

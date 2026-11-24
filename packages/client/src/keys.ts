@@ -164,11 +164,12 @@ export const spaceItemAad = (spaceId: string, id: string) => `space:${spaceId}:i
 export const spaceMetaAad = (spaceId: string) => `space:${spaceId}:meta`
 
 /**
- * A shared note, encrypted under its space's key. It carries `format: "text"`: its text is the
- * whole note, as today; a later version may switch a note to a live-editing format.
+ * A shared note, encrypted under its space's key. It carries `format`: `text` while its text is the
+ * whole note, `yjs` once it has been edited live (its title and body are then its live document's
+ * text as last saved; see src/lib/live).
  */
 export function encryptSpaceItem(spaceKey: CryptoKey, spaceId: string, id: string, payload: NotePayload) {
-  return encryptPayload(spaceKey, spaceItemAad(spaceId, id), { ...payload, extra: { format: 'text', ...payload.extra } })
+  return encryptPayload(spaceKey, spaceItemAad(spaceId, id), { ...payload, format: payload.format ?? 'text' })
 }
 
 export function decryptSpaceItem(spaceKey: CryptoKey, spaceId: string, id: string, ciphertext: string, iv: string): Promise<NotePayload> {
