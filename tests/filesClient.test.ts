@@ -202,9 +202,11 @@ describe('pausing and finishing an upload later', { timeout: 20_000 }, () => {
     gate.pause()
     const controller = new AbortController()
     const done = uploadFile(key, big(), { gate, signal: controller.signal }, s.deps)
-    await new Promise((r) => setTimeout(r, 30))
+    // Once the upload exists on the server (however long the key and header take here), cancel it.
+    while (!s.files.size) await new Promise((r) => setTimeout(r, 5))
     controller.abort()
     await expect(done).rejects.toMatchObject({ name: 'AbortError' })
+    // Nothing was sent, and what the server started is deleted.
     expect(s.log).toEqual(['delete'])
   })
 
