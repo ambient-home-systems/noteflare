@@ -4,6 +4,7 @@ import { browserFamily, purgeFileShares, TICKET_MS } from '../worker/fileShares'
 import { createFileKey, decryptFile, decryptFileHeader, encryptFile, encryptFileHeader, wrapFileKey } from '../src/lib/crypto'
 import { fileShareUrl, openFileShareKey, openOwnerKey, sealFileShare } from '../src/lib/fileShare'
 import type { FileShareInfo, PublicFileShare, ShareEvent } from '../shared/types'
+import { downloadCount, endOfDay } from '../src/components/FileShareDialog'
 import { sqliteD1 } from './helpers/d1'
 import { memoryR2 } from './helpers/r2'
 
@@ -104,6 +105,28 @@ describe('file links', () => {
     // Raising the limit opens it again.
     expect((await s.call('PATCH', `/api/file-shares/${id}`, { json: { maxDownloads: 3 } })).status).toBe(200)
     expect((await s.call('POST', `/f/${id}/start`)).status).toBe(200)
+  })
+
+  it('takes any date up to a year ahead and any download count up to 10,000, and nothing outside them', async () => {
+    const s = await setup()
+    const status = async (o: { expiresAt: number | null; maxDownloads: number | null }) => (await s.share(o)).res.status
+    expect(await status({ expiresAt: Date.now() + 200 * 86400_000, maxDownloads: 37 })).toBe(201)
+    expect(await status({ expiresAt: null, maxDownloads: 10_000 })).toBe(201)
+    expect(await status({ expiresAt: Date.now() + 367 * 86400_000, maxDownloads: null })).toBe(400)
+    expect(await status({ expiresAt: null, maxDownloads: 10_001 })).toBe(400)
+    expect(await status({ expiresAt: null, maxDownloads: 0 })).toBe(400)
+    expect(await status({ expiresAt: null, maxDownloads: 2.5 })).toBe(400)
+  })
+
+  it('reads a picked day and a typed count the way the dialog does', () => {
+    const now = new Date(2026, 10, 24, 10, 0).getTime()
+    expect(endOfDay('2026-11-24', now)).toBe(new Date(2026, 10, 24, 23, 59, 59, 999).getTime())
+    expect(endOfDay('2026-12-31', now)).toBe(new Date(2026, 11, 31, 23, 59, 59, 999).getTime())
+    expect(endOfDay('2026-11-23', now)).toBeNull()
+    expect(endOfDay('2028-01-01', now)).toBeNull()
+    expect(endOfDay('', now)).toBeNull()
+    expect(downloadCount('25')).toBe(25)
+    for (const bad of ['0', '-1', '2.5', '10001', 'abc', '']) expect(downloadCount(bad), bad).toBeNull()
   })
 
   it('stops at its expiry, can be extended, and is purged once expired', async () => {

@@ -621,13 +621,44 @@ function useLoaded(load: (() => Promise<string>) | null, deps: unknown[]) {
   return { ...state, retry }
 }
 
-/** An image attachment, shown whole. */
-export function AttachmentImage({ id, v2 = false, alt, width, height }: { id: string; v2?: boolean; alt?: string; width?: number; height?: number }) {
+/** An image attachment, shown whole. `overlay` (a share button) sits on top of it once it's shown. */
+export function AttachmentImage({ id, v2 = false, alt, width, height, overlay }: { id: string; v2?: boolean; alt?: string; width?: number; height?: number; overlay?: ReactNode }) {
   const dek = useAttachments()?.dek
   const { url, failure, retry } = useLoaded(dek ? () => mediaUrl(dek, { id, v2 }) : null, [dek, id, v2])
   if (!dek) return <ImagePlaceholder state="undecryptable" alt={alt} width={width} height={height} />
-  if (url) return <img src={url} alt={alt ?? ''} draggable={false} width={width} height={height} />
+  if (url) {
+    const img = <img src={url} alt={alt ?? ''} draggable={false} width={width} height={height} />
+    return overlay ? (
+      <span className="group/media relative inline-block max-w-full align-bottom">
+        {img}
+        {overlay}
+      </span>
+    ) : (
+      img
+    )
+  }
   return <ImagePlaceholder state={failure ?? 'loading'} alt={alt} width={width} height={height} onRetry={retry} />
+}
+
+/** Share an image in a note by link, from a button on its corner (shown on hover, always on touch screens). */
+function ShareMediaButton({ id, name }: { id: string; name?: string }) {
+  const { t } = useI18n()
+  const share = useFileShare()
+  if (!share) return null
+  return (
+    <button
+      type="button"
+      aria-label={t('fs.shareImage')}
+      title={t('fs.shareImage')}
+      onClick={(e) => {
+        e.stopPropagation()
+        share({ id, name: name || t('fs.image') })
+      }}
+      className="absolute top-2 right-2 grid size-8 place-items-center rounded-full bg-black/60 text-white opacity-0 backdrop-blur-sm transition-opacity outline-none group-hover/media:opacity-100 focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-white/70 [@media(hover:none)]:opacity-100"
+    >
+      <Share2 className="size-4" aria-hidden />
+    </button>
+  )
 }
 
 /**
@@ -636,16 +667,32 @@ export function AttachmentImage({ id, v2 = false, alt, width, height }: { id: st
  * badge and plays while the pointer is over it. In a note it plays on its own, unless the
  * system asks for reduced motion; then it waits for a click.
  */
-export function AttachmentMedia({ src, alt, preview = false }: { src: string; alt?: string; preview?: boolean }) {
+export function AttachmentMedia({ src, alt, preview = false, shareable = false }: { src: string; alt?: string; preview?: boolean; shareable?: boolean }) {
   const ref = attachmentRef(src)
   const size = attachmentSize(src)
   const motion = attachmentMotion(src)
   if (!ref) return null
-  if (!motion) return <AttachmentImage id={ref.id} v2={ref.v2} alt={alt} width={size?.w} height={size?.h} />
-  return <MovingMedia src={src} motion={motion} alt={alt} size={size} preview={preview} />
+  // In a note (not on a card), an image in the chunked format can be shared by link, like a file.
+  const overlay = shareable && !preview && ref.v2 ? <ShareMediaButton id={ref.id} name={alt} /> : undefined
+  if (!motion) return <AttachmentImage id={ref.id} v2={ref.v2} alt={alt} width={size?.w} height={size?.h} overlay={overlay} />
+  return <MovingMedia src={src} motion={motion} alt={alt} size={size} preview={preview} overlay={overlay} />
 }
 
-function MovingMedia({ src, motion, alt, size, preview }: { src: string; motion: Motion; alt?: string; size: { w: number; h: number } | null; preview: boolean }) {
+function MovingMedia({
+  src,
+  motion,
+  alt,
+  size,
+  preview,
+  overlay,
+}: {
+  src: string
+  motion: Motion
+  alt?: string
+  size: { w: number; h: number } | null
+  preview: boolean
+  overlay?: ReactNode
+}) {
   const { t } = useI18n()
   const dek = useAttachments()?.dek
   const [playing, setPlaying] = useState(() => !preview && !prefersReducedMotion())
@@ -658,7 +705,7 @@ function MovingMedia({ src, motion, alt, size, preview }: { src: string; motion:
 
   if (!dek) return <ImagePlaceholder state="undecryptable" alt={alt} width={size?.w} height={size?.h} />
   return (
-    <span data-media className="relative block overflow-hidden rounded-md bg-foreground/[0.07]" style={box} {...hover}>
+    <span data-media className="group/media relative block overflow-hidden rounded-md bg-foreground/[0.07]" style={box} {...hover}>
       {motion === 'video' && playing && full.url ? (
         <video
           src={full.url}
@@ -704,6 +751,7 @@ function MovingMedia({ src, motion, alt, size, preview }: { src: string; motion:
           className="absolute inset-0 cursor-pointer"
         />
       )}
+      {overlay}
     </span>
   )
 }

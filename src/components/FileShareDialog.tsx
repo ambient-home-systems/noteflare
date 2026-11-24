@@ -12,7 +12,7 @@ import { shareOrigin } from '@/lib/share'
 import { shortDate } from '@/lib/time'
 import { useVault } from '@/lib/vault'
 import { useI18n } from '@/i18n'
-import type { FileShareInfo } from '../../shared/types'
+import { MAX_SHARE_DOWNLOADS, type FileShareInfo } from '../../shared/types'
 
 /** The file a share dialog is for: its id (format v2) and the name to show. */
 export interface ShareableFile {
@@ -24,10 +24,31 @@ export interface ShareableFile {
 export const FileShareContext = createContext<((file: ShareableFile) => void) | null>(null)
 export const useFileShare = () => useContext(FileShareContext)
 
-type Expiry = 'hour' | '1' | '7' | '30' | 'never'
-type Limit = 'none' | '1' | '5' | '10'
+type Expiry = 'hour' | '1' | '7' | '30' | 'never' | 'date'
+type Limit = 'none' | '1' | '5' | '10' | 'custom'
 const HOUR = 3600_000
 const DAY = 24 * HOUR
+/** The furthest a link can expire; the Worker refuses later dates. */
+const MAX_DAYS = 365
+
+/** A date as the date field writes it (local time), `days` from today. */
+function dayInput(days: number): string {
+  const d = new Date()
+  d.setDate(d.getDate() + days)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+/** The end of a picked day, in local time; null when it isn't a date from today to a year ahead. Exported for tests. */
+export function endOfDay(value: string, now = Date.now()): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!m) return null
+  const end = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59, 999).getTime()
+  return end > now && end <= now + (MAX_DAYS + 1) * DAY ? Math.min(end, now + MAX_DAYS * DAY) : null
+}
+/** A typed download count, when it's a whole number the Worker takes. Exported for tests. */
+export function downloadCount(value: string): number | null {
+  const n = Number(value)
+  return /^\d+$/.test(value.trim()) && n >= 1 && n <= MAX_SHARE_DOWNLOADS ? n : null
+}
 
 async function copy(text: string, done: string) {
   try {
@@ -44,6 +65,8 @@ export function FileShareDialog({ file, onOpenChange }: { file: ShareableFile | 
   const { dek } = useVault()
   const [expiry, setExpiry] = useState<Expiry>('7')
   const [limit, setLimit] = useState<Limit>('none')
+  const [date, setDate] = useState(() => dayInput(14))
+  const [count, setCount] = useState('3')
   const [password, setPassword] = useState('')
   const [message, setMessage] = useState('')
   const [made, setMade] = useState<{ url: string; password: boolean } | null>(null)
@@ -56,6 +79,8 @@ export function FileShareDialog({ file, onOpenChange }: { file: ShareableFile | 
     setMade(null)
     setExpiry('7')
     setLimit('none')
+    setDate(dayInput(14))
+    setCount('3')
     setPassword('')
     setMessage('')
     api
@@ -64,15 +89,18 @@ export function FileShareDialog({ file, onOpenChange }: { file: ShareableFile | 
       .catch(() => setLinks([]))
   }, [file])
 
+  const badDate = expiry === 'date' && endOfDay(date) === null
+  const badCount = limit === 'custom' && downloadCount(count) === null
+
   const create = async () => {
-    if (!file || !dek) return
+    if (!file || !dek || badDate || badCount) return
     setBusy(true)
     try {
       const now = Date.now()
-      const expiresAt = expiry === 'never' ? null : now + (expiry === 'hour' ? HOUR : Number(expiry) * DAY)
+      const expiresAt = expiry === 'never' ? null : expiry === 'date' ? endOfDay(date, now) : now + (expiry === 'hour' ? HOUR : Number(expiry) * DAY)
       const res = await createFileShareLink(dek, file.id, shareOrigin(), {
         expiresAt,
-        maxDownloads: limit === 'none' ? null : Number(limit),
+        maxDownloads: limit === 'none' ? null : limit === 'custom' ? downloadCount(count) : Number(limit),
         password: password || undefined,
         message: message || undefined,
       })
@@ -108,6 +136,7 @@ export function FileShareDialog({ file, onOpenChange }: { file: ShareableFile | 
           <span className="text-sm font-medium">{t('share.expires')}</span>
           <Segmented
             label={t('share.expires')}
+            className="max-sm:text-xs"
             value={expiry}
             onChange={setExpiry}
             options={[
@@ -116,13 +145,28 @@ export function FileShareDialog({ file, onOpenChange }: { file: ShareableFile | 
               { value: '7', label: t('share.day7') },
               { value: '30', label: t('share.day30') },
               { value: 'never', label: t('share.never') },
+              { value: 'date', label: t('fs.pickDate') },
             ]}
           />
+          {expiry === 'date' && (
+            <Input
+              type="date"
+              aria-label={t('fs.expiryDate')}
+              min={dayInput(0)}
+              max={dayInput(MAX_DAYS)}
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              aria-invalid={!badDate ? undefined : true}
+              className="w-auto justify-self-start"
+            />
+          )}
+          {badDate && <span className="text-xs text-destructive">{t('fs.dateRange')}</span>}
         </div>
         <div className="grid gap-1.5">
           <span className="text-sm font-medium">{t('fs.limit')}</span>
           <Segmented
             label={t('fs.limit')}
+            className="max-sm:text-xs"
             value={limit}
             onChange={setLimit}
             options={[
@@ -130,8 +174,24 @@ export function FileShareDialog({ file, onOpenChange }: { file: ShareableFile | 
               { value: '1', label: '1' },
               { value: '5', label: '5' },
               { value: '10', label: '10' },
+              { value: 'custom', label: t('fs.otherCount') },
             ]}
           />
+          {limit === 'custom' && (
+            <Input
+              type="number"
+              inputMode="numeric"
+              aria-label={t('fs.downloadCount')}
+              min={1}
+              max={MAX_SHARE_DOWNLOADS}
+              step={1}
+              value={count}
+              onChange={(e) => setCount(e.target.value)}
+              aria-invalid={!badCount ? undefined : true}
+              className="w-32 justify-self-start"
+            />
+          )}
+          {badCount && <span className="text-xs text-destructive">{t('fs.countRange', { max: MAX_SHARE_DOWNLOADS.toLocaleString() })}</span>}
         </div>
         <label className="grid gap-1.5">
           <span className="text-sm font-medium">{t('fs.password')}</span>
@@ -184,7 +244,7 @@ export function FileShareDialog({ file, onOpenChange }: { file: ShareableFile | 
           </div>
         )}
         <DialogFooter className="mt-1">
-          <Button onClick={() => void create()} disabled={busy || !dek}>
+          <Button onClick={() => void create()} disabled={busy || !dek || badDate || badCount}>
             <Link2 />
             {busy ? t('share.creating') : t('share.create')}
           </Button>
