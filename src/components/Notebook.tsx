@@ -1386,7 +1386,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       <NavDrawer open={drawerOpen} onOpenChange={setDrawerOpen}>
         {sidebarContent}
       </NavDrawer>
-      <main className="min-w-0 flex-1 pt-6 pb-32">
+      {/* Room at the bottom so the last card scrolls clear of the New note button, and of the selection bar (two rows on phones). */}
+      <main className="min-w-0 flex-1 pt-6 pb-[calc(8.5rem+env(safe-area-inset-bottom))]">
         {activeSpace && <SpaceBanner space={activeSpace} me={email ?? ''} onPeople={() => setMembersOf(activeSpace.id)} />}
         {inProtected && <ProtectedBanner onLock={() => pickNotebook(null)} />}
         <RejectedChanges
