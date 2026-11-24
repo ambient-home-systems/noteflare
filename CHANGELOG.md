@@ -56,6 +56,8 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- A note open in the editor didn't show changes made to it elsewhere (on another device whose connection was down, through the API or the iPhone Shortcut), and the next keystroke saved over them. The open note now takes them in as they arrive, merged with what you're typing, and your cursor stays where it was.
+- Merging a category edited on two devices lost its place in your own order.
 - A deleted picture or file could be lost for a copy of its note that another device hadn't synced yet. Deleted attachments are now kept, still encrypted, for 30 days, and a device whose notes still use one keeps it; the rest are removed after that. They don't count against the storage limit meanwhile.
 - The iPhone Shortcut steps under Bookmarks → Save links from anywhere match the current Shortcuts app (iOS 27), one tap at a time, with a picture of the finished shortcut: Details in the bottom bar, actions added from Search, the address built in a Text action, and the back arrow to save. The link opens in Safari.
 - On phones, the account menu's Import and Language lists opened off the side of the screen. They now open in the menu's place, with Back.

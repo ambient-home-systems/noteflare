@@ -30,9 +30,9 @@ import { freshNotes, type ParsedNote } from '../importMarkdown'
 import { buildCategories, planCategoryImport } from '../categories'
 import { isBookmark, isCategory, isNote } from '../kinds'
 import { freshBookmarks } from '../bookmarks'
-import { contentChanged, emptyNote, localRow, sameContent, toPayload, type Note, type NotePatch } from '../noteModel'
+import { contentChanged, emptyNote, localRow, mergeSide, sameContent, toPayload, type Note, type NotePatch } from '../noteModel'
 import type { LocalStore, OutboxEntry, Refusal } from './localStore'
-import { mergeNotes, type MergeSide } from './merge'
+import { mergeNotes } from './merge'
 
 export interface SyncApi {
   /** One page when `page` is given (see GET /notes), else everything changed since `since`. */
@@ -691,7 +691,7 @@ export class NoteSync {
 
     // Both devices changed the note: try a three-way merge from the version both started at.
     const base = sent.base ? await this.decryptRow(sent.base) : null
-    const merged = local && base ? mergeNotes(sideOf(base), sideOf(local), sideOf(server)) : null
+    const merged = local && base ? mergeNotes(mergeSide(base), mergeSide(local), mergeSide(server)) : null
     if (local && merged) {
       const note: Note = { ...server, ...merged }
       this.setNotes((m) => new Map(m).set(note.id, note))
@@ -907,28 +907,6 @@ export class NoteSync {
       console.warn('Could not decrypt note', row.id)
       return null
     }
-  }
-}
-
-function sideOf(n: Note): MergeSide {
-  return {
-    title: n.title,
-    body: n.body,
-    color: n.color,
-    labels: n.labels,
-    pinned: n.pinned,
-    archived: n.archived,
-    trashedAt: n.trashedAt,
-    position: n.position,
-    reminder: n.reminder,
-    importedCreatedAt: n.importedCreatedAt,
-    importedUpdatedAt: n.importedUpdatedAt,
-    kind: n.kind,
-    category: n.category,
-    icon: n.icon,
-    parentId: n.parentId,
-    bookmark: n.bookmark,
-    extra: n.extra,
   }
 }
 

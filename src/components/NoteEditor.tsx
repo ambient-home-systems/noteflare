@@ -22,6 +22,7 @@ import { CategoryIcon } from './CategoryIcon'
 import type { Categories } from '@/lib/categories'
 import { ImagePlaceholder } from './ImagePlaceholder'
 import { LiveCarets, personColor } from './LiveCarets'
+import { useFollowNote } from '@/lib/followNote'
 import { useLiveNote, type LiveTarget } from '@/lib/live/useLiveNote'
 import type { LiveStatus, Peer } from '@/lib/live/liveDoc'
 import { colorVar } from './noteColors'
@@ -45,14 +46,18 @@ interface Props {
   onClose: (note: Note) => void
   onDeleteForever: (id: string) => void
   onCopy: (note: Note) => void
+  /** The note as the notebook has it now: a change made elsewhere while it's open shows up here (src/lib/followNote.ts). */
+  current?: Note
+  /** Keep text that couldn't be merged, as a note of its own. */
+  conflictCopy?: (title: string, body: string) => void
   /** Edited live with the other apps that have the note open: others in a shared notebook, or your other devices (see src/lib/live). */
-  live?: (LiveTarget & { conflictCopy: (title: string, body: string) => void }) | null
+  live?: Omit<LiveTarget, 'current'> | null
 }
 
 /** Existing notes with text open in reading mode; new and empty ones open for typing. */
 const opensInPreview = (note: Note | null) => !!note?.body && note.version > 0
 
-export function NoteEditor({ note, transitionName, allLabels, categories, onCreateCategory, saveState, onSave, onClose, onDeleteForever, onCopy, live: liveTarget }: Props) {
+export function NoteEditor({ note, transitionName, allLabels, categories, onCreateCategory, saveState, onSave, onClose, onDeleteForever, onCopy, current, conflictCopy, live: liveTarget }: Props) {
   const { t } = useI18n()
   const [draft, setDraft] = useState<Note | null>(note)
   const [previewState, setPreview] = useState(() => opensInPreview(note))
@@ -96,7 +101,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   draftRef.current = draft
 
   const live = useLiveNote({
-    target: liveTarget ?? null,
+    target: liveTarget ? { ...liveTarget, current } : null,
     draft,
     bodyRef,
     titleRef,
@@ -108,7 +113,21 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
       setDraft(next)
     },
     save: (n) => onSave(n),
-    conflictCopy: (title, body) => liveTarget?.conflictCopy(title, body),
+    conflictCopy: (title, body) => conflictCopy?.(title, body),
+  })
+  // A change made elsewhere while the note is open: merged into what's here, not saved over.
+  useFollowNote({
+    current,
+    draft,
+    liveText: live.active,
+    bodyRef,
+    titleRef,
+    show: (next) => {
+      draftRef.current = next
+      setDraft(next)
+    },
+    save: (next) => onSave(live.prepareSave(next)),
+    conflictCopy,
   })
 
   useEffect(() => {

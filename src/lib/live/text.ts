@@ -5,10 +5,8 @@
  */
 import type * as Y from 'yjs'
 
-/** Make `text` read `next` with one replace: the part between what they have in common at each end. */
-export function applyTextChange(text: Y.Text, next: string) {
-  const prev = text.toString()
-  if (prev === next) return
+/** The one replace that turns `prev` into `next`: the part between what they have in common at each end. */
+function changeSpan(prev: string, next: string) {
   let start = 0
   const max = Math.min(prev.length, next.length)
   while (start < max && prev.charCodeAt(start) === next.charCodeAt(start)) start++
@@ -17,10 +15,23 @@ export function applyTextChange(text: Y.Text, next: string) {
   // Don't split a surrogate pair (an emoji) at either edge.
   if (start > 0 && isHigh(prev.charCodeAt(start - 1))) start--
   if (end > 0 && isLow(prev.charCodeAt(prev.length - end))) end--
-  const removed = prev.length - start - end
-  const inserted = next.slice(start, next.length - end)
+  return { start, removed: prev.length - start - end, inserted: next.slice(start, next.length - end) }
+}
+
+/** Make `text` read `next` with one replace. */
+export function applyTextChange(text: Y.Text, next: string) {
+  const prev = text.toString()
+  if (prev === next) return
+  const { start, removed, inserted } = changeSpan(prev, next)
   if (removed > 0) text.delete(start, removed)
   if (inserted) text.insert(start, inserted)
+}
+
+/** The change from `prev` to `next` as a delta, to keep a cursor in place with `shiftIndex`. */
+export function textDelta(prev: string, next: string): TextDelta {
+  if (prev === next) return []
+  const { start, removed, inserted } = changeSpan(prev, next)
+  return [...(start ? [{ retain: start }] : []), ...(removed ? [{ delete: removed }] : []), ...(inserted ? [{ insert: inserted }] : [])]
 }
 const isHigh = (c: number) => c >= 0xd800 && c <= 0xdbff
 const isLow = (c: number) => c >= 0xdc00 && c <= 0xdfff
