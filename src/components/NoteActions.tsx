@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Archive, ArchiveRestore, Copy, FolderInput, Lock, Pin, RotateCcw, Share2, StickyNote, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, BookUp, Copy, Lock, Pin, RotateCcw, Share2, StickyNote, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip } from '@/components/ui/tooltip'
@@ -109,7 +109,7 @@ function MoveMenu({ note }: { note: Note }) {
       <Tooltip label={t('sp.moveTo')}>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon-sm" aria-label={t('sp.moveTo')} onClick={(e) => e.stopPropagation()}>
-            <FolderInput />
+            <BookUp />
           </Button>
         </DropdownMenuTrigger>
       </Tooltip>
