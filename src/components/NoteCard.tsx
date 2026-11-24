@@ -13,6 +13,7 @@ import { colorVar } from './noteColors'
 import { CategoryIcon } from './CategoryIcon'
 import { useI18n } from '@/i18n'
 import { personName, useSpaceBoard } from '@/lib/spaces'
+import { useInProtected } from '@/lib/protected'
 
 export interface NoteCardProps {
   note: Note
@@ -60,6 +61,7 @@ const reveal =
 export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focused, onOpen, onChange, onDeleteForever, onCopy, reorder, dragging, dropTarget, selecting, selected, onSelect, category }: NoteCardProps) {
   const { t } = useI18n()
   const space = useSpaceBoard()
+  const inProtected = useInProtected()
   const activate = () => (selecting ? onSelect?.(note.id) : onOpen(note.id))
   // In a shared notebook, a note someone else changed last says who.
   const editedBy = space && note.updatedBy && note.updatedBy !== space.me ? note.updatedBy : null
@@ -196,7 +198,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
           !note.title && <p className="text-muted-foreground">{t('card.empty')}</p>
         )}
 
-        {note.reminder && !note.trashedAt && !space && (
+        {note.reminder && !note.trashedAt && !space && !inProtected && (
           <div className="mt-3">
             <ReminderMenu note={note} onChange={change} variant="chip" />
           </div>

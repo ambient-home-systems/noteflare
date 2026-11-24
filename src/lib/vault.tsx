@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { DEFAULT_MAX_UPLOAD_BYTES, type PasskeyRecord, type VaultRecord } from '../../shared/types'
 import { api, ApiError } from './api'
-import { localStore } from './sync/localStore'
+import { createLocalStore, localStore } from './sync/localStore'
 import { blobCache } from './blobCache'
 import { keepOfflineCopy } from './pwa'
 import { transition } from './motion'
@@ -10,6 +10,9 @@ import { createVault, newPasskeySalt, rewrapVault, unlockWithPasskey as unwrapWi
 import { createPasskey, getPasskeySecret, passkeysSupported } from './passkeys'
 import { setShareOrigin } from './share'
 import { deleteSpaceStores } from './sync/spaces'
+
+/** The on-device database of protected notes (protected.tsx). */
+export const PROTECTED_DB = 'noteflare-protected'
 
 const IDLE_LOCK_MS = 15 * 60 * 1000
 const SIGN_OUT_CHANNEL = 'noteflare:sign-out'
@@ -21,8 +24,8 @@ const SIGN_OUT_CHANNEL = 'noteflare:sign-out'
  * to sign out. Each step is best-effort so sign-out always finishes.
  */
 async function wipeDevice() {
-  // Shared notebooks have a database each on this device; they go too.
-  const steps: Promise<unknown>[] = [localStore.destroy(), blobCache.destroy(), deleteSpaceStores()]
+  // Shared notebooks have a database each on this device, and protected notes one of their own; they go too.
+  const steps: Promise<unknown>[] = [localStore.destroy(), blobCache.destroy(), deleteSpaceStores(), createLocalStore(PROTECTED_DB).destroy()]
   try {
     const channel = new BroadcastChannel(SIGN_OUT_CHANNEL)
     channel.postMessage('sign-out')
@@ -72,6 +75,12 @@ interface VaultState {
   removePasskey(id: string): Promise<void>
   recover(code: string, newPassphrase: string): Promise<void>
   changePassphrase(current: string, next: string): Promise<void>
+  /**
+   * Prove it's you again while unlocked (to open protected notes): your passphrase, or with no
+   * argument one of your passkeys. Resolves when it matches; throws WrongSecretError (or the
+   * passkey errors) when it doesn't. Changes nothing.
+   */
+  verify(passphrase?: string): Promise<void>
   lock(): void
   /** Sign out of Cloudflare Access and remove everything NoteFlare stored on this device. */
   signOut(): Promise<void>
@@ -201,6 +210,20 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
+  const verify = useCallback(async (passphrase?: string) => {
+    if (passphrase === undefined) {
+      const list = record.current?.passkeys ?? []
+      const { id, prf } = await getPasskeySecret(list)
+      const pk = list.find((p) => p.id === id)
+      if (!pk) throw new WrongSecretError()
+      await unwrapWithPasskey(pk.wrappedDek, prf, id)
+      return
+    }
+    // The copy on this device works offline; it's the one this session unlocked with.
+    const rec = record.current ?? (await localStore.getVault()) ?? (await api.getVault())
+    await unlockWithPassphrase(rec, passphrase)
+  }, [])
+
   const addPasskey = useCallback(
     async (passphrase: string, name: string) => {
       const latest = await api.getVault()
@@ -283,7 +306,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
 
   return (
     <VaultContext.Provider
-      value={{ status, email, offline, attachments, maxUploadBytes, dek, setup, finishSetup, unlock, passkeySupport, passkeys, unlockWithPasskey, addPasskey, removePasskey, recover, changePassphrase, lock, signOut }}
+      value={{ status, email, offline, attachments, maxUploadBytes, dek, setup, finishSetup, unlock, passkeySupport, passkeys, unlockWithPasskey, addPasskey, removePasskey, recover, changePassphrase, verify, lock, signOut }}
     >
       {children}
     </VaultContext.Provider>

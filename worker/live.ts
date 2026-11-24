@@ -6,10 +6,16 @@ export interface LiveChange {
 
 /**
  * The socket message. Picks the fields on purpose: nothing else may ever leave through it.
- * `space` names the shared notebook the notes are in; without it they are the owner's own.
+ * `space` names the shared notebook the notes are in, and `protected` marks the owner's
+ * protected notes; without either they are the owner's own notes.
  */
-export function liveMessage(changes: { id: string; version: number }[], space?: string): string {
-  return JSON.stringify({ type: 'changed', ...(space && { space }), notes: changes.map(({ id, version }) => ({ id, version })) })
+export function liveMessage(changes: { id: string; version: number }[], space?: string, collection?: 'protected'): string {
+  return JSON.stringify({
+    type: 'changed',
+    ...(space && { space }),
+    ...(collection === 'protected' && { protected: true }),
+    notes: changes.map(({ id, version }) => ({ id, version })),
+  })
 }
 
 /** "Your shared notebooks changed" (a member, a role or a key): the apps fetch the list again. */
@@ -24,9 +30,10 @@ export function notifyLive(
   ctx: { waitUntil(p: Promise<unknown>): void },
   user: string,
   changes: LiveChange[],
+  collection?: 'protected',
 ) {
   if (changes.length === 0) return
-  send(env, ctx, [user], liveMessage(changes))
+  send(env, ctx, [user], liveMessage(changes, undefined, collection))
 }
 
 /**

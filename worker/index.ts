@@ -46,6 +46,7 @@ import {
   type UpdateShareBody,
   type EncryptedNote,
   type MeResponse,
+  type MoveNoteBody,
   type PasskeyRecord,
   type PutNoteBody,
   type TokenScope,
@@ -326,143 +327,206 @@ api.get('/live', sessionOnly, async (c) => {
   return stub.fetch(new Request('https://live/connect', c.req.raw))
 })
 
-// ---------- Notes ----------
+// ---------- Notes, and protected notes ----------
 
 /**
- * Notes changed after `since` (server ms timestamp), oldest first. `since=0` returns everything.
- * With `limit`, one page: for the next, pass the last row's `updatedAt` as `since` and its id as
- * `after`. Rows are ordered by (updated_at, id), so rows sharing a time are never skipped or repeated.
+ * Two tables with the same rows: your notes (`/notes`, also for API tokens) and your protected
+ * notes (`/protected`, the web app only). A protected note is encrypted with the same data key
+ * under its own additional data (`protected:<id>`), and the app fetches and decrypts it only
+ * after you prove it's you again. Keeping it in a table of its own means no list, search, export
+ * or token ever reaches it by accident.
  */
-api.get('/notes', async (c) => {
-  const since = Number(c.req.query('since') ?? 0) || 0
-  const limitParam = c.req.query('limit')
-  const after = c.req.query('after')
-  const limit = limitParam === undefined ? null : Number(limitParam)
-  if ((limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > MAX_NOTES_PAGE)) || (after !== undefined && !ID_RE.test(after))) {
-    return c.json({ error: 'bad_request' }, 400)
+type NoteTable = 'notes' | 'protected_notes'
+const otherTable = (t: NoteTable): NoteTable => (t === 'notes' ? 'protected_notes' : 'notes')
+
+function noteRoutes(prefix: string, table: NoteTable) {
+  // Protected notes are for the signed-in owner in the browser only: never an API token.
+  if (table === 'protected_notes') {
+    api.use(prefix, sessionOnly)
+    api.use(`${prefix}/*`, sessionOnly)
   }
-  const user = c.get('user')
-  const where = after ? '(updated_at > ? OR (updated_at = ? AND id > ?))' : 'updated_at > ?'
-  const binds: (string | number)[] = after ? [user, since, since, after] : [user, since]
-  if (limit) binds.push(limit)
-  const { results } = await c.env.DB.prepare(
-    `SELECT id, ciphertext, iv, pinned, archived, trashed_at, position, version, created_at, updated_at
-     FROM notes WHERE user_id = ? AND ${where} ORDER BY updated_at, id${limit ? ' LIMIT ?' : ''}`,
-  )
-    .bind(...binds)
-    .all<NoteRow>()
-  return c.json<EncryptedNote[]>(results.map(toNote))
-})
+  const live = (c: Ctx, changes: { id: string; version: number }[]) =>
+    notifyLive(c.env, c.executionCtx, c.get('user'), changes, table === 'protected_notes' ? 'protected' : undefined)
 
-/** Ids and versions of every note, so clients can drop notes deleted on another device. */
-api.get('/notes/index', async (c) => {
-  const { results } = await c.env.DB.prepare('SELECT id, version FROM notes WHERE user_id = ?')
-    .bind(c.get('user'))
-    .all<{ id: string; version: number }>()
-  return c.json(results)
-})
-
-api.get('/notes/:id', async (c) => {
-  const id = c.req.param('id') ?? ''
-  if (!ID_RE.test(id)) return c.json({ error: 'bad_request' }, 400)
-  const row = await getNote(c.env.DB, c.get('user'), id)
-  return row ? c.json<EncryptedNote>(toNote(row)) : c.json({ error: 'not_found' }, 404)
-})
-
-api.put('/notes/:id', needWrite, async (c) => {
-  const id = c.req.param('id') ?? ''
-  const body = await c.req.json<PutNoteBody>().catch(() => null)
-  if (!ID_RE.test(id) || !isValidNoteBody(body) || !Number.isInteger(body.baseVersion)) {
-    return c.json({ error: 'bad_request' }, 400)
-  }
-  const user = c.get('user')
-  const now = Date.now()
-  const trashed = body.trashedAt !== null ? 1 : 0
-
-  // The trash time is the server's: the client only says whether the note is in the trash.
-  // A device with a wrong clock must not get a note purged early (the cron deletes 30 days
-  // after this time), and a note that stays in the trash keeps the time it went there.
-  const res =
-    body.baseVersion === 0
-      ? await c.env.DB.prepare(
-          `INSERT INTO notes (id, user_id, ciphertext, iv, pinned, archived, trashed_at, position, version, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, CASE WHEN ? THEN ? END, ?, 1, ?, ?) ON CONFLICT(user_id, id) DO NOTHING`,
-        )
-          .bind(id, user, body.ciphertext, body.iv, body.pinned ? 1 : 0, body.archived ? 1 : 0, trashed, now, body.position, now, now)
-          .run()
-      : await c.env.DB.prepare(
-          `UPDATE notes SET ciphertext = ?, iv = ?, pinned = ?, archived = ?,
-             trashed_at = CASE WHEN ? THEN COALESCE(trashed_at, ?) END, position = ?,
-             version = version + 1, updated_at = ?
-           WHERE user_id = ? AND id = ? AND version = ?`,
-        )
-          .bind(body.ciphertext, body.iv, body.pinned ? 1 : 0, body.archived ? 1 : 0, trashed, now, body.position, now, user, id, body.baseVersion)
-          .run()
-
-  // A note moved to the trash stops being shared; restoring it doesn't bring its links back.
-  if (res.meta.changes && body.trashedAt !== null) await revokeNoteShares(c.env.DB, user, id)
-  const row = await getNote(c.env.DB, user, id)
-  if (!res.meta.changes) {
-    // Conflict: return the current server copy so the client can resolve it.
-    return row ? c.json({ error: 'conflict', current: toNote(row) }, 409) : c.json({ error: 'not_found' }, 404)
-  }
-  notifyLive(c.env, c.executionCtx, user, [{ id, version: row!.version }])
-  return c.json<EncryptedNote>(toNote(row!))
-})
-
-/**
- * Create many notes in one call (used by Markdown import).
- * Runs as one D1 batch (a single transaction); ids that already exist are skipped.
- */
-api.post('/notes/batch', needWrite, async (c) => {
-  const len = Number(c.req.header('Content-Length') ?? 0)
-  if (len > BATCH_MAX_BYTES) return c.json({ error: 'too_large' }, 413)
-
-  const body = await c.req.json<{ notes: BatchNoteItem[] }>().catch(() => null)
-  const notes = body?.notes
-  if (!Array.isArray(notes) || notes.length === 0 || notes.length > BATCH_MAX_NOTES) {
-    return c.json({ error: 'bad_request' }, 400)
-  }
-  for (const n of notes) {
-    if (!isValidNoteBody(n) || !ID_RE.test(n.id)) return c.json({ error: 'bad_request' }, 400)
-  }
-  if (new Set(notes.map((n) => n.id)).size !== notes.length) return c.json({ error: 'bad_request' }, 400)
-
-  const user = c.get('user')
-  const now = Date.now()
-  // As for a single note, the server stamps the trash time.
-  const stmt = c.env.DB.prepare(
-    `INSERT INTO notes (id, user_id, ciphertext, iv, pinned, archived, trashed_at, position, version, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, CASE WHEN ? THEN ? END, ?, 1, ?, ?) ON CONFLICT(user_id, id) DO NOTHING`,
-  )
-  const results = await c.env.DB.batch(
-    notes.map((n) =>
-      stmt.bind(n.id, user, n.ciphertext, n.iv, n.pinned ? 1 : 0, n.archived ? 1 : 0, n.trashedAt !== null ? 1 : 0, now, n.position, now, now),
-    ),
-  )
-
-  const out: BatchResult = { created: [], skipped: [] }
-  results.forEach((r, i) => {
-    if (r.meta.changes) out.created.push({ id: notes[i].id, version: 1, createdAt: now, updatedAt: now })
-    else out.skipped.push(notes[i].id)
+  /**
+   * Notes changed after `since` (server ms timestamp), oldest first. `since=0` returns everything.
+   * With `limit`, one page: for the next, pass the last row's `updatedAt` as `since` and its id as
+   * `after`. Rows are ordered by (updated_at, id), so rows sharing a time are never skipped or repeated.
+   */
+  api.get(prefix, async (c) => {
+    const since = Number(c.req.query('since') ?? 0) || 0
+    const limitParam = c.req.query('limit')
+    const after = c.req.query('after')
+    const limit = limitParam === undefined ? null : Number(limitParam)
+    if ((limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > MAX_NOTES_PAGE)) || (after !== undefined && !ID_RE.test(after))) {
+      return c.json({ error: 'bad_request' }, 400)
+    }
+    const user = c.get('user')
+    const where = after ? '(updated_at > ? OR (updated_at = ? AND id > ?))' : 'updated_at > ?'
+    const binds: (string | number)[] = after ? [user, since, since, after] : [user, since]
+    if (limit) binds.push(limit)
+    const { results } = await c.env.DB.prepare(
+      `SELECT id, ciphertext, iv, pinned, archived, trashed_at, position, version, created_at, updated_at
+       FROM ${table} WHERE user_id = ? AND ${where} ORDER BY updated_at, id${limit ? ' LIMIT ?' : ''}`,
+    )
+      .bind(...binds)
+      .all<NoteRow>()
+    return c.json<EncryptedNote[]>(results.map(toNote))
   })
-  notifyLive(c.env, c.executionCtx, user, out.created.map(({ id, version }) => ({ id, version })))
-  return c.json(out)
+
+  /** Ids and versions of every note, so clients can drop notes deleted on another device. */
+  api.get(`${prefix}/index`, async (c) => {
+    const { results } = await c.env.DB.prepare(`SELECT id, version FROM ${table} WHERE user_id = ?`)
+      .bind(c.get('user'))
+      .all<{ id: string; version: number }>()
+    return c.json(results)
+  })
+
+  api.get(`${prefix}/:id`, async (c) => {
+    const id = c.req.param('id') ?? ''
+    if (!ID_RE.test(id)) return c.json({ error: 'bad_request' }, 400)
+    const row = await getNote(c.env.DB, c.get('user'), id, table)
+    return row ? c.json<EncryptedNote>(toNote(row)) : c.json({ error: 'not_found' }, 404)
+  })
+
+  api.put(`${prefix}/:id`, needWrite, async (c) => {
+    const id = c.req.param('id') ?? ''
+    const body = await c.req.json<PutNoteBody>().catch(() => null)
+    if (!ID_RE.test(id) || !isValidNoteBody(body) || !Number.isInteger(body.baseVersion)) {
+      return c.json({ error: 'bad_request' }, 400)
+    }
+    const user = c.get('user')
+    const now = Date.now()
+    const trashed = body.trashedAt !== null ? 1 : 0
+
+    // The trash time is the server's: the client only says whether the note is in the trash.
+    // A device with a wrong clock must not get a note purged early (the cron deletes 30 days
+    // after this time), and a note that stays in the trash keeps the time it went there.
+    const res =
+      body.baseVersion === 0
+        ? await c.env.DB.prepare(
+            `INSERT INTO ${table} (id, user_id, ciphertext, iv, pinned, archived, trashed_at, position, version, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, CASE WHEN ? THEN ? END, ?, 1, ?, ?) ON CONFLICT(user_id, id) DO NOTHING`,
+          )
+            .bind(id, user, body.ciphertext, body.iv, body.pinned ? 1 : 0, body.archived ? 1 : 0, trashed, now, body.position, now, now)
+            .run()
+        : await c.env.DB.prepare(
+            `UPDATE ${table} SET ciphertext = ?, iv = ?, pinned = ?, archived = ?,
+               trashed_at = CASE WHEN ? THEN COALESCE(trashed_at, ?) END, position = ?,
+               version = version + 1, updated_at = ?
+             WHERE user_id = ? AND id = ? AND version = ?`,
+          )
+            .bind(body.ciphertext, body.iv, body.pinned ? 1 : 0, body.archived ? 1 : 0, trashed, now, body.position, now, user, id, body.baseVersion)
+            .run()
+
+    // A note moved to the trash stops being shared; restoring it doesn't bring its links back.
+    if (res.meta.changes && body.trashedAt !== null && table === 'notes') await revokeNoteShares(c.env.DB, user, id)
+    const row = await getNote(c.env.DB, user, id, table)
+    if (!res.meta.changes) {
+      // Conflict: return the current server copy so the client can resolve it.
+      return row ? c.json({ error: 'conflict', current: toNote(row) }, 409) : c.json({ error: 'not_found' }, 404)
+    }
+    live(c, [{ id, version: row!.version }])
+    return c.json<EncryptedNote>(toNote(row!))
+  })
+
+  /**
+   * Create many notes in one call (used by Markdown import).
+   * Runs as one D1 batch (a single transaction); ids that already exist are skipped.
+   */
+  api.post(`${prefix}/batch`, needWrite, async (c) => {
+    const len = Number(c.req.header('Content-Length') ?? 0)
+    if (len > BATCH_MAX_BYTES) return c.json({ error: 'too_large' }, 413)
+
+    const body = await c.req.json<{ notes: BatchNoteItem[] }>().catch(() => null)
+    const notes = body?.notes
+    if (!Array.isArray(notes) || notes.length === 0 || notes.length > BATCH_MAX_NOTES) {
+      return c.json({ error: 'bad_request' }, 400)
+    }
+    for (const n of notes) {
+      if (!isValidNoteBody(n) || !ID_RE.test(n.id)) return c.json({ error: 'bad_request' }, 400)
+    }
+    if (new Set(notes.map((n) => n.id)).size !== notes.length) return c.json({ error: 'bad_request' }, 400)
+
+    const user = c.get('user')
+    const now = Date.now()
+    // As for a single note, the server stamps the trash time.
+    const stmt = c.env.DB.prepare(
+      `INSERT INTO ${table} (id, user_id, ciphertext, iv, pinned, archived, trashed_at, position, version, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, CASE WHEN ? THEN ? END, ?, 1, ?, ?) ON CONFLICT(user_id, id) DO NOTHING`,
+    )
+    const results = await c.env.DB.batch(
+      notes.map((n) =>
+        stmt.bind(n.id, user, n.ciphertext, n.iv, n.pinned ? 1 : 0, n.archived ? 1 : 0, n.trashedAt !== null ? 1 : 0, now, n.position, now, now),
+      ),
+    )
+
+    const out: BatchResult = { created: [], skipped: [] }
+    results.forEach((r, i) => {
+      if (r.meta.changes) out.created.push({ id: notes[i].id, version: 1, createdAt: now, updatedAt: now })
+      else out.skipped.push(notes[i].id)
+    })
+    live(c, out.created.map(({ id, version }) => ({ id, version })))
+    return c.json(out)
+  })
+
+  /** Delete forever (only notes already in the trash). */
+  api.delete(`${prefix}/:id`, needWrite, async (c) => {
+    const id = c.req.param('id') ?? ''
+    const res = await c.env.DB.prepare(`DELETE FROM ${table} WHERE user_id = ? AND id = ? AND trashed_at IS NOT NULL`)
+      .bind(c.get('user'), id)
+      .run()
+    if (!res.meta.changes) return c.json({ error: 'not_found' }, 404)
+    if (table === 'notes') await revokeNoteShares(c.env.DB, c.get('user'), id)
+    live(c, [{ id, version: 0 }])
+    return c.body(null, 204)
+  })
+}
+
+/**
+ * Move a note between your notes and your protected notes, in one transaction: the row arrives
+ * on the other side (its new ciphertext, under the other additional data; the same id, flags,
+ * position and creation time) and leaves this side, or nothing happens. `baseVersion` is the
+ * version the app last had, as for a save. Moving into Protected ends the note's shared links.
+ */
+api.post('/protected/move', sessionOnly, async (c) => {
+  const body = await c.req.json<MoveNoteBody>().catch(() => null)
+  if (!body || !ID_RE.test(body.id) || (body.to !== 'protected' && body.to !== 'notes') || !Number.isInteger(body.baseVersion) || body.baseVersion < 1) {
+    return c.json({ error: 'bad_request' }, 400)
+  }
+  if (!isB64(body.ciphertext, MAX_CIPHERTEXT) || !isB64(body.iv, 24)) return c.json({ error: 'bad_request' }, 400)
+  const user = c.get('user')
+  const to: NoteTable = body.to === 'protected' ? 'protected_notes' : 'notes'
+  const from = otherTable(to)
+  const now = Date.now()
+  const [inserted, deleted] = await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO ${to} (id, user_id, ciphertext, iv, pinned, archived, trashed_at, position, version, created_at, updated_at)
+       SELECT id, user_id, ?, ?, pinned, archived, trashed_at, position, 1, created_at, ?
+       FROM ${from} WHERE user_id = ? AND id = ? AND version = ?
+       ON CONFLICT(user_id, id) DO NOTHING`,
+    ).bind(body.ciphertext, body.iv, now, user, body.id, body.baseVersion),
+    // Only once that row is there: the same transaction, so the two can't come apart.
+    c.env.DB.prepare(
+      `DELETE FROM ${from} WHERE user_id = ? AND id = ? AND version = ?
+       AND EXISTS (SELECT 1 FROM ${to} WHERE user_id = ? AND id = ? AND updated_at = ? AND ciphertext = ?)`,
+    ).bind(user, body.id, body.baseVersion, user, body.id, now, body.ciphertext),
+  ])
+  if (!inserted.meta.changes || !deleted.meta.changes) {
+    const current = await getNote(c.env.DB, user, body.id, from)
+    if (!current) return c.json({ error: 'not_found' }, 404)
+    if (current.version !== body.baseVersion) return c.json({ error: 'conflict', current: toNote(current) }, 409)
+    return c.json({ error: 'exists' }, 409)
+  }
+  if (to === 'protected_notes') await revokeNoteShares(c.env.DB, user, body.id)
+  const row = (await getNote(c.env.DB, user, body.id, to))!
+  notifyLive(c.env, c.executionCtx, user, [{ id: body.id, version: 0 }], from === 'protected_notes' ? 'protected' : undefined)
+  notifyLive(c.env, c.executionCtx, user, [{ id: body.id, version: row.version }], to === 'protected_notes' ? 'protected' : undefined)
+  return c.json<EncryptedNote>(toNote(row))
 })
 
-/** Delete forever (only notes already in the trash). */
-api.delete('/notes/:id', needWrite, async (c) => {
-  const id = c.req.param('id') ?? ''
-  const res = await c.env.DB.prepare(
-    'DELETE FROM notes WHERE user_id = ? AND id = ? AND trashed_at IS NOT NULL',
-  )
-    .bind(c.get('user'), id)
-    .run()
-  if (!res.meta.changes) return c.json({ error: 'not_found' }, 404)
-  await revokeNoteShares(c.env.DB, c.get('user'), id)
-  notifyLive(c.env, c.executionCtx, c.get('user'), [{ id, version: 0 }])
-  return c.body(null, 204)
-})
+noteRoutes('/notes', 'notes')
+noteRoutes('/protected', 'protected_notes')
 
 // ---------- Shared links (web app only; the public side is /api/share/:id and /s/:id) ----------
 
@@ -1003,11 +1067,11 @@ app.onError((err, c) => {
 
 // ---------- helpers ----------
 
-function getNote(db: D1Database, user: string, id: string) {
+function getNote(db: D1Database, user: string, id: string, table: NoteTable = 'notes') {
   return db
     .prepare(
       `SELECT id, ciphertext, iv, pinned, archived, trashed_at, position, version, created_at, updated_at
-       FROM notes WHERE user_id = ? AND id = ?`,
+       FROM ${table} WHERE user_id = ? AND id = ?`,
     )
     .bind(user, id)
     .first<NoteRow>()
@@ -1037,6 +1101,10 @@ export default {
     await env.DB.prepare('DELETE FROM notes WHERE trashed_at IS NOT NULL AND trashed_at < ?')
       .bind(Date.now() - TRASH_TTL_MS)
       .run()
+    await env.DB.prepare('DELETE FROM protected_notes WHERE trashed_at IS NOT NULL AND trashed_at < ?')
+      .bind(Date.now() - TRASH_TTL_MS)
+      .run()
+      .catch(() => {}) // the table may not exist yet
     await purgeShares(env.DB).catch(() => {}) // the shares table may not exist yet
     await purgeFileShares(env.DB).catch(() => {})
     await spaces.purgeSpaceTrash(env.DB).catch(() => {})

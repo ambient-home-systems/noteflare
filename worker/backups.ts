@@ -49,6 +49,8 @@ interface BackupFile {
   exportedAt: string
   vault: VaultRecord
   notes: EncryptedNote[]
+  /** Protected notes, encrypted under the additional data `protected:<id>`. Absent in older backups. */
+  protected?: EncryptedNote[]
 }
 
 /** Users are emails, so this never collides with attachment keys (`<email>/<id>`). */
@@ -65,14 +67,25 @@ export async function buildServerBackup(db: D1Database, user: string, now: Date)
     .bind(user)
     .first<VaultRow>()
   if (!vault) return null
-  const { results } = await db
-    .prepare(
-      `SELECT id, ciphertext, iv, pinned, archived, trashed_at, position, version, created_at, updated_at
-       FROM notes WHERE user_id = ? AND trashed_at IS NULL`,
-    )
-    .bind(user)
-    .all<NoteRow>()
-  return { format: 'noteflare-backup', version: 1, exportedAt: now.toISOString(), vault: toVault(vault), notes: results.map(toNote) }
+  const rows = (table: 'notes' | 'protected_notes') =>
+    db
+      .prepare(
+        `SELECT id, ciphertext, iv, pinned, archived, trashed_at, position, version, created_at, updated_at
+         FROM ${table} WHERE user_id = ? AND trashed_at IS NULL`,
+      )
+      .bind(user)
+      .all<NoteRow>()
+  const { results } = await rows('notes')
+  // Before the migration that adds the table, there are none.
+  const prot = (await rows('protected_notes').catch(() => ({ results: [] as NoteRow[] }))).results
+  return {
+    format: 'noteflare-backup',
+    version: 1,
+    exportedAt: now.toISOString(),
+    vault: toVault(vault),
+    notes: results.map(toNote),
+    ...(prot.length > 0 && { protected: prot.map(toNote) }),
+  }
 }
 
 async function listKeys(bucket: R2Bucket, prefix: string): Promise<R2Object[]> {

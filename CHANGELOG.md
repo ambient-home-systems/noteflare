@@ -6,6 +6,7 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Added
 
+- Protected notes. Move a note to **Protected** (Move to notebook, on any note), or write one there. Protected notes don't show on the board, in search, labels, reminders or images. Opening Protected asks for your passphrase or a passkey again, and it locks when you leave it, after 5 minutes without activity, or after a minute in the background. They're kept apart on the server too, never served to API tokens, and backups include them, still encrypted. Moving a note keeps its attachments and ends its public links.
 - Shared notebooks. Make one with the + beside Notebooks in the sidebar (or Account → New shared notebook), then add people on this deployment by email address as editors or viewers. Before adding someone you see their key's fingerprint, to compare with what they see under Account → Your key. A shared notebook has its own categories, labels, bookmarks and trash; edits from different people merge like edits from your own devices and arrive while the app is open. Cards say who edited a note last. Move a note into a shared notebook, or back to your notes, from its actions. Viewers can read, pin and archive for themselves, and copy notes into their own. The owner changes roles, removes people (the notebook moves to a new key they don't get) and can delete it; others can leave. Everything in it, its name included, is encrypted for its members only. Images and files can't go into shared notebooks yet.
 - Account → Your key: the fingerprint of the key shared notebooks are encrypted for. It's made on your first unlock.
 - Share files by link. "Share by link" beside a file in a note, in the Files tab or in the image viewer makes a public link on `share.mallownetwork.com` (`SHARE_HOST`). You can set an expiry from 1 hour to never, a download limit, a password and a message. The recipient's browser decrypts the file: the key is in the link, or comes from the password, and never reaches the server. Downloads count against the limit even when two people try at once.
@@ -23,6 +24,8 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- Navigation moved to the sidebar: Notes, Bookmarks, Reminders and Images at the top, then your notebooks and categories, with Archive and Trash at the bottom. The ☰ button shows or hides it, and on phones opens it as a drawer. The row under the search now holds only labels, and the board says where you are ("Work / Notes").
+- The account menu is grouped under Your data, Security and App.
 - Public links get their own hostname, which serves only shared links: never the app, its service worker or the API. New note links use it too; old ones keep working. The Worker now runs first for every request so it can enforce this.
 - Note links count their views.
 - Uploads show their progress as a percentage, with the preview coming into focus through cipher text as it reaches the server.
