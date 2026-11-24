@@ -337,7 +337,7 @@ Note links get view counts the same way.
 
 ## 5. Shared notes for several people
 
-**In progress.** Three parts:
+**Done (2026-11-24)**, in three parts:
 
 1. **Keys and storage: done (2026-11-23).**
    - Identity keys are made on the first unlock and shown under Account → Your key.
@@ -350,7 +350,27 @@ Note links get view counts the same way.
    - An app still on an old key re-encrypts and sends again when the server says the key moved on. After a move, an editor's app saves old notes again under the new key.
    - The owner's app moves a space to a new key on its own after someone leaves.
    - **Live updates** reach each member through their own Durable Object, tagged with the space, instead of a new Durable Object per space. A per-space Durable Object can come with real-time editing, which needs one anyway.
-3. **Screens:** Share with people, members, "Edited by", leave and remove. Not started.
+3. **Screens: done (2026-11-24).**
+   - A **Notebooks** list sits above the categories: My notes, then each shared notebook (an eye marks the ones you can only view). On phones, and with the sidebar hidden, it's a chip in the filter row once you have one. Account → New shared notebook works everywhere.
+   - Opening one switches the whole board to it. Its categories, labels, bookmarks, archive and trash are its own; a banner names it, who it's shared with and your role, with **People**.
+   - **People**: everyone can check any member's key fingerprint. The owner adds someone by address, is shown that person's fingerprint to compare before adding them as editor or viewer, changes roles, and removes people (which moves the notebook to a new key). Others can leave. The owner can rename it or delete it for everyone.
+   - **Move to notebook** on a note's actions moves it into a shared notebook, or back to My notes: a copy there, the original to the trash, with Undo.
+   - Cards and the editor say **Edited by** whoever changed a note last, when that isn't you.
+   - Viewers get a read-only editor, no New note, Select or category changes. Their pin, archive and order still work (they're personal), and Copy puts a note in their own notes.
+   - You get a notice when someone adds you, and when you've been removed; the board goes back to your notes.
+
+**Changed from the plan.**
+
+- Shared notebooks are a list of their own, not categories with a people icon: each one has its own categories, so they sit a level above.
+- There's no "Share with people" on a single note. You move it into a shared notebook, which can hold one note.
+- Cards say "Edited by alex" (the part of the address before the @), without avatars.
+
+**Not yet.**
+
+- **Attachments** in shared notebooks. They need file keys wrapped by the notebook key, under `spaces/<id>/` in R2. Until then, a note with images or files can't be moved into one, and the editor offers no attachments there.
+- **Reminders** in shared notebooks: whose would ring? They're hidden there.
+- **Backups** of shared notebooks. Each member's notes are backed up as before; a shared notebook isn't in anyone's backup yet.
+- **Import** goes to your own notes.
 
 **What.** Share a note, or a whole category as a **shared notebook**, with other people on this deployment. Each person can view or edit. Edits merge like edits from two of your own devices do today, and show up live.
 

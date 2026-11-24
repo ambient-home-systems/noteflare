@@ -385,8 +385,12 @@ export class NoteSync {
       createdAt: cur?.createdAt ?? note.createdAt,
       updatedAt: Date.now(),
     }
-    // An imported note shows its original edit date until its content changes here.
-    if (cur && contentChanged(cur, next)) delete next.importedUpdatedAt
+    // An imported note shows its original edit date until its content changes here. In a shared
+    // notebook, changing the content makes you its last editor (the server says so on the next pull).
+    if (cur && contentChanged(cur, next)) {
+      delete next.importedUpdatedAt
+      delete next.updatedBy
+    }
     this.setNotes((m) => new Map(m).set(note.id, next))
     this.schedule(note.id, opts.immediate)
   }

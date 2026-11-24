@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { api } from './api'
 import { localStore } from './sync/localStore'
-import { NoteSync } from './sync/engine'
+import { NoteSync, type Snapshot } from './sync/engine'
 import { startLiveSync } from './sync/live'
 import { deleteAttachments, itemBlobIds } from './attachments'
 import { buildCategories, isNote } from './categories'
@@ -19,7 +19,7 @@ const RETRY_MS = 5_000
  * React binding for the offline-first sync engine: notes come from the
  * on-device cache first, edits are queued and pushed when a connection exists.
  */
-export function useNotes(dek: CryptoKey) {
+export function useNotes(dek: CryptoKey, opts: { onSpace?: (space: string | null) => void } = {}) {
   const engine = useMemo(() => {
     const engine: NoteSync = new NoteSync(dek, api, localStore, {
       onConflict: () => toast(t('store.conflict')),
@@ -37,10 +37,13 @@ export function useNotes(dek: CryptoKey) {
     return engine
   }, [dek])
   const snap = useSyncExternalStore(engine.subscribe, engine.getSnapshot)
+  // Live updates about shared notebooks go to whoever runs them (the latest callback).
+  const onSpace = useRef(opts.onSpace)
+  onSpace.current = opts.onSpace
 
   useEffect(() => {
     void engine.start()
-    const stopLive = import.meta.env.VITE_DEMO === '1' ? () => {} : startLiveSync(() => void engine.sync())
+    const stopLive = import.meta.env.VITE_DEMO === '1' ? () => {} : startLiveSync(() => void engine.sync(), (space) => onSpace.current?.(space))
 
     const onOnline = () => void engine.sync({ reconcile: true })
     const onOffline = () => engine.markOffline()
@@ -73,12 +76,18 @@ export function useNotes(dek: CryptoKey) {
     }
   }, [engine])
 
+  return useStoreShape(snap, engine)
+}
+
+export type EngineActions = Pick<NoteSync, 'upsert' | 'update' | 'flushDirty' | 'discard' | 'destroy' | 'importMany' | 'sync' | 'retryRejected' | 'discardRejected'>
+
+/** What the board reads and calls: a notebook's items, and the engine's actions. Your own notes, or a shared notebook. */
+export function useStoreShape(snap: Snapshot, engine: EngineActions) {
   // The engine holds every item; the board shows notes, and categories organize them.
   const items = useMemo(() => [...snap.notes.values()], [snap.notes])
   const notes = useMemo(() => items.filter(isNote), [items])
   const bookmarks = useMemo(() => items.filter(isBookmark), [items])
   const categories = useMemo(() => buildCategories(items), [items])
-
   return {
     notes,
     bookmarks,
@@ -100,3 +109,5 @@ export function useNotes(dek: CryptoKey) {
     discardRejected: engine.discardRejected,
   }
 }
+
+export type NotesStore = ReturnType<typeof useNotes>

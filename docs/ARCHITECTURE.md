@@ -49,6 +49,7 @@ flowchart LR
 | `src/lib/attachments.tsx` | Encrypted attachments (images, animated images, videos and files): links, upload, decrypt, render, download. Links may end with `#w=<width>&h=<height>&t=<id>` and `anim=1` or `video=1`: the size reserves the box, `t` names the thumbnail or still frame, and the marks say it moves. A failed load says why (offline, deleted, storage off, can't decrypt, network) |
 | `src/lib/files.ts`, `packages/client/src/fileCrypto.ts` | Attachment format v2: chunked encryption under a key per file, upload in parts with retries, decryption as it downloads |
 | `packages/client/src/keys.ts`, `worker/spaces.ts`, `src/lib/identity.ts` | Shared notebooks: identity keys, space keys wrapped per member, the key chain; the Worker's spaces, members and shared notes; setting up your key at unlock |
+| `src/lib/spaces.tsx`, `src/components/SpaceNav.tsx`, `SpaceDialogs.tsx` | Shared notebooks in the app: the manager while unlocked, the board's store for the one that's open (refusing a viewer's changes), the Notebooks list and chip, and the new-notebook and People dialogs |
 | `worker/fileShares.ts`, `worker/fileSharePage.ts` | Public file links: the owner routes, counted downloads with tickets, and the self-contained page that decrypts the file |
 | `src/lib/fileShare.ts`, `src/components/FileShareDialog.tsx`, `SharedLinksDialog.tsx` | Making file links in the browser (the link key wraps the file key), and the screens to share and manage links |
 | `worker/files.ts` | The files API: uploads in parts (R2 multipart past one part), downloads with Range, the storage meter, clearing abandoned uploads |
@@ -145,6 +146,8 @@ The SDK's `save()` uses the same merge, so a script and the web app can edit one
 - its own IndexedDB database, `noteflare-space-<id>`.
 
 `SpacesManager` opens your spaces with your identity key. It creates spaces, adds members by wrapping the key for their public key, and moves a space to a new key to remove someone. After each write to a shared note, the Worker tells every member's Durable Object, `{ type: 'changed', space, notes: [{ id, version }] }`, and the app pulls that space. A change to the space itself (members, roles, keys) sends `{ type: 'spaces' }`, and the app fetches the list again.
+
+On screen (`src/lib/spaces.tsx`), `useSpaces` runs the manager while you're unlocked and your key is ready. `useSpaceStore` gives the board a store with the same shape as `useNotes`, so the board, search, labels, categories, bookmarks, the editor and the trash work on a shared notebook unchanged; the board swaps one store for the other. For a viewer, that store refuses everything but pin, archive and order, before the server would. `SpaceBoardContext` tells cards and the editor which notebook they're in (for "Edited by" and read-only), and `NoteMoveContext` lists where a note can move. Your own notes keep syncing and ringing reminders while a shared notebook is open; imports and backups always use your own notes.
 
 ## Attachments: two formats
 
