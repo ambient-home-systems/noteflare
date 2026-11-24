@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { decryptNote, encryptNote } from '../src/lib/crypto'
+import { decryptBlob, decryptNote, encryptNote } from '../src/lib/crypto'
+import { copyBookmarkFiles, hasBookmarkFiles } from '../src/lib/bookmarkSave'
+import { bookmarksHtml, exportableBookmarks } from '../src/lib/bookmarkExport'
 import { mergeNotes, type MergeSide } from '../packages/client/src/merge'
 import { bookmarkletCode, bookmarkMatches, filterBookmarks, findDuplicate, hostOf, newBookmark, normalizeUrl, urlKey, waybackUrl } from '../src/lib/bookmarks'
 import { buildCategories, categoryCounts, newCategory } from '../src/lib/categories'
@@ -122,5 +124,68 @@ describe('bookmark sites and files', () => {
     b.bookmark = { ...b.bookmark!, copy: 'copy-id', copiedAt: 1 }
     expect(b.bookmark.image).toBe('image-id')
     expect(itemBlobIds(b).sort()).toEqual(['copy-id', 'icon-id', 'image-id'])
+  })
+})
+
+describe('moving a bookmark to another notebook', () => {
+  it('copies its icon, preview and saved copy under the other key, leaving off one that can’t be read', async () => {
+    const mine = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+    const theirs = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+    const stored = new Map<string, { data: Uint8Array; space?: string }>()
+    const files: Record<string, { bytes: Uint8Array<ArrayBuffer>; type: string }> = {
+      icon: { bytes: new Uint8Array([1, 2, 3]), type: 'image/png' },
+      copy: { bytes: new TextEncoder().encode('<p>page</p>'), type: 'text/html' },
+    }
+    const deps = {
+      load: async (_k: CryptoKey, id: string) => {
+        if (!files[id]) throw new Error('gone')
+        return files[id]
+      },
+      putBlob: async (id: string, data: Uint8Array, opts?: { space?: string }) => void stored.set(id, { data, space: opts?.space }),
+    }
+    const space = { id: 'family', key: theirs }
+    const out = await copyBookmarkFiles(mine, { url: 'https://example.com', favicon: 'icon', image: 'missing', copy: 'copy', unread: true }, space, deps as never)
+    expect(out.url).toBe('https://example.com')
+    expect(out.unread).toBe(true)
+    expect(out.image).toBeUndefined()
+    expect(out.favicon).not.toBe('icon')
+    expect(out.copy).not.toBe('copy')
+    expect([...stored.values()].every((s) => s.space === 'family')).toBe(true)
+    // Each copy opens with the notebook's key, not yours.
+    const copy = stored.get(out.copy as string)!.data
+    expect(new TextDecoder().decode((await decryptBlob(theirs, out.copy as string, copy)).bytes)).toBe('<p>page</p>')
+    await expect(decryptBlob(mine, out.copy as string, copy)).rejects.toThrow()
+    expect(hasBookmarkFiles({ url: 'x' })).toBe(false)
+    expect(hasBookmarkFiles(out)).toBe(true)
+
+    // A copy that can't be stored stops the move.
+    await expect(copyBookmarkFiles(mine, { url: 'x', favicon: 'icon' }, space, { ...deps, putBlob: async () => Promise.reject(new Error('offline')) } as never)).rejects.toThrow('offline')
+  })
+})
+
+describe('bookmarks as a browser bookmarks file', () => {
+  it('puts categories in folders, with tags, dates, read-later and notes, escaped', () => {
+    const work = newCategory('Work & "stuff"')
+    const clients = { ...newCategory('Clients'), parentId: work.id }
+    const at = Date.UTC(2026, 0, 2, 3, 4, 5)
+    const a = { ...newBookmark({ url: 'https://example.com/a?x=1&y=2', title: 'A <b>bold</b> page', labels: ['news', 'ai'], unread: true, description: 'About A' }), createdAt: at, updatedAt: at, category: clients.id, body: 'My notes' }
+    const b = { ...newBookmark({ url: 'https://other.org', title: '' }), createdAt: at + 1000, updatedAt: at + 1000 }
+    const gone = { ...newBookmark({ url: 'https://trash.example' }), trashedAt: 1 }
+    const note = { ...emptyNote(), title: 'Not a bookmark' }
+    const html = bookmarksHtml([a, b, gone, note, work, clients], buildCategories([work, clients]), at)
+    expect(html.startsWith('<!DOCTYPE NETSCAPE-Bookmark-file-1>')).toBe(true)
+    expect(html).toContain('<H3 ADD_DATE="' + Math.floor(work.createdAt / 1000) + '" LAST_MODIFIED="' + Math.floor(at / 1000) + '">Work &amp; &quot;stuff&quot;</H3>')
+    expect(html).toContain('<H3 ADD_DATE="' + Math.floor(clients.createdAt / 1000) + '">Clients</H3>')
+    expect(html).toContain(`<A HREF="https://example.com/a?x=1&amp;y=2" ADD_DATE="${Math.floor(at / 1000)}" LAST_MODIFIED="${Math.floor(at / 1000)}" TAGS="news,ai" TOREAD="1">A &lt;b&gt;bold&lt;/b&gt; page</A>`)
+    expect(html).toContain('<DD>About A\n\nMy notes')
+    // Clients sits inside Work; the uncategorized one at the top; no trash, no notes.
+    expect(html.indexOf('Clients')).toBeGreaterThan(html.indexOf('Work'))
+    expect(html).toContain('<DT><A HREF="https://other.org"')
+    expect(html).toContain('>https://other.org</A>')
+    expect(html).not.toContain('trash.example')
+    expect(html).not.toContain('Not a bookmark')
+    expect(exportableBookmarks([a, b, gone, note])).toBe(2)
+    // Every folder and list is closed.
+    expect(html.match(/<DL><p>/g)!.length).toBe(html.match(/<\/DL><p>/g)!.length)
   })
 })

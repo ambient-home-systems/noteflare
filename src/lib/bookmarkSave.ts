@@ -10,7 +10,7 @@ import { api } from './api'
 import { loadAttachment, still } from './attachments'
 import { blobCache } from './blobCache'
 import { hostOf, isBookmark } from './bookmarks'
-import { encryptBlob } from './crypto'
+import { encryptBlob, type BookmarkFields } from './crypto'
 import type { Note } from './noteModel'
 import { readableCopy } from './pageCopy'
 
@@ -116,4 +116,39 @@ export async function savePageCopy(dek: CryptoKey, url: string, space?: SpaceTar
 export async function loadPageCopy(dek: CryptoKey, id: string): Promise<string> {
   const a = await loadAttachment(dek, id)
   return new TextDecoder().decode(a.bytes)
+}
+
+const BOOKMARK_FILES = ['favicon', 'image', 'copy'] as const
+
+/** Whether a bookmark has an icon, preview or saved copy stored with it. */
+export const hasBookmarkFiles = (b: BookmarkFields | undefined) => !!b && BOOKMARK_FILES.some((k) => typeof b[k] === 'string' && !!b[k])
+
+/**
+ * A bookmark's icon, preview and saved copy, copied for another notebook: decrypted and stored
+ * again under its key (`space`), or yours when it's undefined. One that can't be read is left
+ * off rather than holding up the move; one that can't be stored throws, so nothing half-moved
+ * is saved.
+ */
+export async function copyBookmarkFiles(
+  dek: CryptoKey,
+  b: BookmarkFields,
+  space: SpaceTarget | undefined,
+  deps: { load: typeof loadAttachment; putBlob: typeof api.putBlob } = { load: loadAttachment, putBlob: api.putBlob },
+): Promise<BookmarkFields> {
+  const out: BookmarkFields = { ...b }
+  for (const key of BOOKMARK_FILES) {
+    const id = b[key]
+    if (typeof id !== 'string' || !id) continue
+    let file: Awaited<ReturnType<typeof loadAttachment>>
+    try {
+      file = await deps.load(dek, id)
+    } catch {
+      delete out[key]
+      continue
+    }
+    const copy = crypto.randomUUID()
+    await deps.putBlob(copy, await encryptBlob(space?.key ?? dek, copy, file.bytes, file.type), space ? { space: space.id } : undefined)
+    out[key] = copy
+  }
+  return out
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
-import { FileArchive, FileLock2, Upload } from 'lucide-react'
+import { BookmarkCheck, FileArchive, FileLock2, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -25,6 +25,7 @@ import { attachmentExportName, attachmentRefs, loadAttachment } from '@/lib/atta
 import { storedSize } from '@/lib/files'
 import { api } from '@/lib/api'
 import { buildCategories, categoryPath, isNote } from '@/lib/categories'
+import { bookmarksHtml, exportableBookmarks } from '@/lib/bookmarkExport'
 import { decryptProtectedRows } from '@/lib/protected'
 import { decryptSpacesBackup, type RestoredSpace } from '@/lib/spaceBackup'
 import type { EncryptedNote, SpacesBackup } from '../../shared/types'
@@ -96,6 +97,14 @@ export function BackupDialog({ open, onOpenChange, dek, items, onImport, protect
     } finally {
       setBusy(false)
     }
+  }
+
+  /** Bookmarks as a browser bookmarks file, in category folders. */
+  const exportBookmarks = () => {
+    const n = exportableBookmarks(items)
+    if (!n) return void toast(t('bk.noBookmarks'))
+    downloadFile(`noteflare-bookmarks-${exportStamp()}.html`, bookmarksHtml(items, categories), 'text/html')
+    toast.success(t('bk.bookmarksExported', { n }))
   }
 
   const exportMarkdown = () =>
@@ -255,6 +264,13 @@ export function BackupDialog({ open, onOpenChange, dek, items, onImport, protect
                 <FileArchive /> {t('bk.mdButton')}
               </Button>
             </Row>
+            {exportableBookmarks(items) > 0 && (
+              <Row title={t('bk.bmTitle')} body={t('bk.bmBody')}>
+                <Button variant="outline" onClick={exportBookmarks} disabled={busy}>
+                  <BookmarkCheck /> {t('bk.bmButton')}
+                </Button>
+              </Row>
+            )}
             <Row title={t('bk.encTitle')} body={t('bk.encBody')}>
               <Button variant="outline" onClick={() => void exportBackup()} disabled={busy}>
                 <FileLock2 /> {t('bk.encButton')}

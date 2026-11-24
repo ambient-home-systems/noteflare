@@ -3,6 +3,7 @@ import {
   Archive,
   ArchiveRestore,
   BookmarkPlus,
+  Check,
   BookOpenText,
   Circle,
   CircleCheck,
@@ -12,15 +13,17 @@ import {
   History,
   ImageDown,
   LayoutGrid,
+  Lock,
   MousePointerClick,
   Pencil,
   Rows3,
+  StickyNote,
   Trash2,
   X,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Segmented } from '@/components/ui/segmented'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useI18n } from '@/i18n'
@@ -29,12 +32,14 @@ import { filterBookmarks, hostOf, waybackUrl, type BookmarkFilter } from '@/lib/
 import { savePageCopy, storePreview, unfurlLink } from '@/lib/bookmarkSave'
 import type { Categories } from '@/lib/categories'
 import type { Note, NotePatch } from '@/lib/notes'
-import { useReadOnly } from '@/lib/spaces'
+import { PROTECTED } from '@/lib/protected'
+import { useNoteMove, useReadOnly } from '@/lib/spaces'
 import { shortDate } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { CategoryIcon } from './CategoryIcon'
 import { NOTE_DRAG_TYPE } from './NoteCard'
 import { PageCopyDialog } from './PageCopyDialog'
+import { SpaceIcon } from './SpaceDialogs'
 
 type Layout = 'list' | 'cards'
 const LAYOUT_KEY = 'noteflare:bookmarkLayout'
@@ -58,10 +63,14 @@ interface Props {
   onChange: (id: string, patch: NotePatch) => void
   onTrash: (id: string) => void
   onCapture: () => void
+  /** Hears which bookmarks the list shows after its own filters, for selecting them. */
+  onShown?: (shown: Note[]) => void
+  /** Select mode: a click picks a bookmark instead of opening it. */
+  selection?: { selected: ReadonlySet<string>; onSelect: (id: string) => void }
 }
 
 /** The bookmark list: newest first, with read-later, archive, tags, sites and search, as rows or cards. */
-export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit, onChange, onTrash, onCapture }: Props) {
+export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit, onChange, onTrash, onCapture, onShown, selection }: Props) {
   const { t } = useI18n()
   const [filter, setFilter] = useState<BookmarkFilter>('all')
   const [tag, setTag] = useState<string | undefined>()
@@ -79,6 +88,7 @@ export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit
   const tools = useBookmarkTools(bookmarks, onChange, setReading)
   const tags = useMemo(() => [...new Set(bookmarks.filter((b) => !b.archived || filter === 'archived').flatMap((b) => b.labels))].sort((a, b) => a.localeCompare(b)), [bookmarks, filter])
   const shown = useMemo(() => filterBookmarks(bookmarks, { filter, tag, site, query }), [bookmarks, filter, tag, site, query])
+  useEffect(() => onShown?.(shown), [shown]) // eslint-disable-line react-hooks/exhaustive-deps
   const unread = useMemo(() => bookmarks.filter((b) => !b.archived && b.bookmark?.unread).length, [bookmarks])
   const archived = useMemo(() => bookmarks.filter((b) => b.archived).length, [bookmarks])
   // A tag that no bookmark here has any more stops filtering.
@@ -171,14 +181,14 @@ export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit
         // Columns of a fixed least width; each card's content can shrink (min-w-0), so a long title never widens the page.
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-3">
           {shown.map((b) => (
-            <BookmarkCard key={b.id} bookmark={b} categories={categories} scopeId={scopeId} onEdit={onEdit} onChange={onChange} onTrash={onTrash} onTag={setTag} onSite={setSite} tools={tools} />
+            <BookmarkCard key={b.id} bookmark={b} categories={categories} scopeId={scopeId} onEdit={onEdit} onChange={onChange} onTrash={onTrash} onTag={setTag} onSite={setSite} tools={tools} selection={selection} />
           ))}
         </ul>
       ) : (
         // A column of rows, not a grid: a grid's column grows to the longest one-line title, and the page then scrolls sideways.
         <ul className="flex flex-col gap-1">
           {shown.map((b) => (
-            <BookmarkRow key={b.id} bookmark={b} categories={categories} scopeId={scopeId} onEdit={onEdit} onChange={onChange} onTrash={onTrash} onTag={setTag} onSite={setSite} tools={tools} />
+            <BookmarkRow key={b.id} bookmark={b} categories={categories} scopeId={scopeId} onEdit={onEdit} onChange={onChange} onTrash={onTrash} onTag={setTag} onSite={setSite} tools={tools} selection={selection} />
           ))}
         </ul>
       )}
@@ -192,6 +202,7 @@ function useBookmarkTools(bookmarks: Note[], onChange: Props['onChange'], onRead
   const { t } = useI18n()
   const attachments = useAttachments()
   const readOnly = useReadOnly()
+  const move = useNoteMove()
   // The newest version of each bookmark when the work finishes, so a change made meanwhile isn't undone.
   const latest = useRef(bookmarks)
   latest.current = bookmarks
@@ -245,7 +256,7 @@ function useBookmarkTools(bookmarks: Note[], onChange: Props['onChange'], onRead
   }
   // Both store a file: not in the demo, not without attachment storage, not as a viewer.
   const canStore = !!attachments?.enabled && !readOnly && import.meta.env.VITE_DEMO !== '1'
-  return { saveCopy, getPreview, read: onRead, busy, canStore, readOnly }
+  return { saveCopy, getPreview, read: onRead, busy, canStore, readOnly, move }
 }
 type Tools = ReturnType<typeof useBookmarkTools>
 
@@ -276,7 +287,13 @@ function bookmarkActions(b: Note, tools: Tools, t: ReturnType<typeof useI18n>['t
       : []),
     { label: t('bm.wayback'), icon: <History />, run: () => window.open(waybackUrl(info.url), '_blank', 'noopener,noreferrer') },
   ]
-  return { primary, extra }
+  // Other notebooks it can go to: a copy there (its icon, preview and saved copy included), this one to the trash.
+  const moves: Action[] = (tools.move?.targets ?? []).map((target) => ({
+    label: target.name,
+    icon: target.id === PROTECTED ? <Lock /> : target.id ? <SpaceIcon color={target.color} className="size-5 [&_svg]:size-3" /> : <StickyNote />,
+    run: () => tools.move?.move(b, target.id),
+  }))
+  return { primary, extra, moves }
 }
 
 /** Drag a bookmark onto a category in the sidebar, like a card. */
@@ -292,7 +309,22 @@ const dragProps = (b: Note, readOnly: boolean) =>
       }
 
 /** The "…" menu: on a row, the extra actions (and on phones the everyday ones too); on a card, everything. */
-function MoreMenu({ label, primary, extra, className, phoneOnlyPrimary }: { label: string; primary: Action[]; extra: Action[]; className?: string; phoneOnlyPrimary?: boolean }) {
+function MoreMenu({
+  label,
+  primary,
+  extra,
+  moves = [],
+  className,
+  phoneOnlyPrimary,
+}: {
+  label: string
+  primary: Action[]
+  extra: Action[]
+  moves?: Action[]
+  className?: string
+  phoneOnlyPrimary?: boolean
+}) {
+  const { t } = useI18n()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -312,6 +344,17 @@ function MoreMenu({ label, primary, extra, className, phoneOnlyPrimary }: { labe
             {a.icon} {a.label}
           </DropdownMenuItem>
         ))}
+        {moves.length > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">{t('sp.moveTo')}</DropdownMenuLabel>
+            {moves.map((a) => (
+              <DropdownMenuItem key={`move-${a.label}`} onSelect={a.run}>
+                {a.icon} <span className="truncate">{a.label}</span>
+              </DropdownMenuItem>
+            ))}
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -356,20 +399,52 @@ function Chips({ category, labels, onTag }: { category?: Note; labels: string[];
   )
 }
 
-type ItemProps = { bookmark: Note; categories: Categories; scopeId?: string; onTag: (tag: string) => void; onSite: (site: string) => void; tools: Tools } & Pick<
-  Props,
-  'onEdit' | 'onChange' | 'onTrash'
->
+type ItemProps = {
+  bookmark: Note
+  categories: Categories
+  scopeId?: string
+  onTag: (tag: string) => void
+  onSite: (site: string) => void
+  tools: Tools
+  selection?: Props['selection']
+} & Pick<Props, 'onEdit' | 'onChange' | 'onTrash'>
+
+/** In select mode: a layer over the whole bookmark that picks it, with a check mark in its corner. */
+function SelectLayer({ bookmark: b, selection }: { bookmark: Note; selection: NonNullable<Props['selection']> }) {
+  const picked = selection.selected.has(b.id)
+  return (
+    <button
+      type="button"
+      aria-pressed={picked}
+      aria-label={b.title || hostOf(b.bookmark!.url)}
+      onClick={() => selection.onSelect(b.id)}
+      className={cn(
+        'absolute inset-0 z-10 rounded-[inherit] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+        picked && 'ring-[3px] ring-primary',
+      )}
+    >
+      <span
+        className={cn(
+          'absolute top-2 right-2 grid size-6 place-items-center rounded-full border-2 bg-surface text-primary-foreground',
+          picked ? 'border-primary bg-primary' : 'border-foreground/30',
+        )}
+      >
+        {picked && <Check className="size-3.5" strokeWidth={3} />}
+      </span>
+    </button>
+  )
+}
 
 /** A bookmark as a card: its preview image (or the site's icon), title, site, description and chips. */
-function BookmarkCard({ bookmark: b, categories, scopeId, onEdit, onChange, onTrash, onTag, onSite, tools }: ItemProps) {
+function BookmarkCard({ bookmark: b, categories, scopeId, onEdit, onChange, onTrash, onTag, onSite, tools, selection }: ItemProps) {
   const { t } = useI18n()
   const info = b.bookmark!
   const host = hostOf(info.url)
   const category = b.category && b.category !== scopeId ? categories.byId.get(b.category) : undefined
-  const { primary, extra } = bookmarkActions(b, tools, t, { onEdit, onChange, onTrash })
+  const { primary, extra, moves } = bookmarkActions(b, tools, t, { onEdit, onChange, onTrash })
   return (
-    <li className="group relative flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-surface transition-shadow hover:shadow-md focus-within:shadow-md" {...dragProps(b, tools.readOnly)}>
+    <li className="group relative flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-surface transition-shadow hover:shadow-md focus-within:shadow-md" {...dragProps(b, tools.readOnly || !!selection)}>
+      {selection && <SelectLayer bookmark={b} selection={selection} />}
       <a href={info.url} target="_blank" rel="noopener noreferrer" tabIndex={-1} aria-hidden className="block aspect-[1.91/1] bg-foreground/[0.05]">
         <Preview id={info.image} favicon={info.favicon} />
       </a>
@@ -385,7 +460,7 @@ function BookmarkCard({ bookmark: b, categories, scopeId, onEdit, onChange, onTr
           >
             {b.title || host}
           </a>
-          <MoreMenu label={t('bm.more', { title: b.title || host })} primary={primary} extra={extra} className="-mt-1 -mr-1.5" />
+          <MoreMenu label={t('bm.more', { title: b.title || host })} primary={primary} extra={extra} moves={moves} className="-mt-1 -mr-1.5" />
         </div>
         <SiteLine host={host} date={b.createdAt} onSite={onSite} />
         {info.description && <p className="mt-1 line-clamp-3 text-sm text-foreground/75 [overflow-wrap:anywhere]">{info.description}</p>}
@@ -411,7 +486,7 @@ function Preview({ id, favicon }: { id?: unknown; favicon?: string }) {
   )
 }
 
-function BookmarkRow({ bookmark: b, categories, scopeId, onEdit, onChange, onTrash, onTag, onSite, tools }: ItemProps) {
+function BookmarkRow({ bookmark: b, categories, scopeId, onEdit, onChange, onTrash, onTag, onSite, tools, selection }: ItemProps) {
   const { t } = useI18n()
   const info = b.bookmark!
   const host = hostOf(info.url)
@@ -423,12 +498,16 @@ function BookmarkRow({ bookmark: b, categories, scopeId, onEdit, onChange, onTra
       </Button>
     </Tooltip>
   )
-  const { primary, extra } = bookmarkActions(b, tools, t, { onEdit, onChange, onTrash })
+  const { primary, extra, moves } = bookmarkActions(b, tools, t, { onEdit, onChange, onTrash })
   return (
     <li
-      className="group flex gap-3 rounded-xl px-3 py-2.5 max-sm:-mx-2 max-sm:px-2 transition-colors hover:bg-foreground/[0.04] focus-within:bg-foreground/[0.04]"
-      {...dragProps(b, tools.readOnly)}
+      className={cn(
+        'group relative flex gap-3 rounded-xl px-3 py-2.5 max-sm:-mx-2 max-sm:px-2 transition-colors hover:bg-foreground/[0.04] focus-within:bg-foreground/[0.04]',
+        selection && 'pr-10',
+      )}
+      {...dragProps(b, tools.readOnly || !!selection)}
     >
+      {selection && <SelectLayer bookmark={b} selection={selection} />}
       <Favicon id={info.favicon} />
       <div className="min-w-0 flex-1">
         <div className="flex items-start gap-2">
@@ -461,7 +540,7 @@ function BookmarkRow({ bookmark: b, categories, scopeId, onEdit, onChange, onTra
           <Fragment key={a.label}>{action(a.label, a.icon, a.run)}</Fragment>
         ))}
       </div>
-      <MoreMenu label={t('bm.more', { title: b.title || host })} primary={primary} extra={extra} phoneOnlyPrimary className="-mr-1" />
+      <MoreMenu label={t('bm.more', { title: b.title || host })} primary={primary} extra={extra} moves={moves} phoneOnlyPrimary className="-mr-1" />
     </li>
   )
 }

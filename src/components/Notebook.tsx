@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Check, ChevronLeft, ChevronRight, Download, FileInput, Fingerprint, FileUp, FolderTree, FolderUp, HardDrive, HardDriveDownload, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, Link2, Lock, LogOut, Menu, Moon, Pencil, Plug, Plus, RefreshCw, Rows3, Search, ShieldCheck, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
+import { Archive, ArchiveRestore, Check, Circle, CircleCheck, ChevronLeft, ChevronRight, Download, FileInput, Fingerprint, FileUp, FolderTree, FolderUp, HardDrive, HardDriveDownload, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, Link2, Lock, LogOut, Menu, Moon, Pencil, Plug, Plus, RefreshCw, Rows3, Search, ShieldCheck, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -58,6 +58,7 @@ import { Bookmarks } from './Bookmarks'
 import { BookmarkDialog, type BookmarkDialogMode } from './BookmarkDialog'
 import { CaptureDialog } from './CaptureDialog'
 import { isBookmark, isCategory, isFiled, isNote } from '@/lib/kinds'
+import { copyBookmarkFiles, hasBookmarkFiles } from '@/lib/bookmarkSave'
 import { useReminderAlerts, withReminders } from '@/lib/reminders'
 
 type View = { kind: 'notes' } | { kind: 'archive' } | { kind: 'trash' } | { kind: 'label'; label: string } | { kind: 'images' } | { kind: 'reminders' } | { kind: 'bookmarks' }
@@ -109,6 +110,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const [editing, setEditing] = useState<Note | null>(null)
   // Select mode: the ids picked so far; null when the board is in its normal mode.
   const [selected, setSelected] = useState<ReadonlySet<string> | null>(null)
+  /** The bookmarks the list shows (after its own filters), for selecting them. */
+  const [bookmarksShown, setBookmarksShown] = useState<Note[]>([])
   // The note that just closed keeps the top layer while it settles back into the grid.
   const [focusId, setFocusId] = useState<string | null>(null)
   const [pwOpen, setPwOpen] = useState(false)
@@ -297,8 +300,10 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   sectionsRef.current = { pinned, others }
   byIdRef.current = store.byId
   const selecting = selected !== null && view.kind !== 'trash'
-  // Only notes still shown count: a search or a sync may have removed some.
-  const picked = selecting ? ordered.filter((n) => selected.has(n.id)) : []
+  // What can be picked: the cards on the board, or the bookmarks the list shows.
+  const selectable = view.kind === 'bookmarks' ? bookmarksShown : ordered
+  // Only items still shown count: a search, a filter or a sync may have removed some.
+  const picked = selecting ? selectable.filter((n) => selected.has(n.id)) : []
   const canReorder = view.kind !== 'trash' && !selecting
 
   const newNote = () => {
@@ -542,15 +547,23 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     if (notebookId === PROTECTED && target === null) return void moveAcross(note, 'notes')
     const dest = target === null ? own : target === PROTECTED ? null : shared.manager?.engine(target)
     if (!dest) return
-    const { category: _, ...moved } = { ...copyNote(note), createdAt: note.createdAt }
-    // Its images and files are copied first, encrypted for the notebook it goes to: the others
-    // there couldn't open yours (and you keep the originals until the note leaves the trash).
-    if (attachmentRefs(note.body).length) {
+    // A bookmark stays a bookmark: its kind and link go with it.
+    const { category: _, ...moved } = {
+      ...copyNote(note),
+      createdAt: note.createdAt,
+      ...(note.kind && { kind: note.kind }),
+      ...(note.bookmark && { bookmark: note.bookmark }),
+    }
+    // Its images and files (a bookmark's icon, preview and saved copy too) are copied first, encrypted
+    // for the notebook it goes to: the others there couldn't open yours (and you keep the originals
+    // until the note leaves the trash).
+    if (attachmentRefs(note.body).length || hasBookmarkFiles(note.bookmark)) {
       const into = target === null ? undefined : (shared.manager?.uploadTarget(target) ?? null)
       if (into === null) return
       const copying = toast.loading(t('sp.copyingFiles'))
       try {
-        moved.body = await copyAttachments(dek, note.body, into, maxUploadBytes)
+        if (attachmentRefs(note.body).length) moved.body = await copyAttachments(dek, note.body, into, maxUploadBytes)
+        if (note.bookmark && hasBookmarkFiles(note.bookmark)) moved.bookmark = await copyBookmarkFiles(dek, note.bookmark, into)
       } catch {
         return void toast.error(t('sp.copyFailed'), { id: copying })
       }
@@ -646,8 +659,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       return next
     })
   }, [])
-  const allPicked = selecting && picked.length === ordered.length
-  const selectAll = () => setSelected(allPicked ? new Set() : new Set(ordered.map((n) => n.id)))
+  const allPicked = selecting && picked.length === selectable.length
+  const selectAll = () => setSelected(allPicked ? new Set() : new Set(selectable.map((n) => n.id)))
   /** Move the picked notes to the trash, after asking. One toast undoes the whole batch. */
   const trashSelected = () => {
     const ids = picked.map((n) => n.id)
@@ -801,6 +814,37 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     const name = category ? cats.byId.get(category)?.title : undefined
     toast(name ? t('cat.movedTo', { n: 1, name }) : t('cat.movedOut', { n: 1 }), {
       action: { label: t('common.undo'), onClick: () => update(id, { category: before }, { immediate: true }) },
+    })
+  }
+  /** Bookmarks: mark the picked ones read (or all to read later, when they're all read already). One toast undoes it. */
+  const pickedAllRead = picked.every((n) => !n.bookmark?.unread)
+  const readSelected = () => {
+    const before = picked.filter((n) => n.bookmark).map((n) => ({ id: n.id, bookmark: n.bookmark! }))
+    if (!before.length) return
+    const unread = pickedAllRead
+    for (const b of before) update(b.id, { bookmark: { ...b.bookmark, unread: unread || undefined } }, { immediate: true })
+    toast(unread ? t('bm.markedUnread', { n: before.length }) : t('bm.markedRead', { n: before.length }), {
+      action: {
+        label: t('common.undo'),
+        onClick: () => before.forEach((b) => {
+          const now = byIdRef.current.get(b.id)?.bookmark
+          if (now) update(b.id, { bookmark: { ...now, unread: b.bookmark.unread } }, { immediate: true })
+        }),
+      },
+    })
+  }
+  /** Archive the picked items, or take them out of the archive when they're all in it. One toast undoes it. */
+  const pickedAllArchived = picked.length > 0 && picked.every((n) => n.archived)
+  const archiveSelected = () => {
+    const ids = picked.map((n) => n.id)
+    if (!ids.length) return
+    const archived = !pickedAllArchived
+    transition(() => {
+      for (const id of ids) update(id, { archived }, { immediate: true })
+      setSelected(null)
+    })
+    toast(archived ? t('bm.archivedMany', { n: ids.length }) : t('bm.unarchivedMany', { n: ids.length }), {
+      action: { label: t('common.undo'), onClick: () => ids.forEach((id) => update(id, { archived: !archived }, { immediate: true })) },
     })
   }
   /** Move the picked notes into a category (or out of any). */
@@ -1252,7 +1296,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         />
         <div className="mb-4 flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1">
           <PageTitle as={activeSpace || inProtected ? 'h2' : 'h1'} scope={scopeTitle} place={placeTitle} />
-          {!selecting && !readOnly && view.kind !== 'trash' && view.kind !== 'bookmarks' && view.kind !== 'images' && !store.loading && visible.length > 0 && (
+          {!selecting && !readOnly && view.kind !== 'trash' && view.kind !== 'images' && !store.loading && (view.kind === 'bookmarks' ? bookmarksShown.length > 0 : visible.length > 0) && (
             <div className="ml-auto flex gap-1">
               {view.kind === 'label' && (
                 <DropdownMenu>
@@ -1304,6 +1348,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             onChange={(id, patch) => update(id, patch, { immediate: true })}
             onTrash={(id) => moveWithUndo(id, { trashedAt: Date.now() }, t('bm.trashed'), { trashedAt: null })}
             onCapture={() => setCaptureOpen(true)}
+            onShown={setBookmarksShown}
+            selection={selecting ? { selected: selected!, onSelect: toggleSelected } : undefined}
           />
         ) : view.kind === 'images' ? (
           <ImageLibrary library={library} query={appliedQuery} onOpenNote={openFromLibrary} />
@@ -1347,6 +1393,20 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           </Button>
           <LabelMenu value={commonLabels(picked)} allLabels={labels} onToggle={labelSelected} disabled={!picked.length} />
           <CategoryMenu value={pickedCategory} categories={cats} onChange={moveSelected} onCreate={createCategory} disabled={!picked.length} />
+          {view.kind === 'bookmarks' && (
+            <>
+              <Tooltip label={pickedAllRead ? t('bm.markUnread') : t('bm.markRead')}>
+                <Button variant="ghost" size="icon-sm" aria-label={pickedAllRead ? t('bm.markUnread') : t('bm.markRead')} disabled={!picked.length} onClick={readSelected}>
+                  {pickedAllRead ? <Circle /> : <CircleCheck />}
+                </Button>
+              </Tooltip>
+              <Tooltip label={pickedAllArchived ? t('bm.unarchive') : t('bm.archive')}>
+                <Button variant="ghost" size="icon-sm" aria-label={pickedAllArchived ? t('bm.unarchive') : t('bm.archive')} disabled={!picked.length} onClick={archiveSelected}>
+                  {pickedAllArchived ? <ArchiveRestore /> : <Archive />}
+                </Button>
+              </Tooltip>
+            </>
+          )}
           <Button variant="outline" size="sm" disabled={!picked.length} onClick={trashSelected}>
             <Trash2 /> {t('nb.trashSelected')}
           </Button>
