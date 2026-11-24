@@ -12,6 +12,7 @@ import { noteDates } from '@/lib/crypto'
 import { supportsViewTransitions, VT_CLASS } from '@/lib/motion'
 import { dateLocale, useI18n } from '@/i18n'
 import { personName, useSpaceBoard } from '@/lib/spaces'
+import { useInProtected } from '@/lib/protected'
 import { NoteMarkdown } from './NoteMarkdown'
 import { NoteActions, PinButton } from './NoteActions'
 import { ReminderMenu } from './ReminderMenu'
@@ -49,6 +50,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   const [previewState, setPreview] = useState(() => opensInPreview(note))
   // A viewer in a shared notebook reads; nothing in the editor changes the note.
   const space = useSpaceBoard()
+  const inProtected = useInProtected()
   const readOnly = !!space?.readOnly
   const preview = previewState || readOnly
   // Take the opened note during render, not in an effect: the dialog must be in the
@@ -316,7 +318,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           )}
         </div>
 
-        {draft.reminder && !draft.trashedAt && !space && (
+        {draft.reminder && !draft.trashedAt && !space && !inProtected && (
           <div className="flex flex-wrap gap-1.5 px-5 pb-2">
             <ReminderMenu note={draft} onChange={change} variant="chip" />
           </div>

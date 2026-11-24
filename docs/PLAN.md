@@ -351,7 +351,7 @@ Note links get view counts the same way.
    - The owner's app moves a space to a new key on its own after someone leaves.
    - **Live updates** reach each member through their own Durable Object, tagged with the space, instead of a new Durable Object per space. A per-space Durable Object can come with real-time editing, which needs one anyway.
 3. **Screens: done (2026-11-24).**
-   - A **Notebooks** list sits above the categories: My notes, then each shared notebook (an eye marks the ones you can only view). On phones, and with the sidebar hidden, it's a chip in the filter row once you have one. Account → New shared notebook works everywhere.
+   - A **Notebooks** list sits above the categories: My notes, then each shared notebook (an eye marks the ones you can only view). On phones it's in the drawer (see 7. Navigation).
    - Opening one switches the whole board to it. Its categories, labels, bookmarks, archive and trash are its own; a banner names it, who it's shared with and your role, with **People**.
    - **People**: everyone can check any member's key fingerprint. The owner adds someone by address, is shown that person's fingerprint to compare before adding them as editor or viewer, changes roles, and removes people (which moves the notebook to a new key). Others can leave. The owner can rename it or delete it for everyone.
    - **Move to notebook** on a note's actions moves it into a shared notebook, or back to My notes: a copy there, the original to the trash, with Undo.
@@ -430,6 +430,33 @@ Every space request checks membership in the same query. Viewers can read but th
   - Older clients still read the last snapshot's text.
 
 **Files.** New: `worker/spaces.ts`, `migrations/0008_spaces.sql`, `packages/client/src/keys.ts` (identity keys, wrapping), `src/lib/sync/spaces.ts`, `src/components/ShareWithPeopleDialog.tsx`, `src/components/Members.tsx`. Changed: `src/lib/sync/engine.ts`, `src/lib/vault.tsx`, `worker/live.ts`, `worker/backups.ts`, `src/lib/attachments.tsx` (a deleted note must not delete files other members still use), `SECURITY.md`. Tests: wrap/unwrap between two users, removal and rotation, viewer write refused, membership checks, merges between users.
+
+## 6. Protected notes
+
+**Done (2026-11-24).**
+
+**What.** Mark notes as private: they move into **Protected**, which isn't on the board, in search, labels, reminders or the image library. It opens only after you enter your passphrase or use a passkey again, and locks again when you leave it, after 5 minutes without activity, after a minute in the background, and with the app.
+
+**Decision: re-check, same key.** Protected notes are encrypted with your data key, under their own additional data (`protected:<id>`). The other option was a second key that only your passphrase (and passkeys enabled for it) can open. It would also stop someone who can run code in your unlocked app. But each passkey would need a one-time passphrase step, and resetting your passphrase with the recovery code would lose protected notes unless that code was entered when Protected was set up. The re-check works with every passkey and the recovery code; it stops anyone using your unlocked app, not someone with dev tools in it. `SECURITY.md` says so.
+
+**How.**
+
+- **Server.** A table of its own, `protected_notes` (`0009_protected.sql`), with the same rows and routes as notes under `/api/protected`, for the web app only: API tokens get 403. Its trash empties after 30 days like the notes trash, and the daily backup includes it, still encrypted.
+- **Moving.** `POST /api/protected/move` moves a note between your notes and Protected in one transaction, so it can't end up on both sides or neither. The note keeps its id, attachments, flags, position and creation time. Moving into Protected ends its public links. A note with unsaved changes, or one changed on another device, isn't moved. Moving in works while Protected is locked (the note was on the board already); Undo moves it back.
+- **App.** Protected runs the same sync engine as your notes, with its own database on the device (`noteflare-protected`, deleted at sign-out). Nothing is fetched or decrypted before the re-check (`vault.verify`). Live updates tell an open Protected to pull.
+- **Inside Protected** everything works as in your notes (categories, labels, bookmarks, attachments, archive and trash), except reminders and public links. Notes leave Protected only to your notes, never straight to a shared notebook.
+- **Backups** include protected notes, still encrypted, whether Protected is open or not. Restoring puts them back into Protected when it's open, and says how many are waiting when it isn't.
+
+## 7. Navigation
+
+**Done (2026-11-24).** As notes gained bookmarks, images, shared notebooks and Protected, the top row held too much.
+
+- **Sidebar.** At the top: Notes, Bookmarks, Reminders (when there are any) and Images. Then Notebooks (My notes, Protected, shared ones) and Categories. Archive and Trash are at the bottom. Places apply to the notebook that's open.
+- **☰** shows or hides the sidebar on wide screens, and opens the same list as a drawer on phones.
+- **The top row** has only labels, as filters on Notes, and only when there are labels.
+- **A page title** says where you are ("Work / Notes", "Archive").
+- **The account menu** is grouped under Your data, Security and App. New shared notebook lives in the sidebar.
+- The category and notebook chips in the filter row are gone; the drawer replaces them on phones.
 
 ---
 

@@ -1,11 +1,10 @@
 import { Fragment, type ReactNode } from 'react'
-import { ChevronDown, Ellipsis, FolderPlus, Inbox, Layers, PanelLeftClose, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Ellipsis, FolderPlus, Inbox, Layers, Pencil, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
@@ -33,8 +32,8 @@ export interface CategoryNavProps {
 
 const sameScope = (a: Scope, b: Scope) => a.kind === b.kind && (a.kind !== 'category' || a.id === (b as { id: string }).id)
 
-/** The categories down the left side of the notebook on wide screens. */
-export function CategorySidebar({ categories, counts, allLabel, scope, onScope, onNew, onEdit, onDelete, onHide, readOnly }: CategoryNavProps & { onHide: () => void }) {
+/** The categories of the notebook that's open, in the sidebar (and the drawer on phones). */
+export function CategorySidebar({ categories, counts, allLabel, scope, onScope, onNew, onEdit, onDelete, readOnly }: CategoryNavProps) {
   const { t } = useI18n()
   const row = (target: Scope, content: ReactNode, count: number, menu?: Note, indent = false) => {
     const active = sameScope(scope, target)
@@ -45,7 +44,7 @@ export function CategorySidebar({ categories, counts, allLabel, scope, onScope, 
           onClick={() => onScope(target)}
           aria-current={active ? 'page' : undefined}
           className={cn(
-            'flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg pr-9 text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
+            'flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg pr-9 text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 [@media(pointer:coarse)]:h-11',
             indent ? 'pl-8' : 'pl-2',
             active ? 'bg-primary/15 font-medium text-foreground' : 'text-foreground/80 hover:bg-accent hover:text-foreground',
           )}
@@ -64,7 +63,7 @@ export function CategorySidebar({ categories, counts, allLabel, scope, onScope, 
 
   return (
     <nav aria-label={t('cat.title')} className="grid gap-1">
-      <div className="mb-1 flex items-center gap-1 pl-2">
+      <div className="mb-1 flex h-7 items-center gap-1 pl-2">
         <h2 className="flex-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">{t('cat.title')}</h2>
         {!readOnly && (
           <Tooltip label={t('cat.new')}>
@@ -73,11 +72,6 @@ export function CategorySidebar({ categories, counts, allLabel, scope, onScope, 
             </Button>
           </Tooltip>
         )}
-        <Tooltip label={t('cat.hideSidebar')}>
-          <Button variant="ghost" size="icon-sm" aria-label={t('cat.hideSidebar')} onClick={onHide}>
-            <PanelLeftClose />
-          </Button>
-        </Tooltip>
       </div>
       <ul className="grid gap-0.5">
         {row(
@@ -164,98 +158,5 @@ function CategoryActions({ category, topLevel, onNew, onEdit, onDelete }: { cate
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
-  )
-}
-
-/**
- * The same choice in the filter row, for phones and when the sidebar is hidden: a chip naming
- * the current category that opens the list.
- */
-export function CategoryPicker({
-  categories,
-  counts,
-  allLabel,
-  scope,
-  onScope,
-  onNew,
-  onEdit,
-  onDelete,
-  onShowSidebar,
-  wide,
-  readOnly,
-}: CategoryNavProps & { onShowSidebar?: () => void; /** The sidebar is on: hide this chip where the sidebar shows. */ wide?: boolean }) {
-  const { t } = useI18n()
-  const current = scope.kind === 'category' ? categories.byId.get(scope.id) : undefined
-  const label = current ? current.title : scope.kind === 'none' ? t('cat.none') : (allLabel ?? t('cat.all'))
-  const item = (target: Scope, content: ReactNode, count: number, indent = false) => (
-    <DropdownMenuItem onSelect={() => onScope(target)} aria-current={sameScope(scope, target) ? 'true' : undefined} className={cn(indent && 'pl-7', sameScope(scope, target) && 'bg-accent font-medium')}>
-      {content}
-      {count > 0 && <span className="ml-auto pl-3 text-xs tabular-nums text-muted-foreground">{count}</span>}
-    </DropdownMenuItem>
-  )
-
-  return (
-    <li className={cn(wide && 'lg:hidden')}>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button
-            type="button"
-            aria-label={`${t('cat.title')}: ${label}`}
-            className={cn(
-              'relative flex h-9 max-w-[12rem] items-center gap-2 rounded-full border px-3 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [@media(pointer:coarse)]:h-10',
-              scope.kind === 'all' ? 'text-foreground/75 hover:bg-accent hover:text-foreground' : 'border-primary/50 bg-primary/10 font-medium',
-            )}
-          >
-            {current ? <CategoryIcon icon={current.icon} color={current.color} className="size-5 [&_svg]:size-3" /> : <Layers className="size-4 shrink-0" />}
-            <span className="truncate">{label}</span>
-            <ChevronDown className="size-3.5 shrink-0 opacity-60" />
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-64">
-          <DropdownMenuLabel>{t('cat.title')}</DropdownMenuLabel>
-          {item({ kind: 'all' }, <><Layers /> {allLabel ?? t('cat.all')}</>, counts.all)}
-          {categories.tree.map((node) => (
-            <Fragment key={node.category.id}>
-              {item({ kind: 'category', id: node.category.id }, <><CategoryIcon icon={node.category.icon} color={node.category.color} className="size-5 [&_svg]:size-3" /> <span className="truncate">{node.category.title}</span></>, counts.byId.get(node.category.id) ?? 0)}
-              {node.children.map((c) => (
-                <Fragment key={c.id}>
-                  {item({ kind: 'category', id: c.id }, <><CategoryIcon icon={c.icon} color={c.color} className="size-5 [&_svg]:size-3" /> <span className="truncate">{c.title}</span></>, counts.byId.get(c.id) ?? 0, true)}
-                </Fragment>
-              ))}
-            </Fragment>
-          ))}
-          {categories.tree.length > 0 && item({ kind: 'none' }, <><Inbox /> {t('cat.none')}</>, counts.none)}
-          {!readOnly && <DropdownMenuSeparator />}
-          {!readOnly && (
-            <DropdownMenuItem onSelect={() => onNew()}>
-              <FolderPlus /> {t('cat.new')}
-            </DropdownMenuItem>
-          )}
-          {current && !readOnly && (
-            <>
-              {!categories.parentOf(current.id) && (
-                <DropdownMenuItem onSelect={() => onNew(current.id)}>
-                  <Plus /> {t('cat.newSub')}
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuItem onSelect={() => onEdit(current.id)}>
-                <Pencil /> {t('cat.editNamed', { name: current.title })}
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => onDelete(current.id)}>
-                <Trash2 /> {t('cat.delete')}
-              </DropdownMenuItem>
-            </>
-          )}
-          {onShowSidebar && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={onShowSidebar} className="max-lg:hidden">
-                <PanelLeftClose className="rotate-180" /> {t('cat.showSidebar')}
-              </DropdownMenuItem>
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </li>
   )
 }

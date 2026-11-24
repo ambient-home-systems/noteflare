@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react'
-import { Archive, ArchiveRestore, Copy, FolderInput, Pin, RotateCcw, Share2, StickyNote, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Copy, FolderInput, Lock, Pin, RotateCcw, Share2, StickyNote, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useI18n } from '@/i18n'
 import type { Note, NotePatch } from '@/lib/notes'
 import { useNoteMove, useReadOnly, useSpaceBoard } from '@/lib/spaces'
+import { PROTECTED, useInProtected } from '@/lib/protected'
 import { ColorPicker } from './ColorPicker'
 import { ReminderMenu } from './ReminderMenu'
 import { ShareDialog } from './ShareDialog'
@@ -50,6 +51,7 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy }: Props) 
   const { t } = useI18n()
   const [sharing, setSharing] = useState(false)
   const space = useSpaceBoard()
+  const inProtected = useInProtected()
   const readOnly = useReadOnly()
   if (note.trashedAt) {
     if (readOnly) return null
@@ -67,16 +69,16 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy }: Props) 
   return (
     <>
       {!readOnly && <ColorPicker value={note.color} onChange={(color) => onChange({ color })} />}
-      {/* Reminders are for your own notes: in a shared notebook, whose would ring? */}
-      {!space && <ReminderMenu note={note} onChange={onChange} variant="icon" />}
+      {/* Reminders ring for your own notes only: in a shared notebook, whose would ring? Protected ones would show while locked. */}
+      {!space && !inProtected && <ReminderMenu note={note} onChange={onChange} variant="icon" />}
       <Act
         label={note.archived ? t('act.unarchive') : t('act.archive')}
         onClick={() => onChange({ archived: !note.archived, pinned: false })}
       >
         {note.archived ? <ArchiveRestore /> : <Archive />}
       </Act>
-      {/* Shared links are served by the Worker: not in the demo. */}
-      {import.meta.env.VITE_DEMO !== '1' && (
+      {/* Shared links are served by the Worker: not in the demo. Protected notes are never public. */}
+      {import.meta.env.VITE_DEMO !== '1' && !inProtected && (
         <>
           <Act label={t('act.share')} onClick={() => setSharing(true)}>
             <Share2 />
@@ -115,7 +117,7 @@ function MoveMenu({ note }: { note: Note }) {
         <DropdownMenuLabel>{t('sp.moveTo')}</DropdownMenuLabel>
         {move.targets.map((target) => (
           <DropdownMenuItem key={target.id ?? 'own'} onSelect={() => move.move(note, target.id)}>
-            {target.id ? <SpaceIcon color={target.color} className="size-5 [&_svg]:size-3" /> : <StickyNote />}
+            {target.id === PROTECTED ? <Lock /> : target.id ? <SpaceIcon color={target.color} className="size-5 [&_svg]:size-3" /> : <StickyNote />}
             <span className="truncate">{target.name}</span>
           </DropdownMenuItem>
         ))}

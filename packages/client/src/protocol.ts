@@ -58,6 +58,22 @@ export interface PutNoteBody {
   baseVersion: number
 }
 
+/**
+ * Move a note between your notes and your protected notes (web app only, POST /protected/move).
+ * The note keeps its id, flags, position and creation time; its content is encrypted again for
+ * the side it goes to.
+ */
+export interface MoveNoteBody {
+  id: string
+  /** Where it goes. */
+  to: 'protected' | 'notes'
+  /** The version the app has on the side it leaves. */
+  baseVersion: number
+  /** Its content for the side it goes to: additional data `protected:<id>`, or `note:<id>` for your notes. */
+  ciphertext: string
+  iv: string
+}
+
 export interface MeResponse {
   email: string
   hasVault: boolean

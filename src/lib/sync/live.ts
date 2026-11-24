@@ -7,10 +7,11 @@ const BACKOFF_MAX_MS = 30_000
  * Keeps a WebSocket to /api/live open and calls `onChange` (debounced) when another device
  * changed a note. `onSpace` hears about shared notebooks: a space's id when notes in it
  * changed, or null when the list itself changed (a member, a role, a key) or changes may have
- * been missed. The polling timer stays the fallback while the socket is down.
+ * been missed. `onProtected` hears that your protected notes changed. The polling timer stays
+ * the fallback while the socket is down.
  * Returns a function that stops everything.
  */
-export function startLiveSync(onChange: () => void, onSpace?: (space: string | null) => void): () => void {
+export function startLiveSync(onChange: () => void, onSpace?: (space: string | null) => void, onProtected?: () => void): () => void {
   let ws: WebSocket | null = null
   let stopped = false
   let backoff = BACKOFF_MIN_MS
@@ -28,6 +29,13 @@ export function startLiveSync(onChange: () => void, onSpace?: (space: string | n
   const schedulePull = () => {
     clearTimeout(debounceTimer)
     debounceTimer = setTimeout(onChange, DEBOUNCE_MS)
+  }
+
+  let protectedTimer: ReturnType<typeof setTimeout> | undefined
+  const scheduleProtected = () => {
+    if (!onProtected) return
+    clearTimeout(protectedTimer)
+    protectedTimer = setTimeout(onProtected, DEBOUNCE_MS)
   }
 
   /** `''` stands for "every space, and the list". */
@@ -51,6 +59,7 @@ export function startLiveSync(onChange: () => void, onSpace?: (space: string | n
       if (wasDown) {
         schedulePull()
         scheduleSpace('')
+        scheduleProtected()
       }
       wasDown = false
       clearPing()
@@ -69,10 +78,11 @@ export function startLiveSync(onChange: () => void, onSpace?: (space: string | n
       } catch {
         return
       }
-      const m = msg as { type?: unknown; space?: unknown } | null
+      const m = msg as { type?: unknown; space?: unknown; protected?: unknown } | null
       if (m?.type === 'spaces') return scheduleSpace('')
       if (m?.type !== 'changed') return
       if (typeof m.space === 'string') return scheduleSpace(m.space)
+      if (m.protected === true) return scheduleProtected()
       schedulePull()
     }
     sock.onclose = () => {
@@ -99,6 +109,7 @@ export function startLiveSync(onChange: () => void, onSpace?: (space: string | n
     stopped = true
     clearTimeout(reconnectTimer)
     clearTimeout(debounceTimer)
+    clearTimeout(protectedTimer)
     for (const t of spaceTimers.values()) clearTimeout(t)
     clearPing()
     window.removeEventListener('online', connect)

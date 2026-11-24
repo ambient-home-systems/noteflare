@@ -10,19 +10,13 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExte
 import { toast } from 'sonner'
 import { api } from './api'
 import type { IdentityState } from './identity'
-import { useStoreShape, type EngineActions, type NotesStore } from './notes'
+import { closedActions, EMPTY_SNAPSHOT, useStoreShape, type EngineActions, type NotesStore } from './notes'
 import type { Note, NotePatch } from './noteModel'
 import { SpacesManager, type SpaceView } from './sync/spaces'
-import type { Snapshot } from './sync/engine'
 import { t } from '../i18n'
 
 const NO_VIEWS: SpaceView[] = []
 const noSubscribe = () => () => {}
-const EMPTY: Snapshot = {
-  notes: new Map(),
-  loading: false,
-  status: { online: true, authExpired: false, syncing: false, pending: 0, rejected: [], lastSyncedAt: null },
-}
 
 /** Your shared notebooks while unlocked. Null manager in the demo, offline at unlock, or before your key is ready. */
 export function useSpaces(identity: IdentityState, email: string | null) {
@@ -100,24 +94,11 @@ const FLAG_KEYS = new Set(['pinned', 'archived', 'position'])
 export function useSpaceStore(manager: SpacesManager | null, spaceId: string | null, readOnly: boolean): NotesStore {
   const views = useSyncExternalStore(manager?.subscribe ?? noSubscribe, manager?.getSnapshot ?? (() => NO_VIEWS))
   const engine = useMemo(() => (spaceId ? (manager?.engine(spaceId) ?? null) : null), [manager, spaceId, views]) // eslint-disable-line react-hooks/exhaustive-deps
-  const snap = useSyncExternalStore(engine?.subscribe ?? noSubscribe, engine?.getSnapshot ?? (() => EMPTY))
+  const snap = useSyncExternalStore(engine?.subscribe ?? noSubscribe, engine?.getSnapshot ?? (() => EMPTY_SNAPSHOT))
 
   const actions = useMemo<EngineActions>(() => {
     const refuse = () => void toast(t('sp.readOnly'))
-    const none = async () => {}
-    if (!engine) {
-      return {
-        upsert: refuse,
-        update: refuse,
-        flushDirty: () => {},
-        discard: () => {},
-        destroy: none,
-        importMany: async () => ({ created: 0, queued: 0, duplicates: 0, failed: 0 }),
-        sync: none,
-        retryRejected: none,
-        discardRejected: none,
-      } as unknown as EngineActions
-    }
+    if (!engine) return closedActions(refuse)
     if (!readOnly) return engine
     // A viewer keeps their own pin, archive and order; anything else is refused here, before the server would.
     return {

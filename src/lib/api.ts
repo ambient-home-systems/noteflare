@@ -6,6 +6,7 @@ import type {
   CreateTokenResponse,
   EncryptedNote,
   MeResponse,
+  MoveNoteBody,
   PutNoteBody,
   PasskeyRecord,
   CreateShareBody,
@@ -172,6 +173,15 @@ export const api = {
   createNotes: (notes: BatchNoteItem[]) =>
     req<BatchResult>('/notes/batch', { method: 'POST', body: JSON.stringify({ notes }) }),
   deleteNote: (id: string) => req<void>(`/notes/${id}`, { method: 'DELETE' }),
+  // Protected notes: the same calls on their own table (see protected.tsx), and moving between the two.
+  listProtected: (since = 0, page?: { limit: number; after?: string }) =>
+    req<EncryptedNote[]>(`/protected?since=${since}${page ? `&limit=${page.limit}${page.after ? `&after=${page.after}` : ''}` : ''}`),
+  protectedIndex: () => req<{ id: string; version: number }[]>('/protected/index'),
+  getProtected: (id: string) => req<EncryptedNote>(`/protected/${id}`),
+  putProtected: (id: string, body: PutNoteBody) => req<EncryptedNote>(`/protected/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  createProtected: (notes: BatchNoteItem[]) => req<BatchResult>('/protected/batch', { method: 'POST', body: JSON.stringify({ notes }) }),
+  deleteProtected: (id: string) => req<void>(`/protected/${id}`, { method: 'DELETE' }),
+  moveNote: (body: MoveNoteBody) => req<EncryptedNote>('/protected/move', { method: 'POST', body: JSON.stringify(body) }),
   listTokens: () => req<ApiToken[]>('/tokens'),
   createToken: (body: CreateTokenBody) =>
     req<CreateTokenResponse>('/tokens', { method: 'POST', body: JSON.stringify(body) }),

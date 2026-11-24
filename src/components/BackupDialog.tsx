@@ -25,6 +25,8 @@ import { attachmentExportName, attachmentRefs, loadAttachment } from '@/lib/atta
 import { storedSize } from '@/lib/files'
 import { api } from '@/lib/api'
 import { buildCategories, categoryPath, isNote } from '@/lib/categories'
+import { decryptProtectedRows } from '@/lib/protected'
+import type { EncryptedNote } from '../../shared/types'
 import { useI18n } from '@/i18n'
 
 interface Props {
@@ -34,6 +36,10 @@ interface Props {
   /** Everything in the notebook: notes, and categories (the encrypted backup keeps them). */
   items: Note[]
   onImport: (notes: ParsedNote[]) => Promise<ImportResult>
+  /** Protected notes for the backup, still encrypted; null where there's no Protected (the demo). */
+  protectedRows: (() => Promise<EncryptedNote[]>) | null
+  /** Restores a backup's protected notes into Protected; null while it's locked. */
+  onImportProtected: ((notes: ParsedNote[]) => Promise<ImportResult>) | null
 }
 
 /** Files larger than this, and any past this total, stay out of a Markdown export. */
@@ -41,7 +47,7 @@ const EXPORT_MAX_FILE = 100 * 1024 * 1024
 const EXPORT_MAX_TOTAL = 500 * 1024 * 1024
 
 /** Export as Markdown, download an encrypted backup, or restore one. */
-export function BackupDialog({ open, onOpenChange, dek, items, onImport }: Props) {
+export function BackupDialog({ open, onOpenChange, dek, items, onImport, protectedRows, onImportProtected }: Props) {
   const { t } = useI18n()
   const [busy, setBusy] = useState(false)
   // A backup made with another key (another deployment, or before a reset) waits here for its passphrase.
@@ -124,7 +130,9 @@ export function BackupDialog({ open, onOpenChange, dek, items, onImport }: Props
   const exportBackup = () =>
     guard(async () => {
       const vault = await localStore.getVault()
-      if (!vault || !live.length) return void toast(t('bk.empty'))
+      // Protected notes go in as they are stored: still encrypted, so Protected needn't be open.
+      const prot = protectedRows ? await protectedRows().catch(() => []) : []
+      if (!vault || (!live.length && !prot.length)) return void toast(t('bk.empty'))
       // Encrypt what is on screen now, so edits that have not synced yet are included. Categories go too.
       const rows = await Promise.all(
         everything.map(async (n) => {
@@ -132,16 +140,26 @@ export function BackupDialog({ open, onOpenChange, dek, items, onImport }: Props
           return localRow(n, ciphertext, iv)
         }),
       )
-      downloadFile(`noteflare-backup-${exportStamp()}.json`, JSON.stringify(buildBackup(vault, rows)), 'application/json')
-      toast.success(t('bk.backedUp', { n: rows.length }))
+      downloadFile(`noteflare-backup-${exportStamp()}.json`, JSON.stringify(buildBackup(vault, rows, undefined, prot)), 'application/json')
+      toast.success(t('bk.backedUp', { n: rows.length }), { description: prot.length ? t('pr.backupIncluded', { n: prot.length }) : undefined })
     })
 
   const restore = async (backup: BackupFile, key: CryptoKey) => {
     const { notes: found, failed } = await decryptBackup(backup, key)
     const res = await onImport(found)
-    const added = res.created + res.queued
-    const skipped = failed + res.failed
-    const description = skipped ? t('imp.failed', { n: skipped }) : undefined
+    let added = res.created + res.queued
+    let skipped = failed + res.failed
+    // Protected notes go back into Protected, which has to be open for that.
+    const prot = (backup.protected ?? []).filter((r) => !r.trashedAt)
+    let protNote: string | null = null
+    if (prot.length && onImportProtected) {
+      const p = await decryptProtectedRows(prot, key)
+      const r = await onImportProtected(p.notes)
+      added += r.created + r.queued
+      skipped += p.failed + r.failed
+      if (r.created + r.queued) protNote = t('pr.restored', { n: r.created + r.queued })
+    } else if (prot.length) protNote = t('pr.restoreLocked', { n: prot.length })
+    const description = [skipped ? t('imp.failed', { n: skipped }) : null, protNote].filter(Boolean).join(' · ') || undefined
     if (added) toast.success(t('bk.restored', { n: added }), { description })
     else toast(t('bk.restoredNone'), { description })
     reset()

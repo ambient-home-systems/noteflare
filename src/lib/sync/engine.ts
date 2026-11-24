@@ -260,6 +260,9 @@ export class NoteSync {
 
   hasUnqueuedEdits = () => this.dirty.size > 0
 
+  /** A change to this note hasn't reached the server yet (waiting, queued or being sent). */
+  hasLocalWork = (id: string) => this.dirty.has(id) || this.outbox.has(id)
+
   private finishLoading(ok: boolean) {
     if (!this.snap.loading) return
     if (!ok && this.snap.notes.size === 0) this.hooks.onLoadFailed()

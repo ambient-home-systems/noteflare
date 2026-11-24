@@ -87,10 +87,12 @@ export interface BackupFile {
   /** The wrapped keys. Useless without the passphrase or the recovery code. */
   vault: VaultRecord
   notes: EncryptedNote[]
+  /** Protected notes, still encrypted (additional data `protected:<id>`). Absent in older backups and when there are none. */
+  protected?: EncryptedNote[]
 }
 
-export function buildBackup(vault: VaultRecord, notes: EncryptedNote[], now = new Date()): BackupFile {
-  return { format: BACKUP_FORMAT, version: 1, exportedAt: now.toISOString(), vault, notes }
+export function buildBackup(vault: VaultRecord, notes: EncryptedNote[], now = new Date(), prot: EncryptedNote[] = []): BackupFile {
+  return { format: BACKUP_FORMAT, version: 1, exportedAt: now.toISOString(), vault, notes, ...(prot.length > 0 && { protected: prot }) }
 }
 
 export class InvalidBackupError extends Error {
@@ -117,7 +119,8 @@ export function parseBackup(text: string): BackupFile {
     typeof b.vault.recoveryDek === 'string' &&
     !!b.vault.kdf &&
     Array.isArray(b.notes) &&
-    b.notes.every((n) => !!n && typeof n.id === 'string' && typeof n.ciphertext === 'string' && typeof n.iv === 'string')
+    [...b.notes, ...(Array.isArray(b.protected) ? b.protected : [])].every((n) => !!n && typeof n.id === 'string' && typeof n.ciphertext === 'string' && typeof n.iv === 'string') &&
+    (b.protected === undefined || Array.isArray(b.protected))
   if (!ok) throw new InvalidBackupError()
   return b as BackupFile
 }
