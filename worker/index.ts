@@ -713,10 +713,10 @@ api.put('/spaces/:id/items/:item/flags', sessionOnly, async (c) =>
 
 api.post('/unfurl', sessionOnly, async (c) => {
   if (await isRateLimited(c.env.UNFURL_LIMITER, c.req.raw)) return tooMany(c)
-  const body = await c.req.json<{ url?: unknown }>().catch(() => null)
+  const body = await c.req.json<{ url?: unknown; image?: unknown; page?: unknown }>().catch(() => null)
   if (typeof body?.url !== 'string') return c.json({ error: 'bad_request' }, 400)
   try {
-    return c.json(await unfurl(body.url, { ownHosts: [new URL(c.req.url).hostname] }))
+    return c.json(await unfurl(body.url, { ownHosts: [new URL(c.req.url).hostname], image: body.image === true, page: body.page === true }))
   } catch (e) {
     if (e instanceof UnfurlError) return c.json({ error: e.code }, 422)
     throw e

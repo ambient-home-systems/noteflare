@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { decryptNote, encryptNote } from '../src/lib/crypto'
 import { mergeNotes, type MergeSide } from '../packages/client/src/merge'
-import { bookmarkletCode, bookmarkMatches, filterBookmarks, findDuplicate, hostOf, newBookmark, normalizeUrl, urlKey } from '../src/lib/bookmarks'
+import { bookmarkletCode, bookmarkMatches, filterBookmarks, findDuplicate, hostOf, newBookmark, normalizeUrl, urlKey, waybackUrl } from '../src/lib/bookmarks'
 import { buildCategories, categoryCounts, newCategory } from '../src/lib/categories'
 import { itemBlobIds } from '../src/lib/attachments'
 import { emptyNote, toPayload } from '../src/lib/noteModel'
@@ -102,5 +102,25 @@ describe('the bookmarklet', () => {
     expect(opened).toHaveLength(1)
     expect(opened[0].startsWith('https://notes.example/demo/?popup=1&')).toBe(true)
     expect(parseLaunchURL(opened[0])).toEqual({ kind: 'bookmark', url: 'https://site.example/a?b=1&c=2#d', title: 'A “page” & more', note: '', popup: true })
+  })
+})
+
+describe('bookmark sites and files', () => {
+  it('narrows the list to one site', () => {
+    const items = [
+      newBookmark({ url: 'https://www.example.com/a' }),
+      newBookmark({ url: 'https://example.com/b' }),
+      newBookmark({ url: 'https://other.org/c' }),
+    ]
+    expect(filterBookmarks(items, { filter: 'all', site: 'example.com' }).map((b) => b.bookmark!.url).sort()).toEqual(['https://example.com/b', 'https://www.example.com/a'])
+    expect(filterBookmarks(items, { filter: 'all', site: 'nowhere.net' })).toEqual([])
+    expect(waybackUrl('https://example.com/a?b=1')).toBe('https://web.archive.org/web/*/https://example.com/a?b=1')
+  })
+
+  it('keeps its icon, preview image and saved copy until it is deleted for good', () => {
+    const b = newBookmark({ url: 'https://example.com', favicon: 'icon-id', image: 'image-id' })
+    b.bookmark = { ...b.bookmark!, copy: 'copy-id', copiedAt: 1 }
+    expect(b.bookmark.image).toBe('image-id')
+    expect(itemBlobIds(b).sort()).toEqual(['copy-id', 'icon-id', 'image-id'])
   })
 })

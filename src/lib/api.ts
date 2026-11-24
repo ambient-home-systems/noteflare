@@ -173,7 +173,8 @@ export const api = {
     req<EncryptedNote[]>(`/notes?since=${since}${page ? `&limit=${page.limit}${page.after ? `&after=${page.after}` : ''}` : ''}`),
   noteIndex: () => req<{ id: string; version: number }[]>('/notes/index'),
   getNote: (id: string) => req<EncryptedNote>(`/notes/${id}`),
-  unfurl: (url: string) => req<UnfurlResult>('/unfurl', { method: 'POST', body: JSON.stringify({ url }) }),
+  /** What a page is; `image` also fetches its preview image, `page` sends the page itself back for a saved copy. */
+  unfurl: (url: string, opts: { image?: boolean; page?: boolean } = {}) => req<UnfurlResult>('/unfurl', { method: 'POST', body: JSON.stringify({ url, ...opts }) }),
   putNote: (id: string, body: PutNoteBody) =>
     req<EncryptedNote>(`/notes/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   createNotes: (notes: BatchNoteItem[]) =>

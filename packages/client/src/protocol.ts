@@ -205,6 +205,10 @@ export interface UnfurlResult {
   siteName?: string
   /** The site's icon, base64; the app turns it into a small PNG and encrypts it. */
   icon?: { type: string; data: string }
+  /** The page's preview image (og:image), base64, when asked for; the app makes a smaller copy and encrypts it. */
+  image?: { type: string; data: string }
+  /** The page's HTML (at most 1 MB), when asked for: the app keeps a cleaned-up, encrypted copy. */
+  page?: string
 }
 
 // ---------------------------------------------------------------- shared links

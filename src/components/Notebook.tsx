@@ -1048,7 +1048,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
               <Button
                 variant="ghost"
                 size="icon"
-                className="max-md:hidden"
+                // Bookmarks have their own switch, above the list.
+                className={cn('max-md:hidden', view.kind === 'bookmarks' && 'hidden')}
                 aria-label={layout === 'grid' ? t('nb.layoutList') : t('nb.layoutGrid')}
                 onClick={() => setLayout(layout === 'grid' ? 'list' : 'grid')}
               >

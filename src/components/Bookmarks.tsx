@@ -1,17 +1,50 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Archive, ArchiveRestore, BookmarkPlus, Circle, CircleCheck, Ellipsis, Globe, MousePointerClick, Pencil, Trash2 } from 'lucide-react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  Archive,
+  ArchiveRestore,
+  BookmarkPlus,
+  BookOpenText,
+  Circle,
+  CircleCheck,
+  Ellipsis,
+  FileDown,
+  Globe,
+  History,
+  ImageDown,
+  LayoutGrid,
+  MousePointerClick,
+  Pencil,
+  Rows3,
+  Trash2,
+  X,
+} from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Segmented } from '@/components/ui/segmented'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useI18n } from '@/i18n'
-import { gridObjectUrl, useAttachments } from '@/lib/attachments'
-import { filterBookmarks, hostOf, type BookmarkFilter } from '@/lib/bookmarks'
+import { deleteAttachments, gridObjectUrl, useAttachments } from '@/lib/attachments'
+import { filterBookmarks, hostOf, waybackUrl, type BookmarkFilter } from '@/lib/bookmarks'
+import { savePageCopy, storePreview, unfurlLink } from '@/lib/bookmarkSave'
 import type { Categories } from '@/lib/categories'
 import type { Note, NotePatch } from '@/lib/notes'
+import { useReadOnly } from '@/lib/spaces'
 import { shortDate } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { CategoryIcon } from './CategoryIcon'
+import { NOTE_DRAG_TYPE } from './NoteCard'
+import { PageCopyDialog } from './PageCopyDialog'
+
+type Layout = 'list' | 'cards'
+const LAYOUT_KEY = 'noteflare:bookmarkLayout'
+const readLayout = (): Layout => {
+  try {
+    return localStorage.getItem(LAYOUT_KEY) === 'cards' ? 'cards' : 'list'
+  } catch {
+    return 'list'
+  }
+}
 
 interface Props {
   /** The bookmarks in the current category (or all), not in the trash. */
@@ -27,13 +60,25 @@ interface Props {
   onCapture: () => void
 }
 
-/** The bookmark list: newest first, with read-later, archive, tags and search. */
+/** The bookmark list: newest first, with read-later, archive, tags, sites and search, as rows or cards. */
 export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit, onChange, onTrash, onCapture }: Props) {
   const { t } = useI18n()
   const [filter, setFilter] = useState<BookmarkFilter>('all')
   const [tag, setTag] = useState<string | undefined>()
+  const [site, setSite] = useState<string | undefined>()
+  const [layout, setLayoutState] = useState<Layout>(readLayout)
+  const setLayout = (l: Layout) => {
+    setLayoutState(l)
+    try {
+      localStorage.setItem(LAYOUT_KEY, l)
+    } catch {
+      /* private mode: just for now */
+    }
+  }
+  const [reading, setReading] = useState<string | null>(null)
+  const tools = useBookmarkTools(bookmarks, onChange, setReading)
   const tags = useMemo(() => [...new Set(bookmarks.filter((b) => !b.archived || filter === 'archived').flatMap((b) => b.labels))].sort((a, b) => a.localeCompare(b)), [bookmarks, filter])
-  const shown = useMemo(() => filterBookmarks(bookmarks, { filter, tag, query }), [bookmarks, filter, tag, query])
+  const shown = useMemo(() => filterBookmarks(bookmarks, { filter, tag, site, query }), [bookmarks, filter, tag, site, query])
   const unread = useMemo(() => bookmarks.filter((b) => !b.archived && b.bookmark?.unread).length, [bookmarks])
   const archived = useMemo(() => bookmarks.filter((b) => b.archived).length, [bookmarks])
   // A tag that no bookmark here has any more stops filtering.
@@ -72,10 +117,33 @@ export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit
             { value: 'archived', label: archived ? `${t('bm.archived')} ${archived}` : t('bm.archived') },
           ]}
         />
+        <Segmented
+          label={t('bm.layout')}
+          value={layout}
+          onChange={setLayout}
+          options={[
+            { value: 'list', label: <Rows3 className="mx-auto size-4" />, ariaLabel: t('bm.layoutList') },
+            { value: 'cards', label: <LayoutGrid className="mx-auto size-4" />, ariaLabel: t('bm.layoutCards') },
+          ]}
+        />
         <Button variant="ghost" size="sm" className="ml-auto text-muted-foreground" onClick={onCapture}>
           <MousePointerClick /> {t('bm.capture')}
         </Button>
       </div>
+
+      {site && (
+        <div className="mb-3 flex items-center gap-2 text-sm">
+          <span className="text-muted-foreground">{t('bm.fromSite')}</span>
+          <button
+            type="button"
+            onClick={() => setSite(undefined)}
+            aria-label={t('bm.allSites')}
+            className="flex items-center gap-1 rounded-full bg-primary py-1 pr-1.5 pl-2.5 text-xs font-medium text-primary-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          >
+            {site} <X className="size-3.5" />
+          </button>
+        </div>
+      )}
 
       {tags.length > 0 && (
         <ul className="mb-4 flex flex-wrap gap-1.5" aria-label={t('bm.tags')}>
@@ -98,28 +166,252 @@ export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit
       )}
 
       {!shown.length ? (
-        <p className="mt-10 text-center text-sm text-muted-foreground">{query || tag ? t('bm.noMatches') : filter === 'unread' ? t('bm.noUnread') : t('bm.noArchived')}</p>
+        <p className="mt-10 text-center text-sm text-muted-foreground">{query || tag || site ? t('bm.noMatches') : filter === 'unread' ? t('bm.noUnread') : t('bm.noArchived')}</p>
+      ) : layout === 'cards' ? (
+        // Columns of a fixed least width; each card's content can shrink (min-w-0), so a long title never widens the page.
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-3">
+          {shown.map((b) => (
+            <BookmarkCard key={b.id} bookmark={b} categories={categories} scopeId={scopeId} onEdit={onEdit} onChange={onChange} onTrash={onTrash} onTag={setTag} onSite={setSite} tools={tools} />
+          ))}
+        </ul>
       ) : (
         // A column of rows, not a grid: a grid's column grows to the longest one-line title, and the page then scrolls sideways.
         <ul className="flex flex-col gap-1">
           {shown.map((b) => (
-            <BookmarkRow key={b.id} bookmark={b} categories={categories} scopeId={scopeId} onEdit={onEdit} onChange={onChange} onTrash={onTrash} onTag={setTag} />
+            <BookmarkRow key={b.id} bookmark={b} categories={categories} scopeId={scopeId} onEdit={onEdit} onChange={onChange} onTrash={onTrash} onTag={setTag} onSite={setSite} tools={tools} />
           ))}
         </ul>
       )}
+      <PageCopyDialog bookmark={reading ? (bookmarks.find((b) => b.id === reading) ?? null) : null} onClose={() => setReading(null)} onUpdate={tools.saveCopy} />
     </div>
   )
 }
 
-function BookmarkRow({
-  bookmark: b,
-  categories,
-  scopeId,
-  onEdit,
-  onChange,
-  onTrash,
-  onTag,
-}: { bookmark: Note; categories: Categories; scopeId?: string; onTag: (tag: string) => void } & Pick<Props, 'onEdit' | 'onChange' | 'onTrash'>) {
+/** Saving a copy of a page and fetching a preview image, for the rows' and cards' menus. */
+function useBookmarkTools(bookmarks: Note[], onChange: Props['onChange'], onRead: (id: string) => void) {
+  const { t } = useI18n()
+  const attachments = useAttachments()
+  const readOnly = useReadOnly()
+  // The newest version of each bookmark when the work finishes, so a change made meanwhile isn't undone.
+  const latest = useRef(bookmarks)
+  latest.current = bookmarks
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set())
+  const mark = (id: string, on: boolean) =>
+    setBusy((s) => {
+      const next = new Set(s)
+      if (on) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  /** Put a new file on the bookmark; the one it replaces is deleted. */
+  const attach = (id: string, key: 'copy' | 'image', file: string, extra: Record<string, unknown> = {}) => {
+    const b = latest.current.find((x) => x.id === id)
+    if (!b?.bookmark) return void deleteAttachments([file])
+    const old = b.bookmark[key]
+    onChange(id, { bookmark: { ...b.bookmark, [key]: file, ...extra } })
+    if (typeof old === 'string' && old && old !== file) deleteAttachments([old])
+  }
+
+  const saveCopy = async (b: Note) => {
+    if (!attachments || !b.bookmark) return
+    mark(b.id, true)
+    const toastId = toast.loading(t('bm.copySaving'))
+    try {
+      const res = await savePageCopy(attachments.dek, b.bookmark.url, attachments.space)
+      if (res === 'not_a_page') return void toast.error(t('bm.copyNotPage'), { id: toastId })
+      attach(b.id, 'copy', res.id, { copiedAt: res.savedAt })
+      toast.success(t('bm.copySaved'), { id: toastId, action: { label: t('bm.readCopy'), onClick: () => onRead(b.id) } })
+    } catch {
+      toast.error(t('bm.copyFailed'), { id: toastId })
+    } finally {
+      mark(b.id, false)
+    }
+  }
+  const getPreview = async (b: Note) => {
+    if (!attachments || !b.bookmark) return
+    mark(b.id, true)
+    const toastId = toast.loading(t('bm.previewFetching'))
+    try {
+      const page = await unfurlLink(b.bookmark.url, { image: true })
+      if (!page) return void toast.error(t('bm.previewFailed'), { id: toastId })
+      if (!page.image) return void toast(t('bm.noPreview'), { id: toastId })
+      const image = await storePreview(attachments.dek, page.image, attachments.space)
+      if (!image) return void toast.error(t('bm.previewFailed'), { id: toastId })
+      attach(b.id, 'image', image)
+      toast.success(t('bm.previewSaved'), { id: toastId })
+    } finally {
+      mark(b.id, false)
+    }
+  }
+  // Both store a file: not in the demo, not without attachment storage, not as a viewer.
+  const canStore = !!attachments?.enabled && !readOnly && import.meta.env.VITE_DEMO !== '1'
+  return { saveCopy, getPreview, read: onRead, busy, canStore, readOnly }
+}
+type Tools = ReturnType<typeof useBookmarkTools>
+
+/** Everything you can do with a bookmark: the four everyday actions, then the page's copy, preview and archive. */
+function bookmarkActions(b: Note, tools: Tools, t: ReturnType<typeof useI18n>['t'], handlers: Pick<Props, 'onEdit' | 'onChange' | 'onTrash'>) {
+  const info = b.bookmark!
+  const busy = tools.busy.has(b.id)
+  const primary = tools.readOnly
+    ? []
+    : [
+        {
+          label: info.unread ? t('bm.markRead') : t('bm.markUnread'),
+          icon: info.unread ? <CircleCheck /> : <Circle />,
+          run: () => handlers.onChange(b.id, { bookmark: { ...info, unread: !info.unread || undefined } }),
+        },
+        { label: t('bm.edit'), icon: <Pencil />, run: () => handlers.onEdit(b.id) },
+        { label: b.archived ? t('bm.unarchive') : t('bm.archive'), icon: b.archived ? <ArchiveRestore /> : <Archive />, run: () => handlers.onChange(b.id, { archived: !b.archived }) },
+        { label: t('bm.delete'), icon: <Trash2 />, run: () => handlers.onTrash(b.id) },
+      ]
+  const hasCopy = typeof info.copy === 'string' && !!info.copy
+  const extra = [
+    ...(hasCopy ? [{ label: t('bm.readCopy'), icon: <BookOpenText />, run: () => tools.read(b.id) }] : []),
+    ...(tools.canStore
+      ? [
+          { label: hasCopy ? t('bm.updateCopy') : t('bm.saveCopy'), icon: <FileDown />, run: () => void tools.saveCopy(b), disabled: busy },
+          ...(!info.image ? [{ label: t('bm.getPreview'), icon: <ImageDown />, run: () => void tools.getPreview(b), disabled: busy }] : []),
+        ]
+      : []),
+    { label: t('bm.wayback'), icon: <History />, run: () => window.open(waybackUrl(info.url), '_blank', 'noopener,noreferrer') },
+  ]
+  return { primary, extra }
+}
+
+/** Drag a bookmark onto a category in the sidebar, like a card. */
+const dragProps = (b: Note, readOnly: boolean) =>
+  readOnly
+    ? {}
+    : {
+        draggable: true,
+        onDragStart: (e: React.DragEvent) => {
+          e.dataTransfer.setData(NOTE_DRAG_TYPE, b.id)
+          e.dataTransfer.effectAllowed = 'move'
+        },
+      }
+
+/** The "…" menu: on a row, the extra actions (and on phones the everyday ones too); on a card, everything. */
+function MoreMenu({ label, primary, extra, className, phoneOnlyPrimary }: { label: string; primary: Action[]; extra: Action[]; className?: string; phoneOnlyPrimary?: boolean }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon-sm" className={cn('shrink-0', className)} aria-label={label}>
+          <Ellipsis />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {primary.map((a) => (
+          <DropdownMenuItem key={a.label} onSelect={a.run} className={phoneOnlyPrimary ? 'sm:hidden' : undefined}>
+            {a.icon} {a.label}
+          </DropdownMenuItem>
+        ))}
+        {primary.length > 0 && <DropdownMenuSeparator className={phoneOnlyPrimary ? 'sm:hidden' : undefined} />}
+        {extra.map((a) => (
+          <DropdownMenuItem key={a.label} onSelect={a.run} disabled={a.disabled}>
+            {a.icon} {a.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+interface Action {
+  label: string
+  icon: ReactNode
+  run: () => void
+  disabled?: boolean
+}
+
+/** The site and date under a title; the site narrows the list to that site. */
+function SiteLine({ host, date, onSite }: { host: string; date: number; onSite: (site: string) => void }) {
+  const { t } = useI18n()
+  return (
+    <p className="truncate text-xs text-muted-foreground">
+      <button type="button" onClick={() => onSite(host)} title={t('bm.onlySite', { site: host })} className="outline-none hover:text-foreground hover:underline focus-visible:underline">
+        {host}
+      </button>{' '}
+      · {shortDate(date)}
+    </p>
+  )
+}
+
+/** The category chip and tags of a bookmark. */
+function Chips({ category, labels, onTag }: { category?: Note; labels: string[]; onTag: (tag: string) => void }) {
+  if (!category && !labels.length) return null
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-1.5">
+      {category && (
+        <span className="flex items-center gap-1 rounded-full bg-foreground/[0.07] py-0.5 pr-2 pl-0.5 text-xs font-medium">
+          <CategoryIcon icon={category.icon} color={category.color} className="size-4 rounded-full [&_svg]:size-2.5" />
+          {category.title}
+        </span>
+      )}
+      {labels.map((l) => (
+        <button key={l} type="button" onClick={() => onTag(l)} className="rounded-full bg-foreground/[0.07] px-2 py-0.5 text-xs hover:bg-foreground/[0.12]">
+          #{l}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+type ItemProps = { bookmark: Note; categories: Categories; scopeId?: string; onTag: (tag: string) => void; onSite: (site: string) => void; tools: Tools } & Pick<
+  Props,
+  'onEdit' | 'onChange' | 'onTrash'
+>
+
+/** A bookmark as a card: its preview image (or the site's icon), title, site, description and chips. */
+function BookmarkCard({ bookmark: b, categories, scopeId, onEdit, onChange, onTrash, onTag, onSite, tools }: ItemProps) {
+  const { t } = useI18n()
+  const info = b.bookmark!
+  const host = hostOf(info.url)
+  const category = b.category && b.category !== scopeId ? categories.byId.get(b.category) : undefined
+  const { primary, extra } = bookmarkActions(b, tools, t, { onEdit, onChange, onTrash })
+  return (
+    <li className="group relative flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-surface transition-shadow hover:shadow-md focus-within:shadow-md" {...dragProps(b, tools.readOnly)}>
+      <a href={info.url} target="_blank" rel="noopener noreferrer" tabIndex={-1} aria-hidden className="block aspect-[1.91/1] bg-foreground/[0.05]">
+        <Preview id={info.image} favicon={info.favicon} />
+      </a>
+      <div className="flex min-w-0 flex-1 flex-col p-3">
+        <div className="flex items-start gap-2">
+          {info.unread && <span className="mt-2 size-2 shrink-0 rounded-full bg-primary" title={t('bm.unread')} />}
+          <a
+            href={info.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="line-clamp-2 min-w-0 flex-1 font-medium [overflow-wrap:anywhere] outline-none hover:underline focus-visible:underline"
+            title={info.url}
+          >
+            {b.title || host}
+          </a>
+          <MoreMenu label={t('bm.more', { title: b.title || host })} primary={primary} extra={extra} className="-mt-1 -mr-1.5" />
+        </div>
+        <SiteLine host={host} date={b.createdAt} onSite={onSite} />
+        {info.description && <p className="mt-1 line-clamp-3 text-sm text-foreground/75 [overflow-wrap:anywhere]">{info.description}</p>}
+        <Chips category={category} labels={b.labels} onTag={onTag} />
+        {typeof info.copy === 'string' && info.copy && (
+          <button type="button" onClick={() => tools.read(b.id)} className="mt-2 flex items-center gap-1 self-start text-xs text-muted-foreground hover:text-foreground">
+            <BookOpenText className="size-3.5" /> {t('bm.readCopy')}
+          </button>
+        )}
+      </div>
+    </li>
+  )
+}
+
+/** A bookmark's preview image, decrypted here; its site icon, large, when it has none. */
+function Preview({ id, favicon }: { id?: unknown; favicon?: string }) {
+  const src = useBlobUrl(typeof id === 'string' ? id : undefined)
+  if (src) return <img src={src} alt="" draggable={false} className="size-full object-cover" />
+  return (
+    <span className="grid size-full place-items-center">
+      <Favicon id={favicon} className="mt-0 size-12 rounded-xl bg-surface shadow-sm [&_img]:size-7" />
+    </span>
+  )
+}
+
+function BookmarkRow({ bookmark: b, categories, scopeId, onEdit, onChange, onTrash, onTag, onSite, tools }: ItemProps) {
   const { t } = useI18n()
   const info = b.bookmark!
   const host = hostOf(info.url)
@@ -131,18 +423,12 @@ function BookmarkRow({
       </Button>
     </Tooltip>
   )
-  const actions = [
-    {
-      label: info.unread ? t('bm.markRead') : t('bm.markUnread'),
-      icon: info.unread ? <CircleCheck /> : <Circle />,
-      run: () => onChange(b.id, { bookmark: { ...info, unread: !info.unread || undefined } }),
-    },
-    { label: t('bm.edit'), icon: <Pencil />, run: () => onEdit(b.id) },
-    { label: b.archived ? t('bm.unarchive') : t('bm.archive'), icon: b.archived ? <ArchiveRestore /> : <Archive />, run: () => onChange(b.id, { archived: !b.archived }) },
-    { label: t('bm.delete'), icon: <Trash2 />, run: () => onTrash(b.id) },
-  ]
+  const { primary, extra } = bookmarkActions(b, tools, t, { onEdit, onChange, onTrash })
   return (
-    <li className="group flex gap-3 rounded-xl px-3 py-2.5 max-sm:-mx-2 max-sm:px-2 transition-colors hover:bg-foreground/[0.04] focus-within:bg-foreground/[0.04]">
+    <li
+      className="group flex gap-3 rounded-xl px-3 py-2.5 max-sm:-mx-2 max-sm:px-2 transition-colors hover:bg-foreground/[0.04] focus-within:bg-foreground/[0.04]"
+      {...dragProps(b, tools.readOnly)}
+    >
       <Favicon id={info.favicon} />
       <div className="min-w-0 flex-1">
         <div className="flex items-start gap-2">
@@ -157,53 +443,31 @@ function BookmarkRow({
           >
             {b.title || host}
           </a>
-        </div>
-        <p className="truncate text-xs text-muted-foreground">
-          {host} · {shortDate(b.createdAt)}
-        </p>
-        {info.description && <p className="mt-1 line-clamp-2 text-sm text-foreground/75 [overflow-wrap:anywhere]">{info.description}</p>}
-        {(category || b.labels.length > 0) && (
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {category && (
-              <span className="flex items-center gap-1 rounded-full bg-foreground/[0.07] py-0.5 pr-2 pl-0.5 text-xs font-medium">
-                <CategoryIcon icon={category.icon} color={category.color} className="size-4 rounded-full [&_svg]:size-2.5" />
-                {category.title}
-              </span>
-            )}
-            {b.labels.map((l) => (
-              <button key={l} type="button" onClick={() => onTag(l)} className="rounded-full bg-foreground/[0.07] px-2 py-0.5 text-xs hover:bg-foreground/[0.12]">
-                #{l}
+          {typeof info.copy === 'string' && info.copy && (
+            <Tooltip label={t('bm.readCopy')}>
+              <button type="button" onClick={() => tools.read(b.id)} aria-label={t('bm.readCopy')} className="mt-1 shrink-0 text-muted-foreground hover:text-foreground">
+                <BookOpenText className="size-4" />
               </button>
-            ))}
-          </div>
-        )}
+            </Tooltip>
+          )}
+        </div>
+        <SiteLine host={host} date={b.createdAt} onSite={onSite} />
+        {info.description && <p className="mt-1 line-clamp-2 text-sm text-foreground/75 [overflow-wrap:anywhere]">{info.description}</p>}
+        <Chips category={category} labels={b.labels} onTag={onTag} />
       </div>
-      {/* Wide screens: the four actions, shown on hover. Phones: one menu, so the text keeps the room. */}
+      {/* Wide screens: the four everyday actions, shown on hover, and a menu for the rest. Phones: all in the menu, so the text keeps the room. */}
       <div className="flex shrink-0 items-start gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 max-sm:hidden [@media(pointer:coarse)]:opacity-100">
-        {actions.map((a) => (
+        {primary.map((a) => (
           <Fragment key={a.label}>{action(a.label, a.icon, a.run)}</Fragment>
         ))}
       </div>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" className="-mr-1 shrink-0 sm:hidden" aria-label={t('bm.more', { title: b.title || host })}>
-            <Ellipsis />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          {actions.map((a) => (
-            <DropdownMenuItem key={a.label} onSelect={a.run}>
-              {a.icon} {a.label}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <MoreMenu label={t('bm.more', { title: b.title || host })} primary={primary} extra={extra} phoneOnlyPrimary className="-mr-1" />
     </li>
   )
 }
 
-/** A bookmark's encrypted icon, decrypted here; a globe when there is none or it can't be shown. */
-export function Favicon({ id, className }: { id?: string; className?: string }) {
+/** An encrypted image of a bookmark (its icon or preview), decrypted for display; null until then, or when it can't be. */
+function useBlobUrl(id: string | undefined) {
   const dek = useAttachments()?.dek
   const [src, setSrc] = useState<string | null>(null)
   useEffect(() => {
@@ -218,6 +482,12 @@ export function Favicon({ id, className }: { id?: string; className?: string }) 
       live = false
     }
   }, [id, dek])
+  return src
+}
+
+/** A bookmark's encrypted icon, decrypted here; a globe when there is none or it can't be shown. */
+export function Favicon({ id, className }: { id?: string; className?: string }) {
+  const src = useBlobUrl(id)
   return (
     <span className={cn('mt-0.5 grid size-8 shrink-0 place-items-center overflow-hidden rounded-lg bg-foreground/[0.06]', className)}>
       {src ? <img src={src} alt="" className="size-5" draggable={false} /> : <Globe className="size-4 text-muted-foreground" />}

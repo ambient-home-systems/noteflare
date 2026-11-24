@@ -65,6 +65,12 @@ export interface BookmarkFields {
   siteName?: string
   /** The site's icon: the id of an encrypted file, like an attachment. */
   favicon?: string
+  /** The page's preview image (og:image), made smaller: the id of an encrypted file. */
+  image?: string
+  /** A saved, cleaned-up copy of the page (HTML without scripts or pictures): the id of an encrypted file. */
+  copy?: string
+  /** When the copy was saved (ms). */
+  copiedAt?: number
   /** Keys a newer version added; kept as they are. */
   [key: string]: unknown
 }

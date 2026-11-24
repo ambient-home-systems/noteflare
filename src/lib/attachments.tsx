@@ -130,10 +130,10 @@ export const attachmentBlobIds = (body: string) => [
     }),
   ),
 ]
-/** Every stored object an item keeps alive: its attachments and their small versions, and a bookmark's icon. */
-export const itemBlobIds = (n: { body: string; bookmark?: { favicon?: string } }) => [
+/** Every stored object an item keeps alive: its attachments and their small versions, and a bookmark's icon, preview and saved copy. */
+export const itemBlobIds = (n: { body: string; bookmark?: { favicon?: string; image?: string; copy?: string } }) => [
   ...attachmentBlobIds(n.body),
-  ...(n.bookmark?.favicon ? [n.bookmark.favicon] : []),
+  ...[n.bookmark?.favicon, n.bookmark?.image, n.bookmark?.copy].filter((id): id is string => typeof id === 'string' && !!id),
 ]
 /** The objects that notes being deleted forever used and no remaining note does. Arguments are note bodies. */
 export function unusedAttachments(deleted: string[], remaining: string[]) {
@@ -406,7 +406,7 @@ export interface MediaInfo {
 }
 
 /** Draw a picture into a WebP (or JPEG, where the browser can't write WebP) no larger than `side` on its longest side. */
-async function still(source: CanvasImageSource, w: number, h: number, side: number): Promise<{ bytes: Uint8Array; type: string } | undefined> {
+export async function still(source: CanvasImageSource, w: number, h: number, side: number): Promise<{ bytes: Uint8Array; type: string } | undefined> {
   const longest = Math.max(w, h)
   const scale = Math.min(1, side / longest)
   const canvas = document.createElement('canvas')

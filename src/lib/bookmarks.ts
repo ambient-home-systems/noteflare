@@ -103,6 +103,8 @@ export interface BookmarkInput {
   unread?: boolean
   siteName?: string
   favicon?: string
+  /** The preview image: the id of an encrypted file. */
+  image?: string
 }
 
 /** The `bookmark` object for these fields, leaving out empty ones. */
@@ -113,6 +115,7 @@ export function bookmarkFields(f: BookmarkInput): BookmarkFields {
     ...(f.unread && { unread: true }),
     ...(f.siteName?.trim() && { siteName: f.siteName.trim().slice(0, 200) }),
     ...(f.favicon && { favicon: f.favicon }),
+    ...(f.image && { image: f.image }),
   }
 }
 
@@ -132,7 +135,10 @@ export function newBookmark(f: BookmarkInput): Note {
 export type BookmarkFilter = 'all' | 'unread' | 'archived'
 
 /** The bookmarks a list shows: by filter (all and unread leave out archived ones), tag and search, newest first. */
-export function filterBookmarks(items: Iterable<Note>, opts: { filter: BookmarkFilter; tag?: string; query?: string; inScope?: (n: Note) => boolean }): Note[] {
+export function filterBookmarks(
+  items: Iterable<Note>,
+  opts: { filter: BookmarkFilter; tag?: string; site?: string; query?: string; inScope?: (n: Note) => boolean },
+): Note[] {
   const out: Note[] = []
   for (const n of items) {
     if (!isBookmark(n) || n.trashedAt || !n.bookmark) continue
@@ -140,11 +146,15 @@ export function filterBookmarks(items: Iterable<Note>, opts: { filter: BookmarkF
     if (opts.filter === 'archived' ? !n.archived : n.archived) continue
     if (opts.filter === 'unread' && !n.bookmark.unread) continue
     if (opts.tag && !n.labels.includes(opts.tag)) continue
+    if (opts.site && hostOf(n.bookmark.url) !== opts.site) continue
     if (opts.query && !bookmarkMatches(n, opts.query)) continue
     out.push(n)
   }
   return out.sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1))
 }
+
+/** The Wayback Machine's list of saved copies of a page (it can save a new one from there). */
+export const waybackUrl = (url: string) => `https://web.archive.org/web/*/${url}`
 
 /** The bookmarklet: opens this app (at `app`, ending in /) in a small window with the current page's link and title. */
 export function bookmarkletCode(app: string) {

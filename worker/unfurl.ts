@@ -9,7 +9,7 @@
  * - http(s) on the standard ports only, no credentials in the link;
  * - no IP-literal hosts, no single-label or local names, never this deployment's own host;
  * - every redirect is checked the same way, at most 5 of them;
- * - at most 1 MB of the page and 100 KB of the icon are read, within 5 seconds each;
+ * - at most 1 MB of the page, 100 KB of the icon and 2 MB of the preview image are read, within 5 seconds each;
  * - no cookies or credentials are sent (the Worker has none to send), and the caller is rate-limited.
  * Only the page's <head> matters, so it is read with a small parser rather than a DOM.
  */
@@ -31,10 +31,17 @@ export interface UnfurlOptions {
   ownHosts: string[]
   fetcher?: typeof fetch
   timeoutMs?: number
+  /** Also fetch the page's preview image (og:image), for the card view. */
+  image?: boolean
+  /** Also send the page itself back, for a saved copy. The app keeps only a cleaned-up, encrypted copy. */
+  page?: boolean
 }
 
 const MAX_PAGE_BYTES = 1024 * 1024
 const MAX_ICON_BYTES = 100 * 1024
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024
+/** Image types the app can draw into its own smaller copy. SVG is left out: it's a document, not a picture. */
+const PREVIEW_TYPES = /^image\/(png|jpeg|gif|webp|avif)$/
 const MAX_REDIRECTS = 5
 const TIMEOUT_MS = 5000
 const MAX_URL = 4096
@@ -156,7 +163,7 @@ function tags(html: string, name: string): Record<string, string>[] {
 }
 
 /** What a page's <head> says about it. Exported for tests. */
-export function parseHead(html: string, base: URL): { title?: string; description?: string; siteName?: string; icons: URL[] } {
+export function parseHead(html: string, base: URL): { title?: string; description?: string; siteName?: string; icons: URL[]; image?: URL } {
   const end = html.search(/<\/head>|<body[\s>]/i)
   const head = end > 0 ? html.slice(0, end) : html
   const meta = new Map<string, string>()
@@ -179,11 +186,26 @@ export function parseHead(html: string, base: URL): { title?: string; descriptio
     }
   }
   icons.push(new URL('/favicon.ico', base))
+  let image: URL | undefined
+  for (const key of ['og:image:secure_url', 'og:image', 'og:image:url', 'twitter:image', 'twitter:image:src']) {
+    const v = meta.get(key)?.trim()
+    if (!v) continue
+    try {
+      const u = new URL(v, base)
+      if (u.protocol === 'http:' || u.protocol === 'https:') {
+        image = u
+        break
+      }
+    } catch {
+      /* try the next one */
+    }
+  }
   return {
     title: clean(meta.get('og:title') ?? titleTag ?? meta.get('twitter:title'), 300),
     description: clean(meta.get('og:description') ?? meta.get('description') ?? meta.get('twitter:description'), 2000),
     siteName: clean(meta.get('og:site_name') ?? meta.get('application-name'), 200),
     icons,
+    ...(image && { image }),
   }
 }
 
@@ -215,6 +237,24 @@ async function fetchIcon(candidates: URL[], opts: UnfurlOptions): Promise<Unfurl
   return undefined
 }
 
+/** The page's preview image, when it is a picture of a sensible size; none is fine. */
+async function fetchImage(candidate: URL, opts: UnfurlOptions): Promise<UnfurlResult['image']> {
+  try {
+    const { res } = await fetchChecked(checkTarget(candidate.href, opts.ownHosts), opts, 'image/*')
+    const type = (res.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase()
+    const size = Number(res.headers.get('Content-Length') ?? 0)
+    if (!res.ok || !PREVIEW_TYPES.test(type) || size > MAX_IMAGE_BYTES) {
+      await res.body?.cancel().catch(() => {})
+      return undefined
+    }
+    const bytes = await readCapped(res, MAX_IMAGE_BYTES + 1)
+    if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) return undefined
+    return { type, data: toBase64(bytes) }
+  } catch {
+    return undefined
+  }
+}
+
 /** Fetch a page and say what it is. Throws UnfurlError when the link can't or mustn't be fetched. */
 export async function unfurl(raw: string, opts: UnfurlOptions): Promise<UnfurlResult> {
   const { url, res } = await fetchChecked(checkTarget(raw, opts.ownHosts), opts)
@@ -234,7 +274,7 @@ export async function unfurl(raw: string, opts: UnfurlOptions): Promise<UnfurlRe
   } catch {
     throw new UnfurlError('fetch_failed')
   }
-  const { icons, ...meta } = parseHead(html, url)
-  const icon = await fetchIcon(icons, opts)
-  return { url: url.href, ...meta, ...(icon && { icon }) }
+  const { icons, image: imageUrl, ...meta } = parseHead(html, url)
+  const [icon, image] = await Promise.all([fetchIcon(icons, opts), opts.image && imageUrl ? fetchImage(imageUrl, opts) : undefined])
+  return { url: url.href, ...meta, ...(icon && { icon }), ...(image && { image }), ...(opts.page && { page: html }) }
 }
