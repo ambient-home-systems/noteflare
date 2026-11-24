@@ -15,6 +15,9 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 - Move a bookmark to another notebook (a shared one, or Protected) from its ⋯ menu, with its icon, preview and saved copy.
 - Account → Export and backup → Download bookmarks (.html): a bookmarks file browsers and linkding can import, with your categories as folders.
 - Put categories in your own order: drag one onto another, or use Move up and Move down in its ⋯ menu.
+- Imports go to the notebook that's open: a shared notebook you can edit (with its images), or Protected while it's open.
+- Share by link works on older attachments too: the file is saved again in the current format first, and your notes point at the copy.
+- On a public file link, Firefox and Safari save files of 32 MB or more straight to disk instead of holding them in memory.
 - Drag a card or a bookmark onto a category in the sidebar (or onto Uncategorized) to move it there.
 - Markdown front matter can say `category: Work/Clients`. The export writes it, and the import files the note there, matching your categories by name or making them. Account → Import → "Import a Markdown folder, folders as categories" turns a folder's folders into categories and their folders into subcategories.
 - File links can expire on a date you pick (up to a year ahead) and allow any number of downloads up to 10,000.
@@ -50,6 +53,7 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- A deleted picture or file could be lost for a copy of its note that another device hadn't synced yet. Deleted attachments are now kept, still encrypted, for 30 days, and a device whose notes still use one keeps it; the rest are removed after that. They don't count against the storage limit meanwhile.
 - The iPhone Shortcut steps under Bookmarks → Save links from anywhere match the current Shortcuts app (iOS 27), one tap at a time, with a picture of the finished shortcut: Details in the bottom bar, actions added from Search, the address built in a Text action, and the back arrow to save. The link opens in Safari.
 - On phones, the account menu's Import and Language lists opened off the side of the screen. They now open in the menu's place, with Back.
 - Bookmarks with long titles made the whole page scroll sideways on phones. Titles now wrap to two lines, and a row's actions are in a ⋯ menu on phones.

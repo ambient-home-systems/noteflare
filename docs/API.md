@@ -213,6 +213,8 @@ never sent automatically by browsers, so this is safe).
 | GET | `/files/{id}` | read | The encrypted file, whole or a `Range`; its key and header in `X-File-Key` / `X-File-Header` |
 | DELETE | `/files/{id}` | write | Delete a file, or cancel its upload |
 | GET | `/storage` | read | `{ used, bucket, freeTier, partial, limit }`: bytes in R2, for a storage meter; `limit` is the most each person may store, or `null` |
+
+A deleted attachment (either format) is kept, still encrypted and still readable, for 30 days before the daily cron removes it. The web app (session only) can see which are kept, `GET /api/attachments/retired` → `{ ids }`, and keep the ones a note still uses, `POST /api/attachments/keep { ids }` → `{ kept }`. Kept-for-deletion attachments don't count against the storage limit.
 | GET | `/backups` | read | `{ "backups": [{ "date": "2026-11-16", "size": 12345 }] }`, newest first; empty without the R2 binding |
 | GET | `/backups/{date}` | read | One daily backup (`YYYY-MM-DD`): the encrypted JSON file the app exports. `501` without the R2 binding |
 
