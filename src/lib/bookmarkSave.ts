@@ -10,9 +10,9 @@ import { api } from './api'
 import { loadAttachment, still } from './attachments'
 import { blobCache } from './blobCache'
 import { hostOf, isBookmark } from './bookmarks'
-import { encryptBlob } from './crypto'
+import { encryptBlob, type BookmarkFields } from './crypto'
 import type { Note } from './noteModel'
-import { readableCopy } from './pageCopy'
+import { pageImages, readableCopy } from './pageCopy'
 
 const ICON_SIZE = 64
 
@@ -97,23 +97,98 @@ export async function storePreview(dek: CryptoKey, image: UnfurlResult['image'],
 export type CopyResult = { id: string; savedAt: number } | 'not_a_page'
 
 /**
- * Save a copy of a page: the Worker fetches it, and what is kept is a cleaned-up version (text,
- * headings, lists, tables and links; no scripts, styles or pictures), encrypted like an attachment.
- * Throws when the page can't be fetched or stored.
+ * Save a copy of a page: the Worker fetches it (and its pictures), and what is kept is a cleaned-up
+ * version (text, headings, lists, tables, links, and the pictures drawn again; no scripts or styles),
+ * encrypted like an attachment. Throws when the page can't be fetched or stored.
  */
 export async function savePageCopy(dek: CryptoKey, url: string, space?: SpaceTarget): Promise<CopyResult> {
   const page = await api.unfurl(url, { page: true })
   if (!page.page) return 'not_a_page'
   const savedAt = Date.now()
-  const html = readableCopy(page.page, page.url, page.title)
+  const html = readableCopy(page.page, page.url, page.title, await pagePictures(pageImages(page.page, page.url)))
   const id = crypto.randomUUID()
   const blob = await encryptBlob(space?.key ?? dek, id, new TextEncoder().encode(html), 'text/html')
   await api.putBlob(id, blob, space ? { space: space.id } : undefined)
   return { id, savedAt }
 }
 
+/** Longest side of a picture kept in a saved copy, and all of them together as data: URLs. */
+const PICTURE_SIDE = 1200
+const MAX_PICTURES_CHARS = 6_000_000
+
+/**
+ * A saved page's pictures as data: URLs to put in its copy: fetched by the Worker, then drawn
+ * again here (at most 1200 px, WebP or JPEG), so what is kept is a plain picture and nothing
+ * else from the file. Those that can't be fetched or drawn are left out; never throws.
+ */
+export async function pagePictures(urls: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  if (!urls.length) return out
+  let fetched: Record<string, { type: string; data: string }>
+  try {
+    fetched = (await api.unfurlImages(urls)).images
+  } catch {
+    return out
+  }
+  let total = 0
+  for (const url of urls) {
+    const pic = fetched[url]
+    if (!pic) continue
+    try {
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(pic.data), (c) => c.charCodeAt(0))], { type: pic.type }))
+      const small = await still(bitmap, bitmap.width, bitmap.height, PICTURE_SIDE)
+      bitmap.close()
+      if (!small) continue
+      let bin = ''
+      for (let i = 0; i < small.bytes.length; i += 0x8000) bin += String.fromCharCode(...small.bytes.subarray(i, i + 0x8000))
+      const data = `data:${small.type};base64,${btoa(bin)}`
+      if (total + data.length > MAX_PICTURES_CHARS) break
+      total += data.length
+      out.set(url, data)
+    } catch {
+      /* not a picture this browser can draw: left out */
+    }
+  }
+  return out
+}
+
 /** A saved copy as HTML, to show in a sandboxed frame. */
 export async function loadPageCopy(dek: CryptoKey, id: string): Promise<string> {
   const a = await loadAttachment(dek, id)
   return new TextDecoder().decode(a.bytes)
+}
+
+const BOOKMARK_FILES = ['favicon', 'image', 'copy'] as const
+
+/** Whether a bookmark has an icon, preview or saved copy stored with it. */
+export const hasBookmarkFiles = (b: BookmarkFields | undefined) => !!b && BOOKMARK_FILES.some((k) => typeof b[k] === 'string' && !!b[k])
+
+/**
+ * A bookmark's icon, preview and saved copy, copied for another notebook: decrypted and stored
+ * again under its key (`space`), or yours when it's undefined. One that can't be read is left
+ * off rather than holding up the move; one that can't be stored throws, so nothing half-moved
+ * is saved.
+ */
+export async function copyBookmarkFiles(
+  dek: CryptoKey,
+  b: BookmarkFields,
+  space: SpaceTarget | undefined,
+  deps: { load: typeof loadAttachment; putBlob: typeof api.putBlob } = { load: loadAttachment, putBlob: api.putBlob },
+): Promise<BookmarkFields> {
+  const out: BookmarkFields = { ...b }
+  for (const key of BOOKMARK_FILES) {
+    const id = b[key]
+    if (typeof id !== 'string' || !id) continue
+    let file: Awaited<ReturnType<typeof loadAttachment>>
+    try {
+      file = await deps.load(dek, id)
+    } catch {
+      delete out[key]
+      continue
+    }
+    const copy = crypto.randomUUID()
+    await deps.putBlob(copy, await encryptBlob(space?.key ?? dek, copy, file.bytes, file.type), space ? { space: space.id } : undefined)
+    out[key] = copy
+  }
+  return out
 }

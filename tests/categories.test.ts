@@ -5,9 +5,12 @@ import {
   buildCategories,
   categoryCounts,
   categoryPath,
+  categoryPlace,
   deleteCategoryChanges,
+  moveCategory,
   newCategory,
   planCategoryImport,
+  reorderCategories,
   scopeFilter,
   validScope,
 } from '../src/lib/categories'
@@ -155,5 +158,60 @@ describe('exporting with categories', () => {
     const names = markdownEntries(notes, 'NoteFlare', undefined, (n) => categoryPath(n.category, cats)).map((e) => e.name)
     // A slash inside a name can't make an extra folder.
     expect(names).toEqual(['NoteFlare/Work/Clients-Big/Plan.md', 'NoteFlare/q4/ideas/Tagged.md', 'NoteFlare/Loose.md'])
+  })
+})
+
+describe('putting categories in order by hand', () => {
+  const names = (cats: ReturnType<typeof buildCategories>) => cats.tree.map((n) => n.category.title)
+  const apply = (items: Note[], changes: { id: string; order: number }[]) =>
+    items.map((c) => {
+      const ch = changes.find((x) => x.id === c.id)
+      return ch ? { ...c, order: ch.order } : c
+    })
+
+  it('stays by name until the first move, which numbers the whole level', () => {
+    const [a, b, c] = ['Alpha', 'Beta', 'Gamma'].map((n) => newCategory(n))
+    let items: Note[] = [c, a, b]
+    expect(names(buildCategories(items))).toEqual(['Alpha', 'Beta', 'Gamma'])
+    // Gamma onto Alpha: Gamma first.
+    const changes = reorderCategories(buildCategories(items), c.id, a.id)
+    expect(changes.map((x) => x.order).sort()).toEqual([0, 1, 2])
+    items = apply(items, changes)
+    expect(names(buildCategories(items))).toEqual(['Gamma', 'Alpha', 'Beta'])
+    // Down one, and nothing past the end.
+    items = apply(items, moveCategory(buildCategories(items), c.id, 1))
+    expect(names(buildCategories(items))).toEqual(['Alpha', 'Gamma', 'Beta'])
+    expect(moveCategory(buildCategories(items), b.id, 1)).toEqual([])
+    expect(categoryPlace(buildCategories(items), a.id)).toEqual({ first: true, last: false })
+    // Only what changes is saved.
+    expect(reorderCategories(buildCategories(items), b.id, c.id).map((x) => x.id).sort()).toEqual([b.id, c.id].sort())
+    // A new one goes after the ordered ones.
+    const d = newCategory('Aardvark')
+    expect(names(buildCategories([...items, d]))).toEqual(['Alpha', 'Gamma', 'Beta', 'Aardvark'])
+  })
+
+  it('moves subcategories among their siblings only', () => {
+    const work = newCategory('Work')
+    const x = newCategory('X', { parentId: work.id })
+    const y = newCategory('Y', { parentId: work.id })
+    const home = newCategory('Home')
+    const cats = buildCategories([work, x, y, home])
+    expect(reorderCategories(cats, x.id, home.id)).toEqual([])
+    const changes = reorderCategories(cats, y.id, x.id)
+    expect(buildCategories(apply([work, x, y, home], changes)).tree.find((n) => n.category.id === work.id)!.children.map((c) => c.title)).toEqual(['Y', 'X'])
+  })
+
+  it('is encrypted with the category, survives a restore, and merges like the other small fields', async () => {
+    const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+    const c = { ...newCategory('Work'), order: 3 }
+    const { ciphertext, iv } = await encryptNote(key, c.id, toPayload(c))
+    const back = await decryptNote(key, c.id, ciphertext, iv)
+    expect(back.order).toBe(3)
+    expect(back.extra).toBeUndefined()
+    const { create } = planCategoryImport([{ ...back, pinned: false, archived: false, modifiedAt: 1, sourcePath: c.id }], buildCategories([]))
+    expect(create[0].order).toBe(3)
+    const side = (order?: number) => ({ ...toPayload({ ...c, order }), pinned: false, archived: false, trashedAt: null, position: 0 })
+    expect(mergeNotes(side(3), side(1), side(3))?.order).toBe(1)
+    expect(mergeNotes(side(3), side(3), side(5))?.order).toBe(5)
   })
 })

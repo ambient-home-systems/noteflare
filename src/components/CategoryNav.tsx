@@ -1,5 +1,5 @@
 import { Fragment, useState, type DragEvent, type ReactNode } from 'react'
-import { Ellipsis, FolderPlus, Inbox, Layers, Pencil, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Ellipsis, FolderPlus, Inbox, Layers, Pencil, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useI18n } from '@/i18n'
-import type { Categories, Scope } from '@/lib/categories'
+import { categoryPlace, type Categories, type Scope } from '@/lib/categories'
 import type { Note } from '@/lib/notes'
 import { cn } from '@/lib/utils'
 import { CategoryIcon } from './CategoryIcon'
@@ -31,43 +31,75 @@ export interface CategoryNavProps {
   readOnly?: boolean
   /** A card dropped on a category (or on Uncategorized) moves there. */
   onDropNote?: (noteId: string, target: Scope) => void
+  /** Put a category in another's place (dragged onto it), or one place up or down. */
+  onReorder?: (id: string, targetId: string) => void
+  onMove?: (id: string, delta: -1 | 1) => void
 }
+
+/** Marks a drag as a category being put in order, so it's never taken for a card or for files. */
+const CATEGORY_DRAG_TYPE = 'application/x-noteflare-category'
 
 const sameScope = (a: Scope, b: Scope) => a.kind === b.kind && (a.kind !== 'category' || a.id === (b as { id: string }).id)
 
 /** The categories of the notebook that's open, in the sidebar (and the drawer on phones). */
-export function CategorySidebar({ categories, counts, allLabel, scope, onScope, onNew, onEdit, onDelete, readOnly, onDropNote }: CategoryNavProps) {
+export function CategorySidebar({ categories, counts, allLabel, scope, onScope, onNew, onEdit, onDelete, readOnly, onDropNote, onReorder, onMove }: CategoryNavProps) {
   const { t } = useI18n()
-  /** The row a card is being dragged over. */
+  /** The row a card (or a category) is being dragged over. */
   const [dropOn, setDropOn] = useState<string | null>(null)
+  /** The category being dragged, to tell which rows it can go to (its own level only). */
+  const [dragging, setDragging] = useState<string | null>(null)
   const keyOf = (s: Scope) => (s.kind === 'category' ? s.id : s.kind)
-  const isCard = (e: DragEvent) => Array.from(e.dataTransfer.types).includes(NOTE_DRAG_TYPE)
-  /** A card can be dropped on a category or on Uncategorized; "All" isn't a place to move to. */
-  const dropProps = (target: Scope) =>
-    onDropNote && !readOnly && target.kind !== 'all'
+  const has = (e: DragEvent, type: string) => Array.from(e.dataTransfer.types).includes(type)
+  const sameLevel = (a: string, b: string) => a !== b && categories.parentOf(a)?.id === categories.parentOf(b)?.id
+  /**
+   * A card can be dropped on a category or on Uncategorized ("All" isn't a place to move to); a
+   * category on another at its own level, to take its place.
+   */
+  const dropProps = (target: Scope) => {
+    if (readOnly || target.kind === 'all') return {}
+    const accepts = (e: DragEvent) =>
+      (onDropNote && has(e, NOTE_DRAG_TYPE)) || (onReorder && target.kind === 'category' && has(e, CATEGORY_DRAG_TYPE) && !!dragging && sameLevel(dragging, target.id))
+    return {
+      onDragOver: (e: DragEvent) => {
+        if (!accepts(e)) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'move'
+        setDropOn(keyOf(target))
+      },
+      onDragLeave: (e: DragEvent) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropOn((k) => (k === keyOf(target) ? null : k))
+      },
+      onDrop: (e: DragEvent) => {
+        if (!accepts(e)) return
+        e.preventDefault()
+        setDropOn(null)
+        const category = e.dataTransfer.getData(CATEGORY_DRAG_TYPE)
+        if (category && target.kind === 'category') return onReorder?.(category, target.id)
+        const id = e.dataTransfer.getData(NOTE_DRAG_TYPE)
+        if (id) onDropNote?.(id, target)
+      },
+    }
+  }
+  /** A category row can be dragged into another place among its siblings. */
+  const dragProps = (target: Scope) =>
+    onReorder && !readOnly && target.kind === 'category'
       ? {
-          onDragOver: (e: DragEvent) => {
-            if (!isCard(e)) return
-            e.preventDefault()
-            e.dataTransfer.dropEffect = 'move'
-            setDropOn(keyOf(target))
+          draggable: true,
+          onDragStart: (e: DragEvent) => {
+            e.dataTransfer.setData(CATEGORY_DRAG_TYPE, target.id)
+            e.dataTransfer.effectAllowed = 'move'
+            setDragging(target.id)
           },
-          onDragLeave: (e: DragEvent) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropOn((k) => (k === keyOf(target) ? null : k))
-          },
-          onDrop: (e: DragEvent) => {
-            if (!isCard(e)) return
-            e.preventDefault()
+          onDragEnd: () => {
+            setDragging(null)
             setDropOn(null)
-            const id = e.dataTransfer.getData(NOTE_DRAG_TYPE)
-            if (id) onDropNote(id, target)
           },
         }
       : {}
   const row = (target: Scope, content: ReactNode, count: number, menu?: Note, indent = false) => {
     const active = sameScope(scope, target)
     return (
-      <li className="group/row relative flex items-center" {...dropProps(target)}>
+      <li className={cn('group/row relative flex items-center', dragging === keyOf(target) && 'opacity-50')} {...dropProps(target)} {...dragProps(target)}>
         <button
           type="button"
           onClick={() => onScope(target)}
@@ -84,7 +116,7 @@ export function CategorySidebar({ categories, counts, allLabel, scope, onScope, 
         </button>
         {menu && !readOnly && (
           <div className="absolute right-1 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100 [@media(pointer:coarse)]:opacity-100">
-            <CategoryActions category={menu} topLevel={!indent} onNew={onNew} onEdit={onEdit} onDelete={onDelete} />
+            <CategoryActions category={menu} topLevel={!indent} onNew={onNew} onEdit={onEdit} onDelete={onDelete} onMove={onMove} place={categoryPlace(categories, menu.id)} />
           </div>
         )}
       </li>
@@ -163,8 +195,16 @@ export function CategorySidebar({ categories, counts, allLabel, scope, onScope, 
   )
 }
 
-/** The "…" menu of one category: edit, add a subcategory (top level only), delete. */
-function CategoryActions({ category, topLevel, onNew, onEdit, onDelete }: { category: Note; topLevel: boolean } & Pick<CategoryNavProps, 'onNew' | 'onEdit' | 'onDelete'>) {
+/** The "…" menu of one category: edit, add a subcategory (top level only), move up or down, delete. */
+function CategoryActions({
+  category,
+  topLevel,
+  onNew,
+  onEdit,
+  onDelete,
+  onMove,
+  place,
+}: { category: Note; topLevel: boolean; place: { first: boolean; last: boolean } } & Pick<CategoryNavProps, 'onNew' | 'onEdit' | 'onDelete' | 'onMove'>) {
   const { t } = useI18n()
   return (
     <DropdownMenu>
@@ -181,6 +221,17 @@ function CategoryActions({ category, topLevel, onNew, onEdit, onDelete }: { cate
           <DropdownMenuItem onSelect={() => onNew(category.id)}>
             <FolderPlus /> {t('cat.newSub')}
           </DropdownMenuItem>
+        )}
+        {onMove && !(place.first && place.last) && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled={place.first} onSelect={() => onMove(category.id, -1)}>
+              <ArrowUp /> {t('cat.moveUp')}
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={place.last} onSelect={() => onMove(category.id, 1)}>
+              <ArrowDown /> {t('cat.moveDown')}
+            </DropdownMenuItem>
+          </>
         )}
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => onDelete(category.id)}>

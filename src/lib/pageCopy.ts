@@ -1,10 +1,13 @@
 /**
  * A saved copy of a web page, for reading later: the article's text, headings, lists, quotes,
- * code, tables and links, in the app's own simple style. Everything else is left out: scripts,
- * styles, forms, frames, and pictures too, since showing them would mean loading them from the
- * site (and telling it you're reading). The copy is built with the browser's HTML parser into a
- * new document, element by element, from a short list of plain tags with almost no attributes,
- * so nothing from the page can run; it's also shown in a sandboxed frame with no scripts.
+ * code, tables, links and pictures, in the app's own simple style. Everything else is left out:
+ * scripts, styles, forms and frames. The copy is built with the browser's HTML parser into a new
+ * document, element by element, from a short list of plain tags with almost no attributes, so
+ * nothing from the page can run; it's also shown in a sandboxed frame with no scripts.
+ *
+ * Pictures are never loaded from the site when the copy is read: `pageImages` lists them, the
+ * Worker fetches them while saving, the app redraws each one, and the copy carries them inside
+ * itself as data: URLs. One that couldn't be fetched is left out.
  */
 
 /** Tags kept as they are. */
@@ -19,13 +22,13 @@ const GROUP = new Set(['div', 'section', 'article', 'main', 'header', 'footer', 
 const DROP = new Set([
   'script', 'style', 'noscript', 'template', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'form', 'input',
   'button', 'select', 'textarea', 'option', 'label', 'fieldset', 'svg', 'math', 'canvas', 'video', 'audio', 'source', 'track',
-  'picture', 'img', 'map', 'area', 'link', 'meta', 'base', 'title', 'head', 'dialog', 'menu', 'nav', 'aside', 'slot',
+  'map', 'area', 'link', 'meta', 'base', 'title', 'head', 'dialog', 'menu', 'nav', 'aside', 'slot',
 ])
 /** Page furniture left out when there's no article to go by. */
 const FURNITURE = new Set(['header', 'footer'])
 
-/** Longest copy kept, in characters of HTML. */
-export const MAX_COPY_CHARS = 2_000_000
+/** Longest copy kept, in characters of HTML, pictures included: it must fit one encrypted blob (10 MB). */
+export const MAX_COPY_CHARS = 9_500_000
 
 const STYLE = `
 :root { color-scheme: light dark; }
@@ -43,6 +46,7 @@ blockquote { margin: 1em 0; padding-left: 1em; border-left: 3px solid #ddd6cc; c
 table { border-collapse: collapse; margin: 1em 0; display: block; overflow-x: auto; }
 th, td { border: 1px solid #ddd6cc; padding: 0.3em 0.6em; text-align: left; vertical-align: top; }
 figure { margin: 1em 0; }
+img { max-width: 100%; height: auto; border-radius: 4px; }
 figcaption { font-size: 0.9em; color: #7a736a; }
 hr { border: 0; border-top: 1px solid #ddd6cc; margin: 2em 0; }
 `
@@ -72,8 +76,36 @@ function safeHref(raw: string | null, base: string): string | null {
   }
 }
 
+/** Where a picture comes from: its src, or the attribute a lazy-loading page keeps it in. Null for tracking pixels and inline data. */
+function pictureSource(el: Element, base: string): string | null {
+  for (const name of ['src', 'data-src', 'data-lazy-src', 'data-original']) {
+    const raw = el.getAttribute(name)?.trim()
+    if (!raw || raw.startsWith('data:')) continue
+    const size = (a: string) => Number(el.getAttribute(a) ?? NaN)
+    if (size('width') <= 2 || size('height') <= 2) return null
+    try {
+      const u = new URL(raw, base)
+      if (u.protocol === 'http:' || u.protocol === 'https:') return u.href
+    } catch {
+      /* try the next attribute */
+    }
+  }
+  return null
+}
+
+interface CopyContext {
+  out: Document
+  base: string
+  whole: boolean
+  /** Fetched pictures, by link, as data: URLs. */
+  pictures?: ReadonlyMap<string, string>
+  /** Collects the links of the pictures the copy would show. */
+  found?: string[]
+}
+
 /** Copy `from`'s children into `to`, keeping only what's on the lists. */
-function copyChildren(from: Node, to: Node, out: Document, base: string, whole: boolean) {
+function copyChildren(from: Node, to: Node, ctx: CopyContext) {
+  const { out, base, whole } = ctx
   for (const child of from.childNodes) {
     if (child.nodeType === Node.TEXT_NODE) {
       to.appendChild(out.createTextNode(child.textContent ?? ''))
@@ -83,6 +115,19 @@ function copyChildren(from: Node, to: Node, out: Document, base: string, whole: 
     const el = child as Element
     const tag = el.localName
     if (DROP.has(tag) || isHidden(el) || (whole && FURNITURE.has(tag))) continue
+    if (tag === 'img') {
+      const src = pictureSource(el, base)
+      if (!src) continue
+      ctx.found?.push(src)
+      const data = ctx.pictures?.get(src)
+      if (!data) continue
+      const img = out.createElement('img')
+      img.setAttribute('src', data)
+      img.setAttribute('alt', (el.getAttribute('alt') ?? '').slice(0, 300))
+      img.setAttribute('loading', 'lazy')
+      to.appendChild(img)
+      continue
+    }
     if (KEEP.has(tag)) {
       const copy = out.createElement(tag)
       if (tag === 'a') {
@@ -101,24 +146,25 @@ function copyChildren(from: Node, to: Node, out: Document, base: string, whole: 
         const start = el.getAttribute('start')
         if (start && /^-?\d{1,6}$/.test(start)) copy.setAttribute('start', start)
       }
-      copyChildren(el, copy, out, base, whole)
+      copyChildren(el, copy, ctx)
       to.appendChild(copy)
     } else if (GROUP.has(tag)) {
       const copy = out.createElement('div')
-      copyChildren(el, copy, out, base, whole)
+      copyChildren(el, copy, ctx)
       to.appendChild(copy)
     } else {
-      // Anything else (span, font, custom elements…): its contents, without it.
-      copyChildren(el, to, out, base, whole)
+      // Anything else (span, font, picture, custom elements…): its contents, without it.
+      copyChildren(el, to, ctx)
     }
   }
 }
 
-/** Remove blocks left with nothing in them (after pictures and buttons went). */
+/** Remove blocks left with nothing in them (after buttons and pictures that couldn't be fetched went). */
 function prune(el: Element) {
   for (const child of [...el.children]) {
     prune(child)
-    if (child.localName !== 'br' && child.localName !== 'hr' && !child.textContent?.trim()) child.remove()
+    const empty = !child.textContent?.trim() && !child.querySelector('img')
+    if (!['br', 'hr', 'img'].includes(child.localName) && empty) child.remove()
   }
 }
 
@@ -134,13 +180,26 @@ function flatten(el: Element) {
 
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
-/** The saved copy of `html` (fetched from `url`) as a small, self-contained HTML document. */
-export function readableCopy(html: string, url: string, title?: string): string {
+/** The links of the pictures a copy of `html` would show, in order, at most `max`. */
+export function pageImages(html: string, url: string, max = 12): string[] {
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  const out = document.implementation.createHTMLDocument('')
+  const found: string[] = []
+  const { root, whole } = pickRoot(doc)
+  copyChildren(root, out.createElement('article'), { out, base: url, whole, found })
+  return [...new Set(found)].slice(0, max)
+}
+
+/**
+ * The saved copy of `html` (fetched from `url`) as a small, self-contained HTML document.
+ * `pictures` maps a picture's link to the data: URL to show; any other picture is left out.
+ */
+export function readableCopy(html: string, url: string, title?: string, pictures?: ReadonlyMap<string, string>): string {
   const doc = new DOMParser().parseFromString(html, 'text/html')
   const out = document.implementation.createHTMLDocument('')
   const article = out.createElement('article')
   const { root, whole } = pickRoot(doc)
-  copyChildren(root, article, out, url, whole)
+  copyChildren(root, article, { out, base: url, whole, pictures })
   prune(article)
   flatten(article)
   const name = (title ?? doc.title ?? '').trim()
@@ -158,7 +217,7 @@ export function readableCopy(html: string, url: string, title?: string): string 
     `<html${lang && /^[a-zA-Z-]{2,20}$/.test(lang) ? ` lang="${lang}"` : ''}>`,
     '<head><meta charset="utf-8">',
     // Belt and braces: the frame is sandboxed and the app's own policy applies too.
-    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">`,
+    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">`,
     '<meta name="referrer" content="no-referrer">',
     `<title>${escapeHtml(name)}</title><style>${STYLE}</style></head>`,
     `<body>${body}</body></html>`,

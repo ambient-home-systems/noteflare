@@ -48,6 +48,8 @@ export interface NotePayload {
   icon?: string
   /** A subcategory's parent: the id of a top-level category. */
   parentId?: string
+  /** A category's place among its siblings, once they've been put in order by hand; without it, by name. */
+  order?: number
   /** A bookmark's link and details (kind `bookmark`): `title` is its title, `body` your notes about it. */
   bookmark?: BookmarkFields
   /**
@@ -91,6 +93,7 @@ const KNOWN_FIELDS: ReadonlySet<string> = new Set([
   'category',
   'icon',
   'parentId',
+  'order',
   'bookmark',
 ])
 
@@ -243,6 +246,7 @@ export async function decryptPayload(key: CryptoKey, aad: string, ciphertext: st
     ...textField('category', raw.category, 64),
     ...textField('icon', raw.icon, 32),
     ...textField('parentId', raw.parentId, 64),
+    ...orderField(raw.order),
     ...bookmarkField(raw.bookmark),
     ...extraField(extra),
   }
@@ -262,6 +266,7 @@ export function notePayload(n: NotePayload): NotePayload {
     ...textField('category', n.category, 64),
     ...textField('icon', n.icon, 32),
     ...textField('parentId', n.parentId, 64),
+    ...orderField(n.order),
     ...bookmarkField(n.bookmark),
     ...extraField(n.extra),
   }
@@ -301,6 +306,10 @@ function bookmarkField(v: unknown): { bookmark?: BookmarkFields } {
 /** A short optional string: only when set and not too long. */
 function textField<K extends string>(key: K, v: unknown, max: number): { [P in K]?: string } {
   return typeof v === 'string' && v && v.length <= max ? ({ [key]: v } as { [P in K]?: string }) : {}
+}
+
+function orderField(v: unknown): { order?: number } {
+  return typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e9 ? { order: v } : {}
 }
 
 function dateField<K extends string>(key: K, v: unknown): { [P in K]?: number } {

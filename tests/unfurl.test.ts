@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import worker from '../worker/index'
-import { checkTarget, parseHead, unfurl, UnfurlError } from '../worker/unfurl'
+import { checkTarget, fetchPictures, MAX_PAGE_PICTURES, parseHead, unfurl, UnfurlError } from '../worker/unfurl'
 
 // Only exists inside the Workers runtime.
 vi.mock('cloudflare:workers', () => ({ DurableObject: class {} }))
@@ -141,6 +141,46 @@ describe('reading a page', () => {
       new URL('https://example.com/x/'),
     )
     expect(icons.map((u) => u.pathname)).toEqual(['/x/c.png', '/x/b.svg', '/x/a.ico', '/favicon.ico'])
+  })
+})
+
+describe('pictures for a saved copy', () => {
+  const pic = (bytes: number, type = 'image/jpeg') => () => new Response(new Uint8Array(bytes).fill(5), { headers: { 'Content-Type': type } })
+
+  it('fetches pictures only, checks each link, and leaves out what it can’t take', async () => {
+    const { fetcher, calls } = web({
+      'https://example.com/a.jpg': pic(300),
+      'https://example.com/b.png': pic(200, 'image/png'),
+      'https://example.com/c.svg': pic(50, 'image/svg+xml'),
+      'https://example.com/page': html('<html>'),
+      'https://example.com/huge.jpg': pic(1536 * 1024 + 1),
+    })
+    const got = await fetchPictures(
+      ['https://example.com/a.jpg', 'https://example.com/b.png', 'https://example.com/c.svg', 'https://example.com/page', 'https://example.com/huge.jpg', 'http://192.168.1.2/x.jpg', 'https://notes.example.org/api/blobs/x', 'https://example.com/a.jpg', 42],
+      { ownHosts: OWN, fetcher },
+    )
+    expect(Object.keys(got).sort()).toEqual(['https://example.com/a.jpg', 'https://example.com/b.png'])
+    expect(got['https://example.com/a.jpg']).toMatchObject({ type: 'image/jpeg' })
+    expect(atob(got['https://example.com/a.jpg'].data)).toHaveLength(300)
+    // The local and own-host links were never fetched; the repeated one only once.
+    expect(calls.map((c) => c.url).filter((u) => /192\.168|notes\.example/.test(u))).toEqual([])
+    expect(calls.filter((c) => c.url === 'https://example.com/a.jpg')).toHaveLength(1)
+  })
+
+  it('takes at most 12 pictures and 8 MB in all', async () => {
+    const pages: Record<string, Page> = {}
+    const urls = Array.from({ length: 20 }, (_, i) => `https://example.com/${i}.jpg`)
+    for (const u of urls) pages[u] = pic(1024 * 1024)
+    const { fetcher, calls } = web(pages)
+    const got = await fetchPictures(urls, { ownHosts: OWN, fetcher })
+    expect(calls.length).toBeLessThanOrEqual(MAX_PAGE_PICTURES)
+    expect(Object.keys(got)).toHaveLength(8)
+  })
+
+  it('is a route for the web app only, like the page fetch', async () => {
+    const env = { ACCESS_TEAM_DOMAIN: '', ACCESS_AUD: '', DEV_USER_EMAIL: 'me@example.com', DB: {} as never } as never
+    const res = await worker.fetch(new Request('http://localhost/api/unfurl/images', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"urls":"x"}' }) as never, env, {} as never)
+    expect(res.status).toBe(400)
   })
 })
 
