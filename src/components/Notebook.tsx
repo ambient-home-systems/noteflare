@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Archive, ArchiveRestore, Check, Circle, CircleCheck, ChevronLeft, ChevronRight, Download, FileInput, Fingerprint, FileUp, FolderTree, FolderUp, HardDrive, HardDriveDownload, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, Link2, Lock, LogOut, Menu, Moon, Pencil, Pin, PinOff, Plug, Plus, RefreshCw, Rows3, Search, ShieldCheck, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, Check, Circle, CircleCheck, ChevronLeft, ChevronRight, Download, FileInput, Fingerprint, FileUp, FolderTree, FolderUp, HardDrive, HardDriveDownload, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, Link2, Lock, LogOut, Menu, Moon, Pencil, Pin, PinOff, Plug, Plus, RefreshCw, Rows3, Search, SearchX, ShieldCheck, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -58,6 +58,7 @@ import { CategoryMenu } from './CategoryMenu'
 import { Bookmarks } from './Bookmarks'
 import { BookmarkDialog, type BookmarkDialogMode } from './BookmarkDialog'
 import { CaptureDialog } from './CaptureDialog'
+import { EmptyState } from './EmptyState'
 import { isBookmark, isCategory, isFiled, isNote } from '@/lib/kinds'
 import { copyBookmarkFiles, hasBookmarkFiles } from '@/lib/bookmarkSave'
 import { keepUsedAttachments } from '@/lib/keepAttachments'
@@ -1450,12 +1451,20 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             onTrash={(id) => moveWithUndo(id, { trashedAt: Date.now() }, t('bm.trashed'), { trashedAt: null })}
             onCapture={() => setCaptureOpen(true)}
             onShown={setBookmarksShown}
+            onClearSearch={() => setQuery('')}
             selection={selecting ? { selected: selected!, onSelect: toggleSelected } : undefined}
           />
         ) : view.kind === 'images' ? (
           <ImageLibrary library={library} query={appliedQuery} onOpenNote={openFromLibrary} />
         ) : !visible.length ? (
-          <Empty view={view} query={appliedQuery} onNew={newNote} space={inProtected ? t('pr.empty') : activeName && t('sp.emptyNotes', { name: activeName })} readOnly={readOnly} />
+          <Empty
+            view={view}
+            query={appliedQuery}
+            onNew={newNote}
+            onClearSearch={() => setQuery('')}
+            space={inProtected ? t('pr.empty') : activeName && t('sp.emptyNotes', { name: activeName })}
+            readOnly={readOnly}
+          />
         ) : (
           <>
             {pinned.length > 0 && (
@@ -1724,25 +1733,33 @@ function Skeleton({ label }: { label: string }) {
 }
 
 /** An empty board. `space` is what an empty other notebook (shared, or Protected) says instead of the welcome. */
-function Empty({ view, query, onNew, space, readOnly }: { view: View; query: string; onNew: () => void; space: string | null; readOnly: boolean }) {
+function Empty({ view, query, onNew, onClearSearch, space, readOnly }: { view: View; query: string; onNew: () => void; onClearSearch: () => void; space: string | null; readOnly: boolean }) {
   const { t } = useI18n()
-  const text = query
-    ? t('nb.emptySearch', { q: query })
-    : space && view.kind === 'notes'
-      ? space
-    : view.kind === 'archive'
-      ? t('nb.emptyArchive')
-      : view.kind === 'trash'
-        ? t('nb.emptyTrash')
-        : view.kind === 'label'
-          ? t('nb.emptyLabel')
-          : view.kind === 'reminders'
-            ? t('rem.empty')
-            : t('nb.emptyNotes')
+  if (query)
+    return (
+      <EmptyState icon={<SearchX />} title={t('nb.emptySearch', { q: query })} body={t('nb.emptySearchBody')}>
+        <Button variant="outline" onClick={onClearSearch}>
+          <X /> {t('nb.clearSearch')}
+        </Button>
+      </EmptyState>
+    )
+  if (view.kind === 'trash') return <EmptyState icon={<Trash2 />} title={t('nb.emptyTrash')} body={t('nb.emptyTrashBody')} />
+  if (view.kind === 'archive') return <EmptyState icon={<Archive />} title={t('nb.emptyArchiveTitle')} body={t('nb.emptyArchive')} />
+  if (view.kind === 'reminders') return <EmptyState icon={<Bell />} title={t('rem.emptyTitle')} body={t('rem.empty')} />
+  if (view.kind === 'label')
+    return (
+      <EmptyState icon={<Tag />} title={t('nb.emptyLabel')} body={readOnly ? undefined : t('nb.emptyLabelBody')}>
+        {!readOnly && (
+          <Button variant="outline" onClick={onNew}>
+            <Plus /> {t('nb.newNote')}
+          </Button>
+        )}
+      </EmptyState>
+    )
   return (
     <div className="mt-24 flex flex-col items-center gap-4 text-center">
-      <p className="max-w-sm text-muted-foreground">{text}</p>
-      {!query && view.kind === 'notes' && !readOnly && (
+      <p className="max-w-sm text-muted-foreground">{space || t('nb.emptyNotes')}</p>
+      {!readOnly && (
         <>
           <Button variant="outline" onClick={onNew}>
             <Plus /> {t('nb.writeFirst')}
