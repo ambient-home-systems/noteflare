@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Archive, ArchiveRestore, Check, Circle, CircleCheck, ChevronLeft, ChevronRight, Download, FileInput, Fingerprint, FileUp, FolderTree, FolderUp, HardDrive, HardDriveDownload, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, Link2, Lock, LogOut, Menu, Moon, Pencil, Plug, Plus, RefreshCw, Rows3, Search, ShieldCheck, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
+import { Archive, ArchiveRestore, Check, Circle, CircleCheck, ChevronLeft, ChevronRight, Download, FileInput, Fingerprint, FileUp, FolderTree, FolderUp, HardDrive, HardDriveDownload, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, Link2, Lock, LogOut, Menu, Moon, Pencil, Pin, PinOff, Plug, Plus, RefreshCw, Rows3, Search, ShieldCheck, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -900,18 +900,46 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       },
     })
   }
-  /** Archive the picked items, or take them out of the archive when they're all in it. One toast undoes it. */
+  /**
+   * Archive the picked items, or take them out of the archive when they're all in it (as in Archive).
+   * Archiving unpins a note, as it does from its card. One toast undoes it, back to how each one was.
+   */
   const pickedAllArchived = picked.length > 0 && picked.every((n) => n.archived)
   const archiveSelected = () => {
-    const ids = picked.map((n) => n.id)
-    if (!ids.length) return
     const archived = !pickedAllArchived
+    const before = picked.filter((n) => n.archived !== archived).map((n) => ({ id: n.id, pinned: n.pinned }))
+    if (!before.length) return
     transition(() => {
-      for (const id of ids) update(id, { archived }, { immediate: true })
+      for (const b of before) update(b.id, archived && b.pinned ? { archived, pinned: false } : { archived }, { immediate: true })
       setSelected(null)
     })
-    toast(archived ? t('bm.archivedMany', { n: ids.length }) : t('bm.unarchivedMany', { n: ids.length }), {
-      action: { label: t('common.undo'), onClick: () => ids.forEach((id) => update(id, { archived: !archived }, { immediate: true })) },
+    const n = before.length
+    const message =
+      view.kind === 'bookmarks'
+        ? t(archived ? 'bm.archivedMany' : 'bm.unarchivedMany', { n })
+        : archived
+          ? n === 1 ? t('nb.archived') : t('nb.archivedMany', { n })
+          : n === 1 ? t('nb.unarchivedOne') : t('nb.unarchivedMany', { n })
+    toast(message, {
+      action: {
+        label: t('common.undo'),
+        onClick: () => transition(() => before.forEach((b) => update(b.id, b.pinned ? { archived: !archived, pinned: true } : { archived: !archived }, { immediate: true }))),
+      },
+    })
+  }
+  /** Pin the picked notes, or unpin them when they're all pinned. They stay picked. One toast undoes it. */
+  const pickedAllPinned = picked.length > 0 && picked.every((n) => n.pinned)
+  const pinSelected = () => {
+    const pinned = !pickedAllPinned
+    const ids = picked.filter((n) => n.pinned !== pinned).map((n) => n.id)
+    if (!ids.length) return
+    transition(() => {
+      for (const id of ids) update(id, { pinned }, { immediate: true })
+    })
+    const n = ids.length
+    const message = pinned ? (n === 1 ? t('nb.pinnedOne') : t('nb.pinnedMany', { n })) : n === 1 ? t('nb.unpinnedOne') : t('nb.unpinnedMany', { n })
+    toast(message, {
+      action: { label: t('common.undo'), onClick: () => transition(() => ids.forEach((id) => update(id, { pinned: !pinned }, { immediate: true }))) },
     })
   }
   /** Move the picked notes into a category (or out of any). */
@@ -1450,36 +1478,45 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         <div
           role="toolbar"
           aria-label={t('nb.selectionBar')}
-          className="fixed inset-x-0 bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-30 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] items-center gap-1 rounded-2xl border bg-background/95 p-1.5 shadow-lg backdrop-blur-md animate-in fade-in-0 slide-in-from-bottom-2 duration-200"
+          // Phones: two rows, the count and Select all above the actions, so every action fits from 360px up.
+          className="fixed inset-x-0 bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-30 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-1 rounded-2xl border bg-background/95 p-1.5 shadow-lg backdrop-blur-md animate-in fade-in-0 slide-in-from-bottom-2 duration-200 max-sm:w-[calc(100%-1.5rem)]"
         >
-          <Tooltip label={t('nb.selectCancel')}>
-            <Button variant="ghost" size="icon-sm" aria-label={t('nb.selectCancel')} onClick={() => setSelected(null)}>
-              <X />
+          <div className="flex min-w-0 items-center gap-1 max-sm:w-full">
+            <Tooltip label={t('nb.selectCancel')}>
+              <Button variant="ghost" size="icon-sm" aria-label={t('nb.selectCancel')} onClick={() => setSelected(null)}>
+                <X />
+              </Button>
+            </Tooltip>
+            <span role="status" className="px-1 text-sm tabular-nums whitespace-nowrap max-sm:flex-1">{t('nb.selectedCount', { n: picked.length })}</span>
+            <Button variant="ghost" size="sm" onClick={selectAll}>
+              {allPicked ? t('nb.selectNone') : t('nb.selectAll')}
             </Button>
-          </Tooltip>
-          <span role="status" className="px-1 text-sm tabular-nums whitespace-nowrap">{t('nb.selectedCount', { n: picked.length })}</span>
-          <Button variant="ghost" size="sm" onClick={selectAll}>
-            {allPicked ? t('nb.selectNone') : t('nb.selectAll')}
-          </Button>
-          <LabelMenu value={commonLabels(picked)} allLabels={labels} onToggle={labelSelected} disabled={!picked.length} />
-          <CategoryMenu value={pickedCategory} categories={cats} onChange={moveSelected} onCreate={createCategory} disabled={!picked.length} />
-          {view.kind === 'bookmarks' && (
-            <>
+          </div>
+          <div className="flex items-center gap-1 max-sm:w-full max-sm:justify-between max-sm:border-t max-sm:px-1 max-sm:pt-1.5">
+            <LabelMenu value={commonLabels(picked)} allLabels={labels} onToggle={labelSelected} disabled={!picked.length} />
+            <CategoryMenu value={pickedCategory} categories={cats} onChange={moveSelected} onCreate={createCategory} disabled={!picked.length} />
+            {view.kind === 'bookmarks' ? (
               <Tooltip label={pickedAllRead ? t('bm.markUnread') : t('bm.markRead')}>
                 <Button variant="ghost" size="icon-sm" aria-label={pickedAllRead ? t('bm.markUnread') : t('bm.markRead')} disabled={!picked.length} onClick={readSelected}>
                   {pickedAllRead ? <Circle /> : <CircleCheck />}
                 </Button>
               </Tooltip>
-              <Tooltip label={pickedAllArchived ? t('bm.unarchive') : t('bm.archive')}>
-                <Button variant="ghost" size="icon-sm" aria-label={pickedAllArchived ? t('bm.unarchive') : t('bm.archive')} disabled={!picked.length} onClick={archiveSelected}>
-                  {pickedAllArchived ? <ArchiveRestore /> : <Archive />}
+            ) : (
+              <Tooltip label={pickedAllPinned ? t('act.unpin') : t('act.pin')}>
+                <Button variant="ghost" size="icon-sm" aria-label={pickedAllPinned ? t('act.unpin') : t('act.pin')} disabled={!picked.length} onClick={pinSelected}>
+                  {pickedAllPinned ? <PinOff /> : <Pin />}
                 </Button>
               </Tooltip>
-            </>
-          )}
-          <Button variant="outline" size="sm" disabled={!picked.length} onClick={() => void trashSelected()}>
-            <Trash2 /> {t('nb.trashSelected')}
-          </Button>
+            )}
+            <Tooltip label={pickedAllArchived ? t('act.unarchive') : t('act.archive')}>
+              <Button variant="ghost" size="icon-sm" aria-label={pickedAllArchived ? t('act.unarchive') : t('act.archive')} disabled={!picked.length} onClick={archiveSelected}>
+                {pickedAllArchived ? <ArchiveRestore /> : <Archive />}
+              </Button>
+            </Tooltip>
+            <Button variant="outline" size="sm" className="max-sm:aspect-square max-sm:px-0" disabled={!picked.length} onClick={() => void trashSelected()}>
+              <Trash2 /> <span className="max-sm:sr-only">{t('nb.trashSelected')}</span>
+            </Button>
+          </div>
         </div>
       )}
 
