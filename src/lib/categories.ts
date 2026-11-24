@@ -39,12 +39,12 @@ export type CategoryIconName = (typeof CATEGORY_ICONS)[number]
 
 export interface CategoryNode {
   category: Note
-  /** Subcategories, by name. */
+  /** Subcategories, in order. */
   children: Note[]
 }
 
 export interface Categories {
-  /** Top-level categories by name, each with its subcategories. */
+  /** Top-level categories in order (by hand, else by name), each with its subcategories in the same way. */
   tree: CategoryNode[]
   /** Every category not in the trash. */
   byId: ReadonlyMap<string, Note>
@@ -53,6 +53,8 @@ export interface Categories {
 }
 
 const byName = (a: Note, b: Note) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id)
+/** Categories put in order by hand first, in that order; the rest (all of them, until you reorder) by name. */
+const byOrder = (a: Note, b: Note) => (a.order ?? Infinity) - (b.order ?? Infinity) || byName(a, b)
 
 /**
  * The live categories as a tree. A subcategory whose parent is gone, or whose parent is itself
@@ -69,8 +71,8 @@ export function buildCategories(items: Iterable<Note>): Categories {
   const all = [...byId.values()]
   const tree = all
     .filter((c) => !parentOf(c.id))
-    .sort(byName)
-    .map((category) => ({ category, children: all.filter((c) => parentOf(c.id)?.id === category.id).sort(byName) }))
+    .sort(byOrder)
+    .map((category) => ({ category, children: all.filter((c) => parentOf(c.id)?.id === category.id).sort(byOrder) }))
   return { tree, byId, parentOf }
 }
 
@@ -120,7 +122,7 @@ export function categoryCounts(notes: Iterable<Note>, cats: Categories): { byId:
 }
 
 /** A new category item. */
-export function newCategory(name: string, opts: { color?: NoteColor; icon?: string; parentId?: string } = {}): Note {
+export function newCategory(name: string, opts: { color?: NoteColor; icon?: string; parentId?: string; order?: number } = {}): Note {
   return {
     ...emptyNote(),
     kind: CATEGORY_KIND,
@@ -128,6 +130,7 @@ export function newCategory(name: string, opts: { color?: NoteColor; icon?: stri
     color: opts.color ?? 'default',
     ...(opts.icon && { icon: opts.icon }),
     ...(opts.parentId && { parentId: opts.parentId }),
+    ...(opts.order !== undefined && { order: opts.order }),
   }
 }
 
@@ -176,7 +179,7 @@ export function planCategoryImport(parsed: ParsedNote[], existing: Categories): 
     if (!name) return
     let id = known.get(parent)?.get(key(name))
     if (!id) {
-      const c = newCategory(name, { color: p.color, icon: p.icon, parentId: parent || undefined })
+      const c = newCategory(name, { color: p.color, icon: p.icon, parentId: parent || undefined, order: p.order })
       create.push(c)
       learn(parent, name, c.id)
       id = c.id
@@ -192,4 +195,38 @@ export function planCategoryImport(parsed: ParsedNote[], existing: Categories): 
     place(p, parent && !create.find((c) => c.id === parent)?.parentId && !existing.parentOf(parent) ? parent : '')
   }
   return { create, ids }
+}
+
+/** A category's siblings, in the order shown: the top level, or the other subcategories of its parent. */
+function siblingsOf(cats: Categories, id: string): Note[] {
+  const parent = cats.parentOf(id)
+  return parent ? (cats.tree.find((n) => n.category.id === parent.id)?.children ?? []) : cats.tree.map((n) => n.category)
+}
+
+/**
+ * Put category `id` where `targetId` is (both at the same level): the new order of every sibling
+ * whose place changes. The first reorder numbers them all, so from then on the list is in your order.
+ */
+export function reorderCategories(cats: Categories, id: string, targetId: string): { id: string; order: number }[] {
+  const list = siblingsOf(cats, id)
+  const from = list.findIndex((c) => c.id === id)
+  const to = list.findIndex((c) => c.id === targetId)
+  if (from < 0 || to < 0 || from === to) return []
+  const next = [...list]
+  next.splice(to, 0, ...next.splice(from, 1))
+  return next.flatMap((c, i) => (c.order === i ? [] : [{ id: c.id, order: i }]))
+}
+
+/** Move a category one place up (-1) or down (1) among its siblings; none at the ends. */
+export function moveCategory(cats: Categories, id: string, delta: -1 | 1): { id: string; order: number }[] {
+  const list = siblingsOf(cats, id)
+  const target = list[list.findIndex((c) => c.id === id) + delta]
+  return target ? reorderCategories(cats, id, target.id) : []
+}
+
+/** Where a category sits among its siblings: whether it can move up or down. */
+export function categoryPlace(cats: Categories, id: string): { first: boolean; last: boolean } {
+  const list = siblingsOf(cats, id)
+  const i = list.findIndex((c) => c.id === id)
+  return { first: i <= 0, last: i === list.length - 1 }
 }

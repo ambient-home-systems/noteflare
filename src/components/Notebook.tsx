@@ -50,7 +50,7 @@ import { themeTransition } from '@/lib/motion'
 import { ImportDropzone, type ImportHandle } from './ImportDropzone'
 import { ImageLibrary } from './ImageLibrary'
 import { scanLibrary } from '@/lib/library'
-import { categoryCounts, deleteCategoryChanges, newCategory, scopeFilter, validScope, type Scope } from '@/lib/categories'
+import { categoryCounts, deleteCategoryChanges, moveCategory, newCategory, reorderCategories, scopeFilter, validScope, type Scope } from '@/lib/categories'
 import { CategorySidebar } from './CategoryNav'
 import { CategoryDialog, type CategoryDialogMode, type CategoryValues } from './CategoryDialog'
 import { CategoryMenu } from './CategoryMenu'
@@ -804,6 +804,17 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       },
     })
   }
+  /** Save categories' new places. Undo puts back the order they had (none, for a list still by name). */
+  const applyOrder = (changes: { id: string; order: number }[]) => {
+    if (!changes.length || readOnly) return
+    const before = changes.map((c) => ({ id: c.id, order: cats.byId.get(c.id)?.order }))
+    transition(() => {
+      for (const c of changes) update(c.id, { order: c.order }, { immediate: true })
+    })
+    toast(t('cat.reordered'), {
+      action: { label: t('common.undo'), onClick: () => transition(() => before.forEach((b) => update(b.id, { order: b.order }, { immediate: true }))) },
+    })
+  }
   /** A card dropped on a category in the sidebar (or on Uncategorized) moves there; undo puts it back. */
   const dropOnCategory = (id: string, target: Scope) => {
     const n = store.byId.get(id)
@@ -868,6 +879,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     onDelete: deleteCategory,
     readOnly,
     onDropNote: dropOnCategory,
+    onReorder: (id: string, targetId: string) => applyOrder(reorderCategories(cats, id, targetId)),
+    onMove: (id: string, delta: -1 | 1) => applyOrder(moveCategory(cats, id, delta)),
   }
   const notebookNav = {
     spaces: shared.spaces,

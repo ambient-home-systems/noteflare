@@ -38,6 +38,7 @@ export function mergeNotes(base: MergeSide, ours: MergeSide, theirs: MergeSide):
     category: pick(base.category, ours.category, theirs.category),
     icon: pick(base.icon, ours.icon, theirs.icon),
     parentId: pick(base.parentId, ours.parentId, theirs.parentId),
+    order: pick(base.order, ours.order, theirs.order),
     // A bookmark's fields, key by key, like small flags: the edit made here wins on a clash.
     bookmark: mergeExtra(base.bookmark, ours.bookmark, theirs.bookmark) as MergeSide['bookmark'],
     extra: mergeExtra(base.extra, ours.extra, theirs.extra),
