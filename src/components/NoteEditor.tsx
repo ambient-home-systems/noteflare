@@ -319,7 +319,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           )}
         </div>
 
-        {draft.reminder && !draft.trashedAt && !space && !inProtected && (
+        {draft.reminder && !draft.trashedAt && !inProtected && (
           <div className="flex flex-wrap gap-1.5 px-5 pb-2">
             <ReminderMenu note={draft} onChange={change} variant="chip" />
           </div>

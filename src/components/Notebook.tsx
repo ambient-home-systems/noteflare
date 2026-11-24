@@ -57,7 +57,7 @@ import { CategoryMenu } from './CategoryMenu'
 import { Bookmarks } from './Bookmarks'
 import { BookmarkDialog, type BookmarkDialogMode } from './BookmarkDialog'
 import { CaptureDialog } from './CaptureDialog'
-import { isBookmark, isCategory, isFiled } from '@/lib/kinds'
+import { isBookmark, isCategory, isFiled, isNote } from '@/lib/kinds'
 import { useReminderAlerts, withReminders } from '@/lib/reminders'
 
 type View = { kind: 'notes' } | { kind: 'archive' } | { kind: 'trash' } | { kind: 'label'; label: string } | { kind: 'images' } | { kind: 'reminders' } | { kind: 'bookmarks' }
@@ -389,7 +389,21 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     if (!isOwn) pickNotebook(null)
     transition(() => setEditing(n), 'none')
   }
-  useReminderAlerts(own.notes, openOwn)
+  // Reminders ring for your notes and for every shared notebook you're in (not Protected: it'd show what's locked).
+  const reminderNotes = useMemo(
+    () => [...own.notes, ...shared.spaces.flatMap((v) => [...(v.snapshot?.notes.values() ?? [])].filter(isNote))],
+    [own.notes, shared.spaces],
+  )
+  /** Open a note a reminder rang for, in whichever notebook it's in. */
+  const openReminder = (id: string) => {
+    if (own.byId.has(id)) return openOwn(id)
+    const v = shared.spaces.find((s) => s.snapshot?.notes.has(id))
+    const n = v?.snapshot?.notes.get(id)
+    if (!v || !n) return
+    if (notebookId !== v.id) pickNotebook(v.id)
+    transition(() => setEditing(n), 'none')
+  }
+  useReminderAlerts(reminderNotes, openReminder)
   const openFromLibrary = (id: string) => {
     const n = store.byId.get(id)
     if (n) transition(() => setEditing(n), 'none')
