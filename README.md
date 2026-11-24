@@ -20,19 +20,21 @@ Served at `notes.mallownetwork.com` behind Cloudflare Access. One Worker, one D1
 - 🔐 **End-to-end encryption**: Argon2id + AES-256-GCM in the browser. The server only ever stores ciphertext.
 - 📝 **Markdown notes**: headings, tables, quotes, syntax-highlighted code and `- [ ]` checklists you can tick on the card.
 - 📌 **Organize**: categories with subcategories, pin, drag to reorder, 8 paper colors, labels, reminders, archive, and a trash that empties itself after 30 days. Bulk-select to label or trash; rename or delete a label everywhere; copy a note.
-- 🔖 **Bookmarks**: save links with their title, description and icon filled in, tag them, read them later or archive them. Save from a bookmarklet, Android's share menu or an iOS Shortcut. Encrypted like notes.
-- 📥 **Import**: drop a folder of Markdown (an Obsidian vault works), a Google Keep export (with images), or an Evernote, Simplenote or Standard Notes export.
+- 🔖 **Bookmarks**: save links with their title, description, icon and preview image filled in, as a list or cards; tag them, filter by site, read them later or archive them, and keep a readable copy of the page. Save from a bookmarklet, Android's share menu or an iOS Shortcut. Encrypted like notes.
+- 👥 **Shared notebooks**: share a notebook with other people on your deployment as editors or viewers. Edits merge and arrive live, with images, files and reminders, and you check each other's key fingerprints. Everything in it is encrypted for its members only.
+- 🛡️ **Protected notes**: a notebook of their own that asks for your passphrase or a passkey again, stays out of the board and search, and locks itself when you leave it.
+- 📥 **Import**: drop a folder of Markdown (an Obsidian vault works; its folders can become categories), a Google Keep export (with images), or an Evernote, Simplenote or Standard Notes export.
 - 📤 **Export and backup**: Markdown export, an encrypted backup you can restore, and a daily encrypted backup to R2.
-- 🖼️ **Encrypted images, video and files**: up to 250 MB each, encrypted in chunks before upload and stored in R2. Animated GIF, APNG and WebP and short MP4/WebM loops play in notes. An image gallery, a Files tab and a storage meter.
+- 🖼️ **Encrypted images, video and files**: up to 250 MB each, encrypted in chunks before upload and stored in R2; pause an upload, or finish one after a reload. Animated GIF, APNG, WebP and AVIF and short MP4/WebM loops play in notes. An image gallery, a Files tab, a storage meter and an optional limit for each person.
 - 📱 **Installable and offline**: read, write and unlock without a connection; changes sync when you're back.
 - 🔀 **Multi-device sync**: edits to the same note from two devices merge line by line. Only a true clash becomes a separate copy. Changes show up on other open devices right away.
 - 🗝️ **Recovery code and passkeys**: unlock with Face ID, Touch ID, Windows Hello or a security key; change the passphrase without re-encrypting.
-- 🔗 **Share by link**: a read-only snapshot of a note, or a file with an expiry, a download limit, a password and a message. Links are encrypted with a key that lives only in the link (or comes from the password) and are served on their own hostname. A Shared links screen shows views and downloads.
+- 🔗 **Share by link**: a read-only snapshot of a note, or a file (or an image in a note) with an expiry, a download limit, a password and a message. Links are encrypted with a key that lives only in the link (or comes from the password) and are served on their own hostname. A Shared links screen shows views and downloads.
 - 🔒 **Auto-lock** after 15 minutes idle, or with one click.
 - 🌗 **Light and dark, grid or list**, keyboard shortcuts (`?`), reduced-motion support, six UI languages.
 - 🔌 **API, SDK and CLI**: personal access tokens, a stable `/api/v1` with an OpenAPI spec, a TypeScript SDK that handles the encryption, and a CLI with an MCP server.
 
-Planned features (file share links, shared notes) and what's left of categories, bookmarks and uploads are in [docs/PLAN.md](docs/PLAN.md).
+What's planned next, and what's still left of each feature, is in [docs/PLAN.md](docs/PLAN.md).
 
 ## How the encryption works
 

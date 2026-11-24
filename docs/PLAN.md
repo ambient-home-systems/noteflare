@@ -89,10 +89,11 @@ Worth knowing: changing the passphrase re-wraps the data key but doesn't rotate 
 
 - A category works as a scope rather than a separate view. Choosing one narrows Notes, labels, reminders and Archive to it and its subcategories; Trash stays global. A new note starts in the current category.
 - Categories sort by name. There is no manual order yet.
-- Not done yet:
-  - dragging a card onto a category in the sidebar;
-  - a Markdown import option that turns folders into categories (folders still become labels);
-  - a `category` field in Markdown front matter.
+- Leftovers done (2026-11-24):
+  - Drag a card (or a bookmark) onto a category in the sidebar, or onto Uncategorized; Undo puts it back.
+  - Front matter carries `category: Work/Clients` (or a list, when a name has a slash in it). The export writes it; the import makes category items from it, which a restore already knew how to match by name. A file with a category in its front matter doesn't also get its folder as a label.
+  - Import → "Import a Markdown folder, folders as categories": the first folder level becomes categories, the second subcategories, anything deeper a label. Dropping a folder still makes labels.
+- Not done yet: a manual order for categories.
 - Already in: Markdown export writes one folder per category, and restoring an encrypted backup matches categories by name.
 - The "item kinds" groundwork is in. Paged initial sync shipped with bookmarks.
 
@@ -131,12 +132,16 @@ Worth knowing: changing the passphrase re-wraps the data key but doesn't rotate 
 - A second home-screen shortcut, New bookmark, opens a blank one.
 - Encrypted backups include bookmarks. A restore matches them by link, so two pages with the same title both come back and a second restore adds nothing. The Markdown export leaves them out.
 - At 10 000 bookmarks: about 0.5 s to decrypt them all (measured in Node; a phone is slower), 5 ms per search and 12 ms per duplicate check. Unlock still decrypts everything up front. Revisit if that gets slow on a phone.
+- Leftovers done (2026-11-24):
+  - **Cards** with the page's preview image. `/api/unfurl` takes `image: true` and then also fetches `og:image` (or `twitter:image`): PNG, JPEG, GIF, WebP or AVIF only, at most 2 MB, with the same guard rails as the page. The browser draws it at most 800 px on its longest side as WebP (JPEG where it can't), encrypts it and stores its id in `bookmark.image`. List or cards is remembered on the device.
+  - **Filter by site**: the site under a title narrows the list to it.
+  - **Saved copies of pages.** `/api/unfurl` with `page: true` sends the page's HTML back (the 1 MB it already reads). The browser rebuilds it into a new document from a short list of plain tags (text, headings, lists, quotes, code, tables, links made absolute) and drops the rest: scripts, styles, forms, frames and pictures, which would load from the site. It's encrypted like an attachment (`bookmark.copy`, `copiedAt`) and shown in a sandboxed frame with no scripts. Saving again replaces it. A **Wayback Machine** link is in the same menu.
+  - The preview and the copy are deleted with the bookmark, and replacing either deletes the old one.
 - Not done yet:
   - selecting several bookmarks to tag, move or delete at once;
-  - a card view with preview images (no `preview` is stored yet);
-  - a filter by domain (search already matches the link);
+  - moving a bookmark to another notebook;
   - export as a browser bookmarks file (Netscape HTML), which browsers and linkding can import;
-  - archived copies of pages.
+  - pictures in saved copies (they'd have to be fetched and encrypted too).
 
 **Goal.** Add, store and manage links the way linkding does, inside the same encrypted vault. Nothing is imported from linkding: bookmarks start fresh here. It covers:
 
@@ -204,11 +209,12 @@ Clicking a bookmark opens the site in a new tab with `noopener noreferrer`. Sele
 - The upload tile shows a percentage, with cipher text that thins out over the blurred preview as parts arrive. There is no separate tray with pause and resume.
 - The Markdown export is built in memory, so it leaves out files over 100 MB (and anything past 500 MB in all) and says so.
 - Found on the way: Chromium's renderer crashed laying out a skipped (`content-visibility: auto`) card holding tall media next to another card. Cards with images or video now always render.
-- Not done yet:
-  - pausing and resuming an upload, or resuming one after a reload;
-  - streaming downloads through the service worker for Safari and Firefox;
-  - animated AVIF detection;
-  - a per-user quota (the meter is for the whole bucket).
+- Leftovers done (2026-11-24):
+  - **Pause and resume.** The tile's pause button holds the upload between parts.
+  - **Finishing after a reload.** After each part the app keeps, in `localStorage`, the file id, its wrapped key, the encrypted header, the part size and the parts sent (no name: that's inside the header). Opening the note offers to finish: pick the same file (same name and size) and only the rest is encrypted and sent. The same key and chunk numbers give the same ciphertext, so the new parts fit the old ones. Offered for 20 hours; the cron drops unfinished uploads after 24.
+  - **Streaming saves without a save picker** (Firefox, Safari), from 32 MB: the page decrypts and posts each chunk to the service worker, which answers a one-time `/__download/<id>` request from a hidden frame with the stream, asking for one chunk at a time. If no worker is in control (first visit, private mode, an old worker), the file is built in memory as before. Checked in Chromium with the picker removed; not yet tried in Firefox or Safari themselves.
+  - **Animated AVIF**: an `ftyp` box with the `avis` brand.
+  - **A limit for each person**: `MAX_STORAGE_MB_PER_USER`, unset by default. Usage is your R2 prefix plus the files you added to shared notebooks, counted by listing at most once an hour (`storage_usage`) and raised by each upload in between; a delete marks it for recounting. A new file counts in full when it starts. Over the limit, the Worker answers 507 `quota_exceeded`. Account → Storage shows the allowance.
 
 ### Limits that shape the design
 
@@ -280,11 +286,10 @@ The same visual language as unlocking:
 - Download tickets live in D1 (`file_share_tickets`, 6 hours each). Visits go to `share_events` (country and browser family, no IP), and the screen shows the latest 200 per link.
 - The Worker now runs first for every request, so the share host can refuse the app. The main host hands everything that isn't the API to the static assets. Each page load now counts as Worker requests.
 - New note links point at the share host too. Old `/s/…` links on the main host keep working.
+- Leftovers done (2026-11-24): **Date…** (the end of a day up to a year ahead) and **Other…** (1 to 10,000 downloads) beside the presets; the Worker already checked both ranges. Images in an open note have a share button on their corner.
 - Not done yet:
-  - a custom date or download count;
   - links to the older one-piece attachments (attach the file again to share it);
-  - a share button on images inline in a note (use the image viewer or the Files tab);
-  - streaming saves on the public page in Safari and Firefox (it decrypts into memory there).
+  - streaming saves on the public page in Safari and Firefox (it decrypts into memory there; the share host has no service worker).
 
 **What.** **Share** on any file (in a note, the image viewer or the Files tab) opens a dialog:
 
@@ -365,11 +370,14 @@ Note links get view counts the same way.
 - There's no "Share with people" on a single note. You move it into a shared notebook, which can hold one note.
 - Cards say "Edited by alex" (the part of the address before the @), without avatars.
 
+**Leftovers done (2026-11-24).**
+
+- **Attachments.** Uploads take `?space=<id>`: owners and editors only. The file key is wrapped by the notebook's key and the object lives under `space:<id>/` in R2, recorded in `space_objects` (who added it, when). Members read it through their membership; the app tries the notebook keys it holds when your own doesn't open a file. Moving a note in or out copies its files under the other key. Deleting the notebook deletes its files.
+- **Reminders.** Owners and editors can set them; they ring for whoever has the app open, like any reminder.
+- **Backups.** Your backup (downloaded and daily) carries the notebooks you're in, still encrypted: the items, the notebook's key wrapped for you, its key chain, and your wrapped identity key, so the backup's data key alone opens them. Restoring one you can still edit puts its notes back into it; otherwise they go into your own notes, in a category named after it. Files aren't in backups, so a restored copy of a deleted notebook has no images.
+
 **Not yet.**
 
-- **Attachments** in shared notebooks. They need file keys wrapped by the notebook key, under `spaces/<id>/` in R2. Until then, a note with images or files can't be moved into one, and the editor offers no attachments there.
-- **Reminders** in shared notebooks: whose would ring? They're hidden there.
-- **Backups** of shared notebooks. Each member's notes are backed up as before; a shared notebook isn't in anyone's backup yet.
 - **Import** goes to your own notes.
 
 **What.** Share a note, or a whole category as a **shared notebook**, with other people on this deployment. Each person can view or edit. Edits merge like edits from two of your own devices do today, and show up live.

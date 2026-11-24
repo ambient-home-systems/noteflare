@@ -205,14 +205,14 @@ never sent automatically by browsers, so this is safe).
 | POST | `/notes/batch` | write | Create up to 40 notes in one transaction: `{ "notes": [{ id, …NoteWrite }] }` |
 | DELETE | `/notes/{id}` | write | Delete forever; the note must already be in the trash |
 | GET | `/blobs/{id}` | read | An encrypted attachment (binary) |
-| PUT | `/blobs/{id}` | write | Store an encrypted attachment: raw bytes, `Content-Type: application/octet-stream`, at most 10 MB before encryption |
+| PUT | `/blobs/{id}` | write | Store an encrypted attachment: raw bytes, `Content-Type: application/octet-stream`, at most 10 MB before encryption. `507 quota_exceeded` past the deployment's limit for each person |
 | DELETE | `/blobs/{id}` | write | Delete an attachment of either format |
-| POST | `/files` | write | Start storing a file in format v2: `{ id, size, key, header }` → `{ id, partSize, parts }` |
-| PUT | `/files/{id}/parts/{n}` | write | Part n (from 1): exactly `partSize` bytes, the last part what is left → `{ n, etag }` |
+| POST | `/files` | write | Start storing a file in format v2: `{ id, size, key, header }` → `{ id, partSize, parts }`. The whole `size` counts against `MAX_STORAGE_MB_PER_USER` from here: `507 { error: "quota_exceeded", used, limit }` when it doesn't fit |
+| PUT | `/files/{id}/parts/{n}` | write | Part n (from 1): exactly `partSize` bytes, the last part what is left → `{ n, etag }`. Sending a part again replaces it, so an upload can be finished later (within a day) by sending the parts it lacks and then `complete` with every part's etag |
 | POST | `/files/{id}/complete` | write | `{ parts: [{ n, etag }, …] }`, every part in order |
 | GET | `/files/{id}` | read | The encrypted file, whole or a `Range`; its key and header in `X-File-Key` / `X-File-Header` |
 | DELETE | `/files/{id}` | write | Delete a file, or cancel its upload |
-| GET | `/storage` | read | `{ used, bucket, freeTier, partial }`: bytes in R2, for a storage meter |
+| GET | `/storage` | read | `{ used, bucket, freeTier, partial, limit }`: bytes in R2, for a storage meter; `limit` is the most each person may store, or `null` |
 | GET | `/backups` | read | `{ "backups": [{ "date": "2026-11-16", "size": 12345 }] }`, newest first; empty without the R2 binding |
 | GET | `/backups/{date}` | read | One daily backup (`YYYY-MM-DD`): the encrypted JSON file the app exports. `501` without the R2 binding |
 
