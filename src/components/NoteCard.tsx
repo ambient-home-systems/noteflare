@@ -57,6 +57,9 @@ const isNoteDrag = (e: DragEvent<HTMLElement>) => Array.from(e.dataTransfer.type
 
 const reveal =
   'opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100'
+/** The actions row keeps its place, so it shows faintly at rest rather than as an empty strip; fully on hover or focus. */
+const dim =
+  'opacity-60 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100'
 
 export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focused, onOpen, onChange, onDeleteForever, onCopy, reorder, dragging, dropTarget, selecting, selected, onSelect, category }: NoteCardProps) {
   const { t } = useI18n()
@@ -232,7 +235,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
         {selecting ? (
           <div className="h-2" />
         ) : (
-          <div className={cn('-ml-2 mt-1 flex h-8 items-center gap-0.5', reveal)}>
+          <div className={cn('-ml-2 mt-1 flex h-8 items-center gap-0.5', dim)}>
             <NoteActions note={note} onChange={change} onDeleteForever={() => onDeleteForever(note.id)} onCopy={() => onCopy(note)} />
           </div>
         )}
