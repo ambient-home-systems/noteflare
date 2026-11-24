@@ -11,10 +11,10 @@ import { PasskeyCancelledError } from '@/lib/passkeys'
 import { api, ApiError, type SetupInfo } from '@/lib/api'
 import { preloadAfterLockScreen } from '@/lib/lazy'
 import { DEPLOY_GUIDE_URL } from '@/lib/links'
+import { MIN_PASSPHRASE, newPassphraseProblem } from '@/lib/passphrase'
 import { t as translate, useI18n } from '@/i18n'
 import type { MessageKey } from '@/i18n/en'
-
-const MIN_PASSPHRASE = 10
+import { PassphraseInput } from './PassphraseInput'
 
 /** The backdrop is a faint wall of ciphertext — exactly what the server sees. */
 function CipherWall() {
@@ -44,14 +44,20 @@ function Frame({ children }: { children: ReactNode }) {
   )
 }
 
-function Field({ label, hint, ...props }: { label: string; hint?: string } & React.ComponentProps<typeof Input>) {
+/** A labelled field; `reveal` makes it a passphrase field with a Show button. */
+function Field({ label, hint, reveal, type, ...props }: { label: string; hint?: string; reveal?: boolean } & React.ComponentProps<typeof Input>) {
   const id = useId()
+  const describedBy = hint ? `${id}-hint` : undefined
   return (
     <div className="grid gap-1.5">
       <label htmlFor={id} className="text-sm font-medium">
         {label}
       </label>
-      <Input id={id} aria-describedby={hint ? `${id}-hint` : undefined} className="h-12 bg-surface text-base" {...props} />
+      {reveal ? (
+        <PassphraseInput id={id} aria-describedby={describedBy} className="h-12 bg-surface text-base" {...props} />
+      ) : (
+        <Input id={id} type={type} aria-describedby={describedBy} className="h-12 bg-surface text-base" {...props} />
+      )}
       {hint && (
         <p id={`${id}-hint`} className="text-sm text-muted-foreground">
           {hint}
@@ -204,8 +210,9 @@ function SetupFlow() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    if (pass.length < MIN_PASSPHRASE) return setError(t('unlock.tooShort', { n: MIN_PASSPHRASE }))
-    if (pass !== confirm) return setError(t('unlock.mismatch'))
+    const problem = newPassphraseProblem(pass, confirm)
+    if (problem === 'tooShort') return setError(t('unlock.tooShort', { n: MIN_PASSPHRASE }))
+    if (problem === 'mismatch') return setError(t('unlock.mismatch'))
     setBusy(true)
     setError(null)
     try {
@@ -264,7 +271,7 @@ function SetupFlow() {
       <form onSubmit={submit} className="mt-8 grid gap-5">
         <Field
           label={t('unlock.passphrase')}
-          type="password"
+          reveal
           autoComplete="new-password"
           autoFocus
           value={pass}
@@ -273,7 +280,7 @@ function SetupFlow() {
         />
         <Field
           label={t('unlock.confirmPassphrase')}
-          type="password"
+          reveal
           autoComplete="new-password"
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
@@ -300,6 +307,7 @@ function LockedFlow() {
   const [pass, setPass] = useState('')
   const [code, setCode] = useState('')
   const [next, setNext] = useState('')
+  const [repeat, setRepeat] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -313,7 +321,10 @@ function LockedFlow() {
         await unlock(pass)
       } else {
         if (!code.trim()) throw new InputError(t('unlock.enterRecoveryCode'))
-        if (next.length < MIN_PASSPHRASE) throw new InputError(t('unlock.newTooShort', { n: MIN_PASSPHRASE }))
+        // Typed twice, as when it was first set: a typo here would lock you out again.
+        const problem = newPassphraseProblem(next, repeat)
+        if (problem === 'tooShort') throw new InputError(t('unlock.newTooShort', { n: MIN_PASSPHRASE }))
+        if (problem === 'mismatch') throw new InputError(t('unlock.mismatch'))
         await recover(code, next)
       }
     } catch (err) {
@@ -347,7 +358,7 @@ function LockedFlow() {
         {mode === 'pass' ? (
           <Field
             label={t('unlock.passphrase')}
-            type="password"
+            reveal
             autoComplete="current-password"
             autoFocus
             value={pass}
@@ -367,10 +378,17 @@ function LockedFlow() {
             />
             <Field
               label={t('unlock.newPassphrase')}
-              type="password"
+              reveal
               autoComplete="new-password"
               value={next}
               onChange={(e) => setNext(e.target.value)}
+            />
+            <Field
+              label={t('unlock.repeatNewPassphrase')}
+              reveal
+              autoComplete="new-password"
+              value={repeat}
+              onChange={(e) => setRepeat(e.target.value)}
             />
           </>
         )}
