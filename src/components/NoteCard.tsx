@@ -72,14 +72,17 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
   const revealing = revealIndex !== undefined
   const noise = useMemo(() => (revealing ? cipherNoise(900) : ''), [revealing])
 
-  // Fade the bottom only when the content is actually clipped.
+  // Fade the bottom only when the content is actually clipped. The text's own height, not scrollHeight:
+  // a checkbox's tap area may reach a few pixels past the last line without anything being cut off.
   useEffect(() => {
     const el = bodyRef.current
-    if (!el) return
-    const check = () => setClipped(el.scrollHeight > el.clientHeight + 1)
+    const content = el?.firstElementChild as HTMLElement | null
+    if (!el || !content) return
+    const check = () => setClipped(content.offsetHeight > el.clientHeight + 1)
     check()
     const ro = new ResizeObserver(check)
     ro.observe(el)
+    ro.observe(content)
     return () => ro.disconnect()
   }, [note.body])
 
