@@ -58,18 +58,21 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
 
         <section className="grid gap-2">
           <h3 className="text-sm font-semibold">{t('bm.iosTitle')}</h3>
-          <ol className="grid list-decimal gap-1 pl-5 text-sm text-muted-foreground">
+          <ol className="grid list-decimal gap-1.5 pl-5 text-sm text-muted-foreground">
             <li>{t('bm.ios1')}</li>
             <li>{t('bm.ios2')}</li>
+            <li>{t('bm.ios3')}</li>
+            <li>{t('bm.ios4')}</li>
             <li>
-              {t('bm.ios3')}{' '}
+              {t('bm.ios5')}{' '}
               <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs break-all text-foreground">{`${app}?bookmark=`}</code>{' '}
               <button type="button" className="inline-flex items-center gap-1 align-middle text-xs font-medium text-link underline" onClick={() => void copy(`${app}?bookmark=`)}>
                 <Copy className="size-3" /> {t('bm.copy')}
               </button>
             </li>
-            <li>{t('bm.ios4')}</li>
+            <li>{t('bm.ios6')}</li>
           </ol>
+          <p className="text-xs text-muted-foreground">{t('bm.iosNote')}</p>
         </section>
       </DialogContent>
     </Dialog>
