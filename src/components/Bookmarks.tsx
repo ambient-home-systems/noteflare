@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Archive, ArchiveRestore, BookmarkPlus, Circle, CircleCheck, Globe, MousePointerClick, Pencil, Trash2 } from 'lucide-react'
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Archive, ArchiveRestore, BookmarkPlus, Circle, CircleCheck, Ellipsis, Globe, MousePointerClick, Pencil, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Segmented } from '@/components/ui/segmented'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useI18n } from '@/i18n'
@@ -99,7 +100,8 @@ export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit
       {!shown.length ? (
         <p className="mt-10 text-center text-sm text-muted-foreground">{query || tag ? t('bm.noMatches') : filter === 'unread' ? t('bm.noUnread') : t('bm.noArchived')}</p>
       ) : (
-        <ul className="grid gap-1">
+        // A column of rows, not a grid: a grid's column grows to the longest one-line title, and the page then scrolls sideways.
+        <ul className="flex flex-col gap-1">
           {shown.map((b) => (
             <BookmarkRow key={b.id} bookmark={b} categories={categories} scopeId={scopeId} onEdit={onEdit} onChange={onChange} onTrash={onTrash} onTag={setTag} />
           ))}
@@ -129,17 +131,28 @@ function BookmarkRow({
       </Button>
     </Tooltip>
   )
+  const actions = [
+    {
+      label: info.unread ? t('bm.markRead') : t('bm.markUnread'),
+      icon: info.unread ? <CircleCheck /> : <Circle />,
+      run: () => onChange(b.id, { bookmark: { ...info, unread: !info.unread || undefined } }),
+    },
+    { label: t('bm.edit'), icon: <Pencil />, run: () => onEdit(b.id) },
+    { label: b.archived ? t('bm.unarchive') : t('bm.archive'), icon: b.archived ? <ArchiveRestore /> : <Archive />, run: () => onChange(b.id, { archived: !b.archived }) },
+    { label: t('bm.delete'), icon: <Trash2 />, run: () => onTrash(b.id) },
+  ]
   return (
-    <li className="group flex gap-3 rounded-xl px-3 py-2.5 transition-colors hover:bg-foreground/[0.04] focus-within:bg-foreground/[0.04]">
+    <li className="group flex gap-3 rounded-xl px-3 py-2.5 max-sm:-mx-2 max-sm:px-2 transition-colors hover:bg-foreground/[0.04] focus-within:bg-foreground/[0.04]">
       <Favicon id={info.favicon} />
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          {info.unread && <span className="size-2 shrink-0 rounded-full bg-primary" title={t('bm.unread')} />}
+        <div className="flex items-start gap-2">
+          {info.unread && <span className="mt-2 size-2 shrink-0 rounded-full bg-primary" title={t('bm.unread')} />}
+          {/* Phones: up to two lines, so a long title says enough; wider screens keep one. */}
           <a
             href={info.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="truncate font-medium outline-none hover:underline focus-visible:underline"
+            className="line-clamp-2 min-w-0 font-medium [overflow-wrap:anywhere] outline-none hover:underline focus-visible:underline sm:line-clamp-1"
             title={info.url}
           >
             {b.title || host}
@@ -148,7 +161,7 @@ function BookmarkRow({
         <p className="truncate text-xs text-muted-foreground">
           {host} · {shortDate(b.createdAt)}
         </p>
-        {info.description && <p className="mt-1 line-clamp-2 text-sm text-foreground/75">{info.description}</p>}
+        {info.description && <p className="mt-1 line-clamp-2 text-sm text-foreground/75 [overflow-wrap:anywhere]">{info.description}</p>}
         {(category || b.labels.length > 0) && (
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             {category && (
@@ -165,16 +178,26 @@ function BookmarkRow({
           </div>
         )}
       </div>
-      <div className="flex shrink-0 items-start gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
-        {action(
-          info.unread ? t('bm.markRead') : t('bm.markUnread'),
-          info.unread ? <CircleCheck /> : <Circle />,
-          () => onChange(b.id, { bookmark: { ...info, unread: !info.unread || undefined } }),
-        )}
-        {action(t('bm.edit'), <Pencil />, () => onEdit(b.id))}
-        {action(b.archived ? t('bm.unarchive') : t('bm.archive'), b.archived ? <ArchiveRestore /> : <Archive />, () => onChange(b.id, { archived: !b.archived }))}
-        {action(t('bm.delete'), <Trash2 />, () => onTrash(b.id))}
+      {/* Wide screens: the four actions, shown on hover. Phones: one menu, so the text keeps the room. */}
+      <div className="flex shrink-0 items-start gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 max-sm:hidden [@media(pointer:coarse)]:opacity-100">
+        {actions.map((a) => (
+          <Fragment key={a.label}>{action(a.label, a.icon, a.run)}</Fragment>
+        ))}
       </div>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon-sm" className="-mr-1 shrink-0 sm:hidden" aria-label={t('bm.more', { title: b.title || host })}>
+            <Ellipsis />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {actions.map((a) => (
+            <DropdownMenuItem key={a.label} onSelect={a.run}>
+              {a.icon} {a.label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </li>
   )
 }

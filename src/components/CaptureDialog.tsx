@@ -10,6 +10,8 @@ import { bookmarkletCode } from '@/lib/bookmarks'
 export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { t } = useI18n()
   const app = new URL(import.meta.env.BASE_URL, location.origin).href
+  /** What the iPhone shortcut opens, followed by the shared link (encoded). */
+  const address = `${app}?bookmark=`
   const code = bookmarkletCode(app)
   const link = useRef<HTMLAnchorElement>(null)
   // React won't render a javascript: href (rightly, for content); this one is ours, so it's set by hand.
@@ -65,13 +67,30 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
             <li>{t('bm.ios4')}</li>
             <li>
               {t('bm.ios5')}{' '}
-              <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs break-all text-foreground">{`${app}?bookmark=`}</code>{' '}
-              <button type="button" className="inline-flex items-center gap-1 align-middle text-xs font-medium text-link underline" onClick={() => void copy(`${app}?bookmark=`)}>
+              <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs break-all text-foreground">{address}</code>{' '}
+              <button type="button" className="inline-flex items-center gap-1 align-middle text-xs font-medium text-link underline" onClick={() => void copy(address)}>
                 <Copy className="size-3" /> {t('bm.copy')}
               </button>
             </li>
             <li>{t('bm.ios6')}</li>
+            <li>{t('bm.ios7')}</li>
           </ol>
+          {/* What the finished shortcut looks like in the editor, block by block. */}
+          <div className="grid gap-1.5">
+            <p className="text-sm text-muted-foreground">{t('bm.iosPreview')}</p>
+            <ol className="grid gap-1 rounded-xl bg-foreground/[0.04] p-2 text-sm" aria-label={t('bm.iosPreview')}>
+              {[t('bm.iosRow1'), t('bm.iosRow2')].map((row) => (
+                <li key={row} className="rounded-lg bg-background px-3 py-2 shadow-xs">{row}</li>
+              ))}
+              <li className="rounded-lg bg-background px-3 py-2 shadow-xs">
+                {t('bm.iosRowText')}{' '}
+                <span className="font-mono text-xs break-all text-muted-foreground">{address}</span>
+                <span className="ml-0.5 rounded-md bg-link/15 px-1.5 py-0.5 text-xs font-medium text-link">{t('bm.iosToken')}</span>
+              </li>
+              <li className="rounded-lg bg-background px-3 py-2 shadow-xs">{t('bm.iosRow4')}</li>
+            </ol>
+          </div>
+          <p className="text-sm text-muted-foreground">{t('bm.iosUse')}</p>
           <p className="text-xs text-muted-foreground">{t('bm.iosNote')}</p>
         </section>
       </DialogContent>
