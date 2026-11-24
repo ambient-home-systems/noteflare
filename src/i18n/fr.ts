@@ -134,6 +134,8 @@ export const fr: Record<MessageKey, string> = {
   'bk.filesLeftOut': "{n} fichiers volumineux ont été exclus (un export contient au plus 500 Mo) ; téléchargez-les depuis leurs notes",
   'bk.exported': '{n} notes exportées',
   'bk.backedUp': 'Sauvegarde enregistrée ({n} notes)',
+  'bk.sharedIncluded': "Notes de carnets partagés incluses, toujours chiffrées : {n}",
+  'bk.sharedRestored': "Notes de carnets partagés restaurées : {n}",
   'bk.restored': '{n} notes restaurées',
   'bk.restoredNone': 'Rien de neuf à restaurer. Toutes les notes sont déjà là.',
   'bk.failed': 'Impossible de terminer. Réessayez.',

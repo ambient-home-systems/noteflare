@@ -4,7 +4,7 @@
  * - Encrypted backup: the ciphertext and wrapped keys exactly as the server stores them,
  *   so the file is as unreadable as the database without the passphrase.
  */
-import type { EncryptedNote, VaultRecord } from '../../shared/types'
+import type { EncryptedNote, SpacesBackup, VaultRecord } from '../../shared/types'
 import { decryptNote, noteDates } from './crypto'
 import type { ParsedNote } from './importMarkdown'
 import type { Note } from './noteModel'
@@ -89,10 +89,22 @@ export interface BackupFile {
   notes: EncryptedNote[]
   /** Protected notes, still encrypted (additional data `protected:<id>`). Absent in older backups and when there are none. */
   protected?: EncryptedNote[]
+  /** Shared notebooks you were in, still encrypted (see SpacesBackup). Absent in older backups and when there are none. */
+  spacesFor?: string
+  identity?: SpacesBackup['identity']
+  spaces?: SpacesBackup['spaces']
 }
 
-export function buildBackup(vault: VaultRecord, notes: EncryptedNote[], now = new Date(), prot: EncryptedNote[] = []): BackupFile {
-  return { format: BACKUP_FORMAT, version: 1, exportedAt: now.toISOString(), vault, notes, ...(prot.length > 0 && { protected: prot }) }
+export function buildBackup(vault: VaultRecord, notes: EncryptedNote[], now = new Date(), prot: EncryptedNote[] = [], shared: SpacesBackup | null = null): BackupFile {
+  return {
+    format: BACKUP_FORMAT,
+    version: 1,
+    exportedAt: now.toISOString(),
+    vault,
+    notes,
+    ...(prot.length > 0 && { protected: prot }),
+    ...(shared && shared.spaces.length > 0 && { spacesFor: shared.spacesFor, identity: shared.identity, spaces: shared.spaces }),
+  }
 }
 
 export class InvalidBackupError extends Error {
@@ -120,7 +132,12 @@ export function parseBackup(text: string): BackupFile {
     !!b.vault.kdf &&
     Array.isArray(b.notes) &&
     [...b.notes, ...(Array.isArray(b.protected) ? b.protected : [])].every((n) => !!n && typeof n.id === 'string' && typeof n.ciphertext === 'string' && typeof n.iv === 'string') &&
-    (b.protected === undefined || Array.isArray(b.protected))
+    (b.protected === undefined || Array.isArray(b.protected)) &&
+    (b.spaces === undefined ||
+      (Array.isArray(b.spaces) &&
+        typeof b.spacesFor === 'string' &&
+        typeof b.identity?.wrappedPrivate === 'string' &&
+        b.spaces.every((s) => !!s && typeof s.id === 'string' && typeof s.wrappedKey === 'string' && Array.isArray(s.items) && Array.isArray(s.chain))))
   if (!ok) throw new InvalidBackupError()
   return b as BackupFile
 }

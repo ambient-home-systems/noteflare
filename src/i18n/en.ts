@@ -132,6 +132,8 @@ export const en = {
   'bk.filesLeftOut': "{n} large files were left out (an export holds up to 500 MB); download them from their notes",
   'bk.exported': "Exported {n} notes",
   'bk.backedUp': "Backup saved ({n} notes)",
+  'bk.sharedIncluded': "Shared notebook notes included, still encrypted: {n}",
+  'bk.sharedRestored': "Shared notebook notes restored: {n}",
   'bk.restored': "Restored {n} notes",
   'bk.restoredNone': "Nothing new to restore. Every note is already here.",
   'bk.failed': "Couldn't finish. Try again.",

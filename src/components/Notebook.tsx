@@ -33,7 +33,8 @@ import { NotebookSidebar } from './SpaceNav'
 import { BinsNav, NavDrawer, PlacesNav, type Place } from './Sidebar'
 import { ProtectedBanner, ProtectedUnlockDialog } from './ProtectedDialogs'
 import { lockedProtectedPending, moveOnServer, PROTECTED, ProtectedBoardContext, protectedBackupRows, useProtected } from '@/lib/protected'
-import { ApiError } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
+import { intoOwnNotes, type RestoredSpace } from '@/lib/spaceBackup'
 import type { SpaceView } from '@/lib/sync/spaces'
 import { IntegrationsDialog } from './IntegrationsDialog'
 import { BackupDialog } from './BackupDialog'
@@ -541,6 +542,12 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         },
       },
     })
+  }
+  /** A shared notebook from a backup: back into it if you can still edit it, else into your own notes, in a category named after it. */
+  const restoreSpace = (space: RestoredSpace) => {
+    const here = shared.spaces.find((v) => v.id === space.id && v.meta && v.info.role !== 'viewer')
+    const engine = here ? shared.manager?.engine(space.id) : null
+    return engine ? engine.importMany(space.notes) : own.importMany(intoOwnNotes(space, t('sp.untitled')))
   }
   const moveRef = useRef(moveNote)
   moveRef.current = moveNote
@@ -1401,6 +1408,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         onImport={(found) => own.importMany(found)}
         protectedRows={protectedAvailable ? protectedBackupRows : null}
         onImportProtected={prot.isOpen ? (found) => prot.store.importMany(found) : null}
+        spacesBackup={import.meta.env.VITE_DEMO !== '1' ? api.backupSpaces : null}
+        onImportSpace={import.meta.env.VITE_DEMO !== '1' ? restoreSpace : null}
       />
       <AboutDialog
         open={aboutOpen}

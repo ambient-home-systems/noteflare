@@ -134,6 +134,8 @@ export const vi: Record<MessageKey, string> = {
   'bk.filesLeftOut': "{n} file lớn đã bị bỏ qua (bản xuất chứa tối đa 500 MB); hãy tải chúng từ ghi chú",
   'bk.exported': "Đã xuất {n} ghi chú",
   'bk.backedUp': "Đã lưu bản sao lưu ({n} ghi chú)",
+  'bk.sharedIncluded': "Kèm ghi chú trong sổ chia sẻ, vẫn được mã hoá: {n}",
+  'bk.sharedRestored': "Đã khôi phục ghi chú trong sổ chia sẻ: {n}",
   'bk.restored': "Đã khôi phục {n} ghi chú",
   'bk.restoredNone': "Không có gì mới để khôi phục. Mọi ghi chú đều đã có ở đây.",
   'bk.failed': "Không hoàn tất được. Hãy thử lại.",

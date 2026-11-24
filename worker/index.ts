@@ -660,6 +660,8 @@ api.put('/keys/me', sessionOnly, async (c) => send(c, await spaces.putMyKey(c.en
 api.get('/keys/:email', sessionOnly, async (c) => send(c, await spaces.getUserKey(c.env.DB, decodeURIComponent(c.req.param('email') ?? ''))))
 
 api.get('/spaces', sessionOnly, async (c) => c.json(await spaces.listSpaces(c.env.DB, c.get('user'))))
+// Your shared notebooks for a downloaded backup, still encrypted (null when there are none).
+api.get('/backup/spaces', sessionOnly, async (c) => c.json(await spaces.backupSpaces(c.env.DB, c.get('user'))))
 api.post('/spaces', sessionOnly, async (c) => send(c, await spaces.createSpace(c.env.DB, c.get('user'), await jsonBody(c))))
 api.patch('/spaces/:id', sessionOnly, async (c) => spaceChange(c, async () => spaces.updateSpaceMeta(c.env.DB, c.get('user'), c.req.param('id') ?? '', await jsonBody(c))))
 api.delete('/spaces/:id', sessionOnly, async (c) => spaceChange(c, () => spaces.deleteSpace(c.env.DB, c.get('user'), c.req.param('id') ?? '')))

@@ -396,6 +396,41 @@ export interface SpaceKeyLink {
   sealed: string
 }
 
+/** A shared note in a backup: still encrypted, under the space key of `keyVersion`. */
+export interface BackupSpaceItem {
+  id: string
+  ciphertext: string
+  iv: string
+  keyVersion: number
+  createdAt: number
+  updatedAt: number
+}
+
+/** One shared notebook in a backup: everything needed to read it again, nothing in the clear. */
+export interface BackupSpace {
+  id: string
+  /** Its name, color and icon, under the current key. */
+  meta: string
+  keyVersion: number
+  /** The current key, wrapped for the backup's owner (`spacesFor`). */
+  wrappedKey: string
+  /** Older keys, each sealed under the next. */
+  chain: SpaceKeyLink[]
+  /** Its notes outside the trash. */
+  items: BackupSpaceItem[]
+}
+
+/**
+ * Your shared notebooks for a backup (GET /backup/spaces, and the daily backup). The identity
+ * key's private half is wrapped by the data key, so the backup's passphrase opens all of it.
+ */
+export interface SpacesBackup {
+  /** Whose: space keys are wrapped for this address. */
+  spacesFor: string
+  identity: { publicKey: string; wrappedPrivate: string }
+  spaces: BackupSpace[]
+}
+
 /** A shared note as stored, with your own pin, archive and order. */
 export interface SpaceItem {
   id: string

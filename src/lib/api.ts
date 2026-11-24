@@ -7,6 +7,7 @@ import type {
   EncryptedNote,
   MeResponse,
   MoveNoteBody,
+  SpacesBackup,
   PutNoteBody,
   PasskeyRecord,
   CreateShareBody,
@@ -181,6 +182,8 @@ export const api = {
   putProtected: (id: string, body: PutNoteBody) => req<EncryptedNote>(`/protected/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   createProtected: (notes: BatchNoteItem[]) => req<BatchResult>('/protected/batch', { method: 'POST', body: JSON.stringify({ notes }) }),
   deleteProtected: (id: string) => req<void>(`/protected/${id}`, { method: 'DELETE' }),
+  /** Your shared notebooks for a downloaded backup, still encrypted; null when there are none. */
+  backupSpaces: () => req<SpacesBackup | null>('/backup/spaces'),
   moveNote: (body: MoveNoteBody) => req<EncryptedNote>('/protected/move', { method: 'POST', body: JSON.stringify(body) }),
   listTokens: () => req<ApiToken[]>('/tokens'),
   createToken: (body: CreateTokenBody) =>

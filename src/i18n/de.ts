@@ -134,6 +134,8 @@ export const de: Record<MessageKey, string> = {
   'bk.filesLeftOut': "{n} große Dateien wurden weggelassen (ein Export fasst bis zu 500 MB); lade sie aus ihren Notizen herunter",
   'bk.exported': '{n} Notizen exportiert',
   'bk.backedUp': 'Backup gespeichert ({n} Notizen)',
+  'bk.sharedIncluded': "Notizen aus geteilten Notizbüchern enthalten, weiter verschlüsselt: {n}",
+  'bk.sharedRestored': "Notizen aus geteilten Notizbüchern wiederhergestellt: {n}",
   'bk.restored': '{n} Notizen wiederhergestellt',
   'bk.restoredNone': 'Nichts Neues wiederherzustellen. Alle Notizen sind schon hier.',
   'bk.failed': 'Konnte nicht abgeschlossen werden. Versuch es erneut.',

@@ -22,6 +22,8 @@ import {
   type SpaceMember,
   type SpaceRole,
   type UserKey,
+  type BackupSpace,
+  type SpacesBackup,
 } from '../shared/types'
 
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -420,4 +422,46 @@ export async function purgeSpaceTrash(db: D1Database, now = Date.now()) {
     db.prepare('DELETE FROM space_item_flags WHERE EXISTS (SELECT 1 FROM space_items i WHERE i.space_id = space_item_flags.space_id AND i.id = space_item_flags.item_id AND i.trashed_at < ?)').bind(cutoff),
     db.prepare('DELETE FROM space_items WHERE trashed_at IS NOT NULL AND trashed_at < ?').bind(cutoff),
   ])
+}
+
+// ---------------------------------------------------------------- backups
+
+/**
+ * Your shared notebooks for a backup, as stored: your identity key (private half under your data
+ * key), and for each notebook its key wrapped for you, the key chain and its notes outside the
+ * trash. Null when you have no identity key or no shared notebooks.
+ */
+export async function backupSpaces(db: D1Database, user: string): Promise<SpacesBackup | null> {
+  const identity = await db.prepare('SELECT public_key, wrapped_private FROM user_keys WHERE user_id = ?').bind(user).first<{ public_key: string; wrapped_private: string }>()
+  if (typeof identity?.wrapped_private !== 'string' || typeof identity.public_key !== 'string') return null
+  const { results: rows } = await db
+    .prepare(
+      `SELECT s.id, s.meta, m.key_version, m.wrapped_key FROM spaces s
+       JOIN space_members m ON m.space_id = s.id AND m.user_id = ? ORDER BY s.created_at`,
+    )
+    .bind(user)
+    .all<{ id: string; meta: string; key_version: number; wrapped_key: string }>()
+  if (!rows?.length) return null
+  const spaces: BackupSpace[] = []
+  for (const r of rows) {
+    const [{ results: chain }, { results: items }] = await Promise.all([
+      db.prepare('SELECT version, sealed FROM space_keys WHERE space_id = ? ORDER BY version').bind(r.id).all<SpaceKeyLink>(),
+      db
+        .prepare(
+          `SELECT id, ciphertext, iv, key_version, created_at, updated_at FROM space_items
+           WHERE space_id = ? AND trashed_at IS NULL ORDER BY updated_at, id`,
+        )
+        .bind(r.id)
+        .all<{ id: string; ciphertext: string; iv: string; key_version: number; created_at: number; updated_at: number }>(),
+    ])
+    spaces.push({
+      id: r.id,
+      meta: r.meta,
+      keyVersion: r.key_version,
+      wrappedKey: r.wrapped_key,
+      chain: chain ?? [],
+      items: (items ?? []).map((i) => ({ id: i.id, ciphertext: i.ciphertext, iv: i.iv, keyVersion: i.key_version, createdAt: i.created_at, updatedAt: i.updated_at })),
+    })
+  }
+  return { spacesFor: user, identity: { publicKey: identity.public_key, wrappedPrivate: identity.wrapped_private }, spaces }
 }
