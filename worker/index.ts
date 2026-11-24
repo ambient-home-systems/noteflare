@@ -25,7 +25,7 @@ import {
   updateFileShare,
   type Visit,
 } from './fileShares'
-import { fileSharePage } from './fileSharePage'
+import { FILE_SHARE_SW, fileSharePage } from './fileSharePage'
 import * as spaces from './spaces'
 import {
   BATCH_MAX_BYTES,
@@ -990,7 +990,7 @@ const app = new Hono<{ Bindings: Env; Variables: Vars }>()
 // The share host serves shared links and nothing else: not the app, its service worker or the
 // API, so a page there can never reach the vault, and Access needs no exceptions on the main host.
 const isShareHost = (c: Ctx) => !!c.env.SHARE_HOST && new URL(c.req.url).hostname === c.env.SHARE_HOST.toLowerCase()
-const PUBLIC_PATH = /^\/(?:f\/[A-Za-z0-9_-]{11}(?:\/(?:info|start|data))?|s\/[A-Za-z0-9_-]{11,22}|api\/share\/[A-Za-z0-9_-]{11,22})$/
+const PUBLIC_PATH = /^\/(?:f\/[A-Za-z0-9_-]{11}(?:\/(?:info|start|data))?|f\/sw\.js|s\/[A-Za-z0-9_-]{11,22}|api\/share\/[A-Za-z0-9_-]{11,22})$/
 app.use('*', async (c, next) => {
   if (isShareHost(c) && !PUBLIC_PATH.test(c.req.path)) {
     return c.text('Not found', 404, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex, nofollow' })
@@ -1100,6 +1100,14 @@ app.get('/s/:id', (c) => {
 // File links: the page, what it needs, a counted start, and the bytes for a started download.
 // Served on the share host (or here, when SHARE_HOST is unset).
 const fileLinksHere = (c: Ctx) => !c.env.SHARE_HOST || isShareHost(c)
+
+// The file page's download worker (FILE_SHARE_SW), the share host's only one; it answers
+// /f/__download/<id> itself, so that path reaching the server means no worker took it.
+app.get('/f/sw.js', (c) => {
+  if (!fileLinksHere(c)) return c.notFound()
+  return c.body(FILE_SHARE_SW, 200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' })
+})
+app.all('/f/__download/*', (c) => c.text('Not found', 404))
 
 app.get('/f/:id', (c) => {
   if (!fileLinksHere(c)) return c.notFound()

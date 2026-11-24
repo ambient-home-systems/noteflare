@@ -65,10 +65,12 @@ export async function purgeShares(db: D1Database, now = Date.now()) {
 
 /**
  * Security headers for a share page: only its own inline script and style, no referrer, no
- * framing. `media`: the file page shows a decrypted image or video, from a blob: URL only.
+ * framing. `media`: the file page shows a decrypted image or video, from a blob: URL only, and
+ * may stream a large save through its own download worker.
  */
 export function sharePageHeaders(nonce: string, opts: { media?: boolean } = {}): Record<string, string> {
-  const media = opts.media ? "img-src blob:; media-src blob:" : "img-src 'none'"
+  // The file page also registers its download worker (/f/sw.js) and starts a streamed save in a hidden frame.
+  const media = opts.media ? "img-src blob:; media-src blob:; worker-src 'self'; frame-src 'self'" : "img-src 'none'"
   return {
     'Content-Type': 'text/html; charset=utf-8',
     'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; ${media}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
