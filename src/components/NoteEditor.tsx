@@ -21,6 +21,9 @@ import { CategoryMenu } from './CategoryMenu'
 import { CategoryIcon } from './CategoryIcon'
 import type { Categories } from '@/lib/categories'
 import { ImagePlaceholder } from './ImagePlaceholder'
+import { LiveCarets, personColor } from './LiveCarets'
+import { useLiveNote, type LiveTarget } from '@/lib/live/useLiveNote'
+import type { LiveStatus, Peer } from '@/lib/live/liveDoc'
 import { colorVar } from './noteColors'
 import { AttachmentError, formatBytes, uploadAttachment, useAttachments } from '@/lib/attachments'
 import { api, isQuotaError } from '@/lib/api'
@@ -42,12 +45,14 @@ interface Props {
   onClose: (note: Note) => void
   onDeleteForever: (id: string) => void
   onCopy: (note: Note) => void
+  /** A note in a shared notebook: edited live with the others who have it open (see src/lib/live). */
+  live?: (LiveTarget & { conflictCopy: (title: string, body: string) => void }) | null
 }
 
 /** Existing notes with text open in reading mode; new and empty ones open for typing. */
 const opensInPreview = (note: Note | null) => !!note?.body && note.version > 0
 
-export function NoteEditor({ note, transitionName, allLabels, categories, onCreateCategory, saveState, onSave, onClose, onDeleteForever, onCopy }: Props) {
+export function NoteEditor({ note, transitionName, allLabels, categories, onCreateCategory, saveState, onSave, onClose, onDeleteForever, onCopy, live: liveTarget }: Props) {
   const { t } = useI18n()
   const [draft, setDraft] = useState<Note | null>(note)
   const [previewState, setPreview] = useState(() => opensInPreview(note))
@@ -66,6 +71,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
     setPreview(opensInPreview(note))
   }
   const bodyRef = useRef<HTMLTextAreaElement>(null)
+  const titleRef = useRef<HTMLInputElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const attachments = useAttachments()
   const [uploads, setUploads] = useState<{ key: string; name: string; preview?: string; progress: number; controller: AbortController; gate: UploadGate; paused: boolean }[]>([])
@@ -88,6 +94,22 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   // The newest draft, for work that finishes after an await (uploads).
   const draftRef = useRef<Note | null>(note)
   draftRef.current = draft
+
+  const live = useLiveNote({
+    target: liveTarget ?? null,
+    draft,
+    bodyRef,
+    titleRef,
+    setText: (field, text) => {
+      const prev = draftRef.current
+      if (!prev || prev[field] === text) return
+      const next = { ...prev, [field]: text }
+      draftRef.current = next
+      setDraft(next)
+    },
+    save: (n) => onSave(n),
+    conflictCopy: (title, body) => liveTarget?.conflictCopy(title, body),
+  })
 
   useEffect(() => {
     const key = attachments?.space?.key ?? attachments?.dek
@@ -185,9 +207,15 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
     if (contentChanged(prev, next)) delete next.importedUpdatedAt
     draftRef.current = next
     setDraft(next)
-    if (!isNew || !isEmptyNote(next)) onSave(next)
-    if (closeAfter) onClose(next)
+    // Live: the text goes through the note's live document; what's saved depends on who saves the text back.
+    if (patch.title !== undefined) live.edit('title', next.title)
+    if (patch.body !== undefined) live.edit('body', next.body)
+    if (!isNew || !isEmptyNote(next)) onSave(live.prepareSave(next))
+    if (closeAfter) onClose(live.prepareSave(next))
   }
+  /** Where your cursor is in a field, for the others with the note open. */
+  const selected = (field: 'title' | 'body', el: HTMLInputElement | HTMLTextAreaElement) =>
+    live.active && live.select({ field, anchor: el.selectionStart ?? 0, head: el.selectionEnd ?? 0 })
 
   const canAttach = !!attachments?.enabled && !draft.trashedAt && !readOnly
 
@@ -323,9 +351,11 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
 
         <div className="flex items-start gap-2 px-5 pt-4">
           <input
+            ref={titleRef}
             value={draft.title}
             readOnly={readOnly}
             onChange={(e) => change({ title: e.target.value })}
+            onSelect={(e) => selected('title', e.currentTarget)}
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
               e.preventDefault()
@@ -345,6 +375,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         </div>
 
         {status && <p className="-mt-1 px-5 text-xs text-muted-foreground sm:hidden">{status}</p>}
+        {(live.status || live.others.length > 0) && <LivePresence status={live.status} others={live.others} typing={live.typing} />}
 
         <div
           className="min-h-40 overflow-y-auto overscroll-contain px-5 py-2 max-sm:min-h-0 max-sm:flex-1 sm:max-h-[60vh]"
@@ -377,8 +408,8 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               )}
             </div>
           ) : (
+            <div key="edit" className="relative">
             <textarea
-              key="edit"
               ref={bodyRef}
               onKeyDown={onBodyKey}
               onPaste={(e) => {
@@ -391,10 +422,13 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               autoFocus={isNew}
               value={draft.body}
               onChange={(e) => change({ body: e.target.value })}
+              onSelect={(e) => selected('body', e.currentTarget)}
               placeholder={t('ed.body')}
               spellCheck
               className="field-sizing-content min-h-36 w-full resize-none bg-transparent leading-relaxed outline-none placeholder:text-muted-foreground animate-in fade-in-0 duration-200"
             />
+            {live.active && <LiveCarets textarea={bodyRef} cursors={live.cursors} />}
+            </div>
           )}
         </div>
 
@@ -574,4 +608,35 @@ function applyTo(el: HTMLTextAreaElement, e: Edit) {
     el.dispatchEvent(new Event('input', { bubbles: true }))
   }
   el.setSelectionRange(e.selStart, e.selEnd)
+}
+
+/** Who else has the note open, who's typing, and whether live editing is connected. */
+function LivePresence({ status, others, typing }: { status: LiveStatus | null; others: Peer[]; typing: string[] }) {
+  const { t } = useI18n()
+  const people = [...new Map(others.map((p) => [p.user, p])).values()]
+  const typers = typing.filter((u) => people.some((p) => p.user === u)).map(personName)
+  return (
+    <div className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 px-5 text-xs text-muted-foreground" role="status">
+      {status === 'live' && (
+        <span className="flex items-center gap-1 font-medium text-foreground/80">
+          <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden /> {t('live.on')}
+        </span>
+      )}
+      {status === 'offline' && <span>{t('live.reconnecting')}</span>}
+      {status === 'loading' && <span>{t('live.loading')}</span>}
+      {people.length > 0 && (
+        <span className="flex items-center gap-1">
+          <span className="flex -space-x-1" aria-hidden>
+            {people.slice(0, 4).map((p) => (
+              <span key={p.user} className="grid size-5 place-items-center rounded-full text-[10px] font-semibold text-white ring-2 ring-background" style={{ background: personColor(p.user) }}>
+                {personName(p.user).slice(0, 1).toUpperCase()}
+              </span>
+            ))}
+          </span>
+          {t('live.here', { names: people.map((p) => personName(p.user)).join(', ') })}
+        </span>
+      )}
+      {typers.length > 0 && <span className="italic">{typers.length === 1 ? t('live.typing', { name: typers[0] }) : t('live.typingMany', { names: typers.join(', ') })}</span>}
+    </div>
+  )
 }

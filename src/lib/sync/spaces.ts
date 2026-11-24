@@ -238,6 +238,13 @@ export class SpacesManager {
   /** Every key of the spaces open here, current and older: their attachments open with one of them. */
   allKeys = (): CryptoKey[] => [...this.sessions.values()].flatMap((s) => (s.cipher ? [s.cipher.current.key, ...s.cipher.older.values()] : []))
 
+  /** A space's keys for live editing: the current one to write with, any version to read with. */
+  liveKeys = (spaceId: string): { version: number; key: CryptoKey; byVersion: (v: number) => CryptoKey | undefined } | null => {
+    const c = this.sessions.get(spaceId)?.cipher
+    if (!c) return null
+    return { version: c.version, key: c.current.key, byVersion: (v) => (v === c.version ? c.current.key : c.older.get(v)) }
+  }
+
   /** Where an attachment added to a space goes: the space, under its current key. */
   uploadTarget = (spaceId: string): { id: string; key: CryptoKey } | null => {
     const s = this.sessions.get(spaceId)

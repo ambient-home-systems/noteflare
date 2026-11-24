@@ -1513,6 +1513,17 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         onClose={closeEditor}
         onDeleteForever={deleteForever}
         onCopy={copy}
+        live={
+          activeSpace && editing && shared.manager && import.meta.env.VITE_DEMO !== '1'
+            ? {
+                space: activeSpace.id,
+                keys: () => shared.manager?.liveKeys(activeSpace.id) ?? null,
+                current: store.byId.get(editing.id),
+                readOnly,
+                conflictCopy: (title, body) => upsert({ ...copyNote(store.byId.get(editing.id) ?? editing), title: t('store.conflictCopy', { title }), body }),
+              }
+            : null
+        }
       />
       <BookmarkDialog
         mode={bmDialog}
