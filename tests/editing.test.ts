@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyEdit, continueList, indentLines, toggleChecklist, type Edit } from '../src/lib/editing'
+import { applyEdit, continueList, indentLines, sourceOffset, toggleChecklist, type Edit } from '../src/lib/editing'
 
 /** Runs an edit on text with "|" marking the cursor (or two "|" a selection) and returns the result with markers. */
 function run(marked: string, fn: (v: string, s: number, e: number) => Edit | null) {
@@ -65,5 +65,34 @@ describe('toggleChecklist', () => {
   })
   it('mixed selections become all checklist items', () => {
     expect(run('|- [ ] a\nb|', toggleChecklist)).toBe('|- [ ] a\n- [ ] b|')
+  })
+})
+
+describe('sourceOffset', () => {
+  const source = '**Saturday**: train at 8:10\n\n- [ ] Book the cabin\n- [ ] Book the train'
+  // The text nodes the preview renders, in order.
+  const texts = ['Saturday', ': train at 8:10', '\n', 'Book the cabin', '\n', 'Book the train']
+
+  it('maps a click in plain text to the same place in the source', () => {
+    expect(sourceOffset(source, texts, 1, 4)).toBe(source.indexOf(': train') + 4)
+    expect(sourceOffset(source, texts, 0, 3)).toBe(2 + 3)
+  })
+
+  it('finds repeated words in order, not their first occurrence', () => {
+    const repeated = ['Book', ' the cabin', 'Book', ' the train']
+    const src = '- **Book** the cabin\n- **Book** the train'
+    expect(sourceOffset(src, repeated, 2, 2)).toBe(src.lastIndexOf('Book') + 2)
+  })
+
+  it('skips pieces the source does not hold as written', () => {
+    const src = '1. first\n2. second &amp; third'
+    expect(sourceOffset(src, ['1.', 'first', 'second & third'], 1, 0)).toBe(src.indexOf('first'))
+    expect(sourceOffset(src, ['first', 'second & third'], 1, 2)).toBeNull()
+  })
+
+  it('returns null for whitespace or an index past the end, and clamps the offset', () => {
+    expect(sourceOffset(source, texts, 2, 0)).toBeNull()
+    expect(sourceOffset(source, texts, 9, 0)).toBeNull()
+    expect(sourceOffset(source, texts, 3, 99)).toBe(source.indexOf('Book the cabin') + 'Book the cabin'.length)
   })
 })

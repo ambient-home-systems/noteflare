@@ -448,7 +448,7 @@ export const fr: Record<MessageKey, string> = {
   'ed.body': 'Écrivez une note… (Markdown pris en charge)\n\n- [ ] une tâche\n**gras**, _italique_, `code`',
   'ed.srTitle': 'Note',
   'ed.srDescription': 'Modifie le titre et le contenu Markdown de la note',
-  'ed.doubleClick': 'Double-cliquez pour modifier',
+  'ed.clickToEdit': 'Cliquez pour modifier',
   'ed.noContent': 'Rien ici pour l’instant',
   'ed.removeLabel': 'Retirer le libellé {l}',
   'ed.mode': 'Mode',

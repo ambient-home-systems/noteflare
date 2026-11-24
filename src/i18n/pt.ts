@@ -254,7 +254,7 @@ export const pt: Record<MessageKey, string> = {
   'ed.body': 'Escreva uma nota… (Markdown funciona)\n\n- [ ] uma tarefa\n**negrito**, _itálico_, `código`',
   'ed.srTitle': 'Nota',
   'ed.srDescription': "Edite o título e o conteúdo em Markdown da nota",
-  'ed.doubleClick': 'Clique duas vezes para editar',
+  'ed.clickToEdit': 'Clique para editar',
   'ed.noContent': 'Nada aqui ainda',
   'ed.removeLabel': 'Remover rótulo {l}',
   'ed.mode': 'Modo',

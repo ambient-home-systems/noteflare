@@ -446,7 +446,7 @@ export const en = {
   'ed.body': 'Write a note… (Markdown works)\n\n- [ ] a to-do\n**bold**, _italic_, `code`',
   'ed.srTitle': 'Note',
   'ed.srDescription': "Edit the note's title and Markdown content",
-  'ed.doubleClick': 'Double-click to edit',
+  'ed.clickToEdit': 'Click to edit',
   'ed.noContent': 'Nothing here yet',
   'ed.removeLabel': 'Remove label {l}',
   'ed.mode': 'Mode',

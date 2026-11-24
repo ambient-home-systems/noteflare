@@ -448,7 +448,7 @@ export const vi: Record<MessageKey, string> = {
   'ed.body': 'Viết ghi chú… (hỗ trợ markdown)\n\n- [ ] việc cần làm\n**đậm**, _nghiêng_, `code`',
   'ed.srTitle': 'Ghi chú',
   'ed.srDescription': 'Sửa tiêu đề và nội dung markdown của ghi chú',
-  'ed.doubleClick': 'Nhấp đúp để sửa',
+  'ed.clickToEdit': 'Bấm để sửa',
   'ed.noContent': 'Chưa có nội dung',
   'ed.removeLabel': 'Gỡ nhãn {l}',
   'ed.mode': 'Chế độ',

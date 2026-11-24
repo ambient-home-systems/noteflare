@@ -448,7 +448,7 @@ export const de: Record<MessageKey, string> = {
   'ed.body': 'Schreib eine Notiz… (Markdown funktioniert)\n\n- [ ] eine Aufgabe\n**fett**, _kursiv_, `code`',
   'ed.srTitle': 'Notiz',
   'ed.srDescription': 'Bearbeite Titel und Markdown-Inhalt der Notiz',
-  'ed.doubleClick': 'Doppelklicken zum Bearbeiten',
+  'ed.clickToEdit': 'Zum Bearbeiten klicken',
   'ed.noContent': 'Hier steht noch nichts',
   'ed.removeLabel': 'Label {l} entfernen',
   'ed.mode': 'Modus',
