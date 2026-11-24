@@ -14,9 +14,15 @@ const ATTACHMENT_URL = /\/api\/blobs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 
 // ---------------------------------------------------------------- Markdown
 
-/** Markdown with YAML frontmatter; the same format the CLI's `export` writes. */
-export function toMarkdownFile(n: Note): string {
+/**
+ * Markdown with YAML frontmatter; the same format the CLI's `export` writes. `category` is the
+ * note's category by name (["Work", "Clients"]).
+ */
+export function toMarkdownFile(n: Note, category: string[] = []): string {
   const lines = ['---', `title: ${JSON.stringify(n.title)}`]
+  if (category.length)
+    // A name with a slash in it is written as a list, so it doesn't read back as a subcategory.
+    lines.push(`category: ${category.some((c) => c.includes('/')) ? `[${category.map((c) => JSON.stringify(c)).join(', ')}]` : JSON.stringify(category.join('/'))}`)
   if (n.labels.length) lines.push(`tags: [${n.labels.map((l) => JSON.stringify(l)).join(', ')}]`)
   if (n.reminder) lines.push(`reminder: ${new Date(n.reminder).toISOString()}`)
   if (n.color !== 'default') lines.push(`color: ${n.color}`)
@@ -72,7 +78,7 @@ export function markdownEntries(
             return file ? `${up}attachments/${file}` : url
           })
         : n.body
-      return { name: `${folder}/${name}.md`, data: enc.encode(toMarkdownFile({ ...n, body })), modifiedAt: noteDates(n).updatedAt }
+      return { name: `${folder}/${name}.md`, data: enc.encode(toMarkdownFile({ ...n, body }, category)), modifiedAt: noteDates(n).updatedAt }
     })
 }
 

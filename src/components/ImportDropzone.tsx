@@ -3,7 +3,7 @@ import { FolderDown } from 'lucide-react'
 import { toast } from 'sonner'
 import { useI18n } from '@/i18n'
 import type { ImportResult } from '@/lib/notes'
-import { expandZips, filesFromDrop, filesFromInput, isEnexPath, isImportMediaPath, isKeepPath, MAX_EXPORT_BYTES, MAX_IMPORT_CHARS, parseMarkdown, type ParsedNote, type SourceFile } from '@/lib/importMarkdown'
+import { expandZips, fileInCategories, filesFromDrop, filesFromInput, isEnexPath, isImportMediaPath, isKeepPath, MAX_EXPORT_BYTES, MAX_IMPORT_CHARS, parseMarkdown, type ParsedNote, type SourceFile } from '@/lib/importMarkdown'
 import { attachImportImages, findMedia, type ImageSkips } from '@/lib/importImages'
 import { parseKeepNote } from '@/lib/importKeep'
 import { parseEnex } from '@/lib/importEvernote'
@@ -12,6 +12,8 @@ import { parseStandardNotes } from '@/lib/importStandardNotes'
 
 export interface ImportHandle {
   pickFolder(): void
+  /** A folder of Markdown whose folders become categories, and their folders subcategories. */
+  pickFolderAsCategories(): void
   pickFiles(): void
   /** Import files handed over by the OS (opened with the installed app). */
   importFiles(files: File[]): void
@@ -43,9 +45,18 @@ export const ImportDropzone = forwardRef<ImportHandle, Props>(function ImportDro
   const busy = useRef(false)
   const folderInput = useRef<HTMLInputElement>(null)
   const filesInput = useRef<HTMLInputElement>(null)
+  /** What the folder picker was opened for. */
+  const asCategories = useRef(false)
 
   useImperativeHandle(ref, () => ({
-    pickFolder: () => folderInput.current?.click(),
+    pickFolder: () => {
+      asCategories.current = false
+      folderInput.current?.click()
+    },
+    pickFolderAsCategories: () => {
+      asCategories.current = true
+      folderInput.current?.click()
+    },
     pickFiles: () => filesInput.current?.click(),
     importFiles: (files) => void run(async () => files.map((file) => ({ path: file.name, file }))),
   }))
@@ -55,7 +66,7 @@ export const ImportDropzone = forwardRef<ImportHandle, Props>(function ImportDro
     folderInput.current?.setAttribute('webkitdirectory', '')
   }, [])
 
-  const run = async (collect: () => Promise<SourceFile[]>) => {
+  const run = async (collect: () => Promise<SourceFile[]>, foldersAsCategories = false) => {
     if (busy.current) return
     busy.current = true
     const id = toast.loading(t('imp.reading'))
@@ -82,7 +93,7 @@ export const ImportDropzone = forwardRef<ImportHandle, Props>(function ImportDro
             tooLarge++
             continue
           }
-          parsed.push(parseMarkdown(path, text, file.lastModified))
+          parsed.push(parseMarkdown(path, text, file.lastModified, { foldersAsCategories }))
           continue
         }
         // A .json is a Simplenote or Standard Notes export, or one Keep note; a .txt can only be one of the first two.
@@ -116,7 +127,7 @@ export const ImportDropzone = forwardRef<ImportHandle, Props>(function ImportDro
           }
         : undefined
 
-      const res = await onImport(parsed, (done, total) => toast.loading(t('imp.progress', { done, total }), { id }), attach)
+      const res = await onImport(fileInCategories(parsed), (done, total) => toast.loading(t('imp.progress', { done, total }), { id }), attach)
       const added = res.created + res.queued
       const s = skips as ImageSkips | null
       const details = [
@@ -191,9 +202,10 @@ export const ImportDropzone = forwardRef<ImportHandle, Props>(function ImportDro
 
   const onPick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const list = e.target.files
+    const folders = e.target === folderInput.current && asCategories.current
     if (list?.length) {
       const files = filesFromInput(list)
-      void run(async () => files)
+      void run(async () => files, folders)
     }
     e.target.value = ''
   }

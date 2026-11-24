@@ -144,6 +144,7 @@ export const en = {
   'nb.language': 'Language',
   'nb.import': 'Import',
   'nb.importFolder': 'Import a Markdown folder…',
+  'nb.importFolderCategories': 'Import a Markdown folder, folders as categories…',
   'nb.importFiles': 'Import Markdown files…',
   'nb.importKeep': 'Import from Google Keep…',
   'nb.importOther': 'Import from Evernote, Simplenote, Standard Notes…',

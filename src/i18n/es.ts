@@ -146,6 +146,7 @@ export const es: Record<MessageKey, string> = {
   'nb.language': 'Idioma',
   'nb.import': 'Importar',
   'nb.importFolder': 'Importar una carpeta de Markdown…',
+  'nb.importFolderCategories': 'Importar una carpeta de Markdown, con carpetas como categorías…',
   'nb.importFiles': 'Importar archivos Markdown…',
   'nb.importKeep': 'Importar de Google Keep…',
   'nb.importOther': 'Importar de Evernote, Simplenote, Standard Notes…',

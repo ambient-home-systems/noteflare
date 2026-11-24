@@ -139,6 +139,7 @@ export const pt: Record<MessageKey, string> = {
   'nb.language': 'Idioma',
   'nb.import': 'Importar',
   'nb.importFolder': 'Importar uma pasta de Markdown…',
+  'nb.importFolderCategories': 'Importar uma pasta de Markdown, com pastas como categorias…',
   'nb.importFiles': 'Importar arquivos Markdown…',
   'nb.importKeep': 'Importar do Google Keep…',
   'nb.filters': 'Filtros',

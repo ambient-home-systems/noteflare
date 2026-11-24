@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react'
+import { Fragment, useState, type DragEvent, type ReactNode } from 'react'
 import { Ellipsis, FolderPlus, Inbox, Layers, Pencil, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -14,6 +14,7 @@ import type { Categories, Scope } from '@/lib/categories'
 import type { Note } from '@/lib/notes'
 import { cn } from '@/lib/utils'
 import { CategoryIcon } from './CategoryIcon'
+import { NOTE_DRAG_TYPE } from './NoteCard'
 
 export interface CategoryNavProps {
   categories: Categories
@@ -28,17 +29,45 @@ export interface CategoryNavProps {
   onDelete: (id: string) => void
   /** A shared notebook you can only read: categories can be picked, not changed. */
   readOnly?: boolean
+  /** A card dropped on a category (or on Uncategorized) moves there. */
+  onDropNote?: (noteId: string, target: Scope) => void
 }
 
 const sameScope = (a: Scope, b: Scope) => a.kind === b.kind && (a.kind !== 'category' || a.id === (b as { id: string }).id)
 
 /** The categories of the notebook that's open, in the sidebar (and the drawer on phones). */
-export function CategorySidebar({ categories, counts, allLabel, scope, onScope, onNew, onEdit, onDelete, readOnly }: CategoryNavProps) {
+export function CategorySidebar({ categories, counts, allLabel, scope, onScope, onNew, onEdit, onDelete, readOnly, onDropNote }: CategoryNavProps) {
   const { t } = useI18n()
+  /** The row a card is being dragged over. */
+  const [dropOn, setDropOn] = useState<string | null>(null)
+  const keyOf = (s: Scope) => (s.kind === 'category' ? s.id : s.kind)
+  const isCard = (e: DragEvent) => Array.from(e.dataTransfer.types).includes(NOTE_DRAG_TYPE)
+  /** A card can be dropped on a category or on Uncategorized; "All" isn't a place to move to. */
+  const dropProps = (target: Scope) =>
+    onDropNote && !readOnly && target.kind !== 'all'
+      ? {
+          onDragOver: (e: DragEvent) => {
+            if (!isCard(e)) return
+            e.preventDefault()
+            e.dataTransfer.dropEffect = 'move'
+            setDropOn(keyOf(target))
+          },
+          onDragLeave: (e: DragEvent) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropOn((k) => (k === keyOf(target) ? null : k))
+          },
+          onDrop: (e: DragEvent) => {
+            if (!isCard(e)) return
+            e.preventDefault()
+            setDropOn(null)
+            const id = e.dataTransfer.getData(NOTE_DRAG_TYPE)
+            if (id) onDropNote(id, target)
+          },
+        }
+      : {}
   const row = (target: Scope, content: ReactNode, count: number, menu?: Note, indent = false) => {
     const active = sameScope(scope, target)
     return (
-      <li className="group/row relative flex items-center">
+      <li className="group/row relative flex items-center" {...dropProps(target)}>
         <button
           type="button"
           onClick={() => onScope(target)}
@@ -47,6 +76,7 @@ export function CategorySidebar({ categories, counts, allLabel, scope, onScope, 
             'flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg pr-9 text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 [@media(pointer:coarse)]:h-11',
             indent ? 'pl-8' : 'pl-2',
             active ? 'bg-primary/15 font-medium text-foreground' : 'text-foreground/80 hover:bg-accent hover:text-foreground',
+            dropOn === keyOf(target) && 'bg-primary/20 ring-2 ring-primary',
           )}
         >
           {content}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Check, ChevronLeft, ChevronRight, Download, FileInput, Fingerprint, FileUp, FolderUp, HardDrive, HardDriveDownload, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, Link2, Lock, LogOut, Menu, Moon, Pencil, Plug, Plus, RefreshCw, Rows3, Search, ShieldCheck, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Download, FileInput, Fingerprint, FileUp, FolderTree, FolderUp, HardDrive, HardDriveDownload, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, Link2, Lock, LogOut, Menu, Moon, Pencil, Plug, Plus, RefreshCw, Rows3, Search, ShieldCheck, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -791,6 +791,18 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       },
     })
   }
+  /** A card dropped on a category in the sidebar (or on Uncategorized) moves there; undo puts it back. */
+  const dropOnCategory = (id: string, target: Scope) => {
+    const n = store.byId.get(id)
+    const category = target.kind === 'category' ? target.id : undefined
+    if (!n || readOnly || n.category === category) return
+    const before = n.category
+    update(id, { category }, { immediate: true })
+    const name = category ? cats.byId.get(category)?.title : undefined
+    toast(name ? t('cat.movedTo', { n: 1, name }) : t('cat.movedOut', { n: 1 }), {
+      action: { label: t('common.undo'), onClick: () => update(id, { category: before }, { immediate: true }) },
+    })
+  }
   /** Move the picked notes into a category (or out of any). */
   const moveSelected = (category: string | undefined) => {
     for (const n of picked) update(n.id, { category }, { immediate: true })
@@ -811,6 +823,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     onEdit: (id: string) => setCatDialog({ kind: 'edit', id }),
     onDelete: deleteCategory,
     readOnly,
+    onDropNote: dropOnCategory,
   }
   const notebookNav = {
     spaces: shared.spaces,
@@ -933,6 +946,9 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     <>
       <DropdownMenuItem onSelect={() => importer.current?.pickFolder()}>
         <FolderUp /> {t('nb.importFolder')}
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => importer.current?.pickFolderAsCategories()}>
+        <FolderTree /> {t('nb.importFolderCategories')}
       </DropdownMenuItem>
       <DropdownMenuItem onSelect={() => importer.current?.pickFiles()}>
         <FileUp /> {t('nb.importFiles')}

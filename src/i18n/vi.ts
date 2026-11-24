@@ -146,6 +146,7 @@ export const vi: Record<MessageKey, string> = {
   'nb.language': 'Ngôn ngữ',
   'nb.import': 'Nhập',
   'nb.importFolder': 'Nhập thư mục Markdown…',
+  'nb.importFolderCategories': 'Nhập thư mục Markdown, thư mục thành danh mục…',
   'nb.importFiles': 'Nhập file Markdown…',
   'nb.importKeep': 'Nhập từ Google Keep…',
   'nb.importOther': 'Nhập từ Evernote, Simplenote, Standard Notes…',
