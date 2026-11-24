@@ -37,6 +37,7 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- The iPhone Shortcut steps under Bookmarks → Save links from anywhere match the current Shortcuts app (iOS 27): where Details and the input types are, building the address in a Text action, and that the link opens in Safari.
 - Chrome's tab could crash on a board where a card held tall pictures or video next to other cards.
 - A change the server refused was dropped, and could then be overwritten from another device. It now stays on this device, listed in a banner with Try again, Copy text and Undo my change, and the header says "not saved". A note too large to save is held back instead of being sent.
 - Delete forever and Empty trash deleted a note's images straight away, so a note that came back (restored on another device, or after a conflicting edit) had lost them. Images now go only once the server has deleted the note, and only if no note still uses them.
