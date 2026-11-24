@@ -7,9 +7,10 @@ import { openApiSpec } from './openapi'
 import { backupKey, isBackupDate, listBackups, runScheduledBackups, toNote, toVault, type NoteRow, type VaultRow } from './backups'
 import { versionInfo, type UpdateEnv } from './updates'
 import { notifyLive, notifySpace } from './live'
+import * as live from './spaceLive'
 import { isRateLimited, rateLimitedBody, RETRY_AFTER_S, type RateLimiter } from './rateLimit'
 import { fetchPictures, unfurl, UnfurlError } from './unfurl'
-import { addUsage, checkQuota, completeFile, createFile, deleteStored, getFile, maxUploadBytes, purgeStaleUploads, putPart, recountUsage, storageInfo, storageLimitBytes } from './files'
+import { addUsage, checkQuota, completeFile, createFile, deleteStored, getFile, keepRetired, maxUploadBytes, purgeRetired, purgeStaleUploads, putPart, recountUsage, retiredIds, retireStored, storageInfo, storageLimitBytes } from './files'
 import { countShareView, publicShare, purgeShares, revokeNoteShares, sharePage, sharePageHeaders, toShareInfo, type ShareRow } from './shares'
 import {
   browserFamily,
@@ -25,7 +26,7 @@ import {
   updateFileShare,
   type Visit,
 } from './fileShares'
-import { fileSharePage } from './fileSharePage'
+import { FILE_SHARE_SW, fileSharePage } from './fileSharePage'
 import * as spaces from './spaces'
 import {
   BATCH_MAX_BYTES,
@@ -60,6 +61,8 @@ interface Env extends AccessEnv, UpdateEnv {
   ATTACHMENTS?: R2Bucket
   /** Durable Object namespace for live sync. Without it other devices pick changes up by polling. */
   LIVE?: DurableObjectNamespace
+  /** Live editing rooms, one per shared notebook (worker/roomObject.ts). */
+  ROOMS?: DurableObjectNamespace
   /** Optional per-IP limits (wrangler.jsonc `ratelimits`). Without them nothing is limited. */
   TOKEN_LIMITER?: RateLimiter
   SETUP_LIMITER?: RateLimiter
@@ -80,6 +83,7 @@ interface Env extends AccessEnv, UpdateEnv {
 }
 
 export { LiveSync } from './liveObject'
+export { SpaceRoom } from './roomObject'
 
 type Vars = { user: string; scope: TokenScope; via: 'session' | 'token' }
 type Ctx = Context<{ Bindings: Env; Variables: Vars }>
@@ -640,12 +644,24 @@ const send = (c: Ctx, r: { status: number; body: unknown }) => (r.status === 204
 const jsonBody = (c: Ctx) => c.req.json().catch(() => null)
 
 /** Run a change to a space; when it works, tell everyone who was or is in it to fetch their spaces again. */
-async function spaceChange(c: Ctx, run: () => Promise<{ status: number; body: unknown }>) {
+async function spaceChange(c: Ctx, run: () => Promise<{ status: number; body: unknown }>, opts: { access?: boolean } = {}) {
   const id = c.req.param('id') ?? ''
   const before = await spaces.spaceMemberIds(c.env.DB, id)
   const r = await run()
-  if (r.status < 300) notifySpace(c.env, c.executionCtx, [...before, ...(await spaces.spaceMemberIds(c.env.DB, id))], id.toLowerCase())
+  if (r.status < 300) {
+    notifySpace(c.env, c.executionCtx, [...before, ...(await spaces.spaceMemberIds(c.env.DB, id))], id.toLowerCase())
+    // Someone's access or the key changed: the live editing room drops everyone, and those still
+    // allowed reconnect with their role and key as they are now.
+    if (opts.access) kickRoom(c, id)
+  }
   return send(c, r)
+}
+
+function kickRoom(c: Ctx, spaceId: string) {
+  const rooms = c.env.ROOMS
+  if (!rooms || !/^[0-9a-f-]{36}$/i.test(spaceId)) return
+  const stub = rooms.get(rooms.idFromName(spaceId.toLowerCase()))
+  c.executionCtx.waitUntil(stub.fetch('https://room/kick', { method: 'POST', body: '{}' }).then(() => undefined, () => undefined))
 }
 
 /** A shared note changed: its members' open apps pull that space. */
@@ -667,26 +683,81 @@ api.get('/backup/spaces', sessionOnly, async (c) => c.json(await spaces.backupSp
 api.post('/spaces', sessionOnly, async (c) => send(c, await spaces.createSpace(c.env.DB, c.get('user'), await jsonBody(c))))
 api.patch('/spaces/:id', sessionOnly, async (c) => spaceChange(c, async () => spaces.updateSpaceMeta(c.env.DB, c.get('user'), c.req.param('id') ?? '', await jsonBody(c))))
 api.delete('/spaces/:id', sessionOnly, async (c) =>
-  spaceChange(c, async () => {
+  spaceChange(
+    c,
+    async () => {
     const id = c.req.param('id') ?? ''
     const stored = await spaces.spaceObjects(c.env.DB, id)
     const r = await spaces.deleteSpace(c.env.DB, c.get('user'), id)
     // Its images and files go with it.
     const bucket = c.env.ATTACHMENTS
     if (r.status < 300 && bucket) {
+      // At once: the whole notebook is gone, so nothing can still use them.
       for (const obj of stored) await deleteStored(c.env.DB, bucket, spaces.spaceOwner(id), obj).catch(() => {})
       await spaces.forgetSpaceObjects(c.env.DB, stored)
+      await c.env.DB.prepare('DELETE FROM retired_objects WHERE owner = ?').bind(spaces.spaceOwner(id)).run().catch(() => {})
     }
     return r
-  }),
+    },
+    { access: true },
+  ),
 )
 api.post('/spaces/:id/members', sessionOnly, async (c) => spaceChange(c, async () => spaces.addMember(c.env.DB, c.get('user'), c.req.param('id') ?? '', await jsonBody(c))))
 // Leaving is DELETE …/members/me; removing someone else is part of a key rotation.
-api.delete('/spaces/:id/members/me', sessionOnly, async (c) => spaceChange(c, () => spaces.leaveSpace(c.env.DB, c.get('user'), c.req.param('id') ?? '')))
+api.delete('/spaces/:id/members/me', sessionOnly, async (c) => spaceChange(c, () => spaces.leaveSpace(c.env.DB, c.get('user'), c.req.param('id') ?? ''), { access: true }))
 api.patch('/spaces/:id/members/:email', sessionOnly, async (c) =>
-  spaceChange(c, async () => spaces.setMemberRole(c.env.DB, c.get('user'), c.req.param('id') ?? '', decodeURIComponent(c.req.param('email') ?? ''), await jsonBody(c))),
+  spaceChange(c, async () => spaces.setMemberRole(c.env.DB, c.get('user'), c.req.param('id') ?? '', decodeURIComponent(c.req.param('email') ?? ''), await jsonBody(c)), { access: true }),
 )
-api.post('/spaces/:id/rotate', sessionOnly, async (c) => spaceChange(c, async () => spaces.rotateSpace(c.env.DB, c.get('user'), c.req.param('id') ?? '', await jsonBody(c))))
+api.post('/spaces/:id/rotate', sessionOnly, async (c) => spaceChange(c, async () => spaces.rotateSpace(c.env.DB, c.get('user'), c.req.param('id') ?? '', await jsonBody(c)), { access: true }))
+
+// ---------- Live editing in shared notebooks (see worker/spaceLive.ts and worker/roomObject.ts) ----------
+
+// The notebook's room: a WebSocket that relays the encrypted edits of the notes you have open.
+api.get('/spaces/:id/live', sessionOnly, async (c) => {
+  if (c.req.header('Upgrade')?.toLowerCase() !== 'websocket') return c.json({ error: 'upgrade_required' }, 426)
+  // As for /live: only our own pages may connect (browsers send the cookie with cross-site upgrades).
+  let originHost = ''
+  try {
+    originHost = new URL(c.req.header('Origin') ?? '').host
+  } catch {
+    // no or malformed Origin
+  }
+  if (!originHost || originHost !== new URL(c.req.url).host) return c.json({ error: 'forbidden' }, 403)
+  const id = (c.req.param('id') ?? '').toLowerCase()
+  const m = await spaces.memberOf(c.env.DB, id, c.get('user'))
+  if (!m) return c.json({ error: 'not_found' }, 404)
+  if (!c.env.ROOMS) return c.json({ error: 'live_disabled' }, 501)
+  const headers = new Headers(c.req.raw.headers)
+  headers.set('X-Member', c.get('user'))
+  headers.set('X-Role', m.role)
+  headers.set('X-Key-Version', String(m.keyVersion))
+  headers.set('X-Space', id)
+  return c.env.ROOMS.get(c.env.ROOMS.idFromName(id)).fetch(new Request('https://room/connect', { headers }))
+})
+
+// A note's live document: its encrypted entries in order (any member).
+api.get('/spaces/:id/items/:item/live', sessionOnly, async (c) => {
+  const id = (c.req.param('id') ?? '').toLowerCase()
+  const item = (c.req.param('item') ?? '').toLowerCase()
+  if (!ID_RE.test(item) || !(await spaces.memberOf(c.env.DB, id, c.get('user')))) return c.json({ error: 'not_found' }, 404)
+  const after = Number(c.req.query('after') ?? 0)
+  return c.json({ entries: await live.listEntries(c.env.DB, id, item, Number.isSafeInteger(after) && after > 0 ? after : 0) })
+})
+
+// A snapshot that stands for every entry up to `upTo` (owners and editors, under the current key).
+api.post('/spaces/:id/items/:item/live', sessionOnly, async (c) => {
+  const id = (c.req.param('id') ?? '').toLowerCase()
+  const item = (c.req.param('item') ?? '').toLowerCase()
+  const m = ID_RE.test(item) ? await spaces.memberOf(c.env.DB, id, c.get('user')) : null
+  if (!m) return c.json({ error: 'not_found' }, 404)
+  if (!live.canEdit(m.role)) return c.json({ error: 'read_only' }, 403)
+  const b = await c.req.json<{ upTo?: unknown; keyVersion?: unknown; iv?: unknown; ciphertext?: unknown }>().catch(() => null)
+  const upTo = b?.upTo
+  if (!b || typeof upTo !== 'number' || !Number.isSafeInteger(upTo) || upTo < 1 || !live.validSealed(b, live.MAX_DOC_CHARS)) return c.json({ error: 'bad_request' }, 400)
+  if (b.keyVersion !== m.keyVersion) return c.json({ error: 'stale_key' }, 409)
+  if (!(await live.itemExists(c.env.DB, id, item))) return c.json({ error: 'not_found' }, 404)
+  return c.json({ seq: await live.addSnapshot(c.env.DB, id, item, upTo, b, c.get('user')) }, 201)
+})
 api.get('/spaces/:id/keys', sessionOnly, async (c) => send(c, await spaces.keyChain(c.env.DB, c.get('user'), c.req.param('id') ?? '')))
 
 api.get('/spaces/:id/items', sessionOnly, async (c) => {
@@ -755,13 +826,13 @@ const notYours = (c: Ctx) => c.json({ error: 'forbidden', message: 'Only owners 
 
 /** Remove an attachment: yours, or a shared notebook's you can edit. */
 async function removeAttachment(c: Ctx, bucket: R2Bucket, id: string) {
-  await deleteStored(c.env.DB, bucket, c.get('user'), id)
+  // Kept for a while, in case a note on another device still uses it (see retireStored).
+  await retireStored(c.env.DB, bucket, c.get('user'), id)
   await recountUsage(c.env.DB, c.get('user'))
   await revokeFileSharesOf(c.env.DB, c.get('user'), id.toLowerCase()).catch(() => {})
   const space = c.get('via') === 'session' ? await spaces.spaceOfObject(c.env.DB, id, c.get('user'), true) : null
   if (space) {
-    await deleteStored(c.env.DB, bucket, spaces.spaceOwner(space), id)
-    await spaces.forgetSpaceObjects(c.env.DB, [id.toLowerCase()])
+    await retireStored(c.env.DB, bucket, spaces.spaceOwner(space), id)
   }
 }
 const noAttachments = (c: Ctx) =>
@@ -894,6 +965,19 @@ api.delete('/files/:id', needWrite, async (c) => {
   return c.body(null, 204)
 })
 
+// Deleted attachments still kept (see retireStored): yours, and your shared notebooks'. The app
+// checks them against its notes and keeps the ones a note still uses, without saying which.
+const attachmentOwners = async (c: Ctx) => [c.get('user'), ...(await spaces.listSpaces(c.env.DB, c.get('user'))).map((s) => spaces.spaceOwner(s.id))]
+api.get('/attachments/retired', sessionOnly, async (c) => c.json({ ids: await retiredIds(c.env.DB, await attachmentOwners(c)).catch(() => []) }))
+api.post('/attachments/keep', sessionOnly, async (c) => {
+  const body = await c.req.json<{ ids?: unknown }>().catch(() => null)
+  const ids = Array.isArray(body?.ids) ? body.ids.filter((i): i is string => typeof i === 'string' && ID_RE.test(i)).slice(0, 500) : null
+  if (!ids) return c.json({ error: 'bad_request' }, 400)
+  const kept = await keepRetired(c.env.DB, await attachmentOwners(c), ids)
+  if (kept) await recountUsage(c.env.DB, c.get('user'))
+  return c.json({ kept })
+})
+
 /** What the attachments take in R2, for the storage meter. */
 api.get('/storage', async (c) => {
   const bucket = c.env.ATTACHMENTS
@@ -990,7 +1074,7 @@ const app = new Hono<{ Bindings: Env; Variables: Vars }>()
 // The share host serves shared links and nothing else: not the app, its service worker or the
 // API, so a page there can never reach the vault, and Access needs no exceptions on the main host.
 const isShareHost = (c: Ctx) => !!c.env.SHARE_HOST && new URL(c.req.url).hostname === c.env.SHARE_HOST.toLowerCase()
-const PUBLIC_PATH = /^\/(?:f\/[A-Za-z0-9_-]{11}(?:\/(?:info|start|data))?|s\/[A-Za-z0-9_-]{11,22}|api\/share\/[A-Za-z0-9_-]{11,22})$/
+const PUBLIC_PATH = /^\/(?:f\/[A-Za-z0-9_-]{11}(?:\/(?:info|start|data))?|f\/sw\.js|s\/[A-Za-z0-9_-]{11,22}|api\/share\/[A-Za-z0-9_-]{11,22})$/
 app.use('*', async (c, next) => {
   if (isShareHost(c) && !PUBLIC_PATH.test(c.req.path)) {
     return c.text('Not found', 404, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex, nofollow' })
@@ -1101,6 +1185,14 @@ app.get('/s/:id', (c) => {
 // Served on the share host (or here, when SHARE_HOST is unset).
 const fileLinksHere = (c: Ctx) => !c.env.SHARE_HOST || isShareHost(c)
 
+// The file page's download worker (FILE_SHARE_SW), the share host's only one; it answers
+// /f/__download/<id> itself, so that path reaching the server means no worker took it.
+app.get('/f/sw.js', (c) => {
+  if (!fileLinksHere(c)) return c.notFound()
+  return c.body(FILE_SHARE_SW, 200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' })
+})
+app.all('/f/__download/*', (c) => c.text('Not found', 404))
+
 app.get('/f/:id', (c) => {
   if (!fileLinksHere(c)) return c.notFound()
   const nonce = crypto.randomUUID().replace(/-/g, '')
@@ -1189,6 +1281,7 @@ export default {
     await purgeFileShares(env.DB).catch(() => {})
     await spaces.purgeSpaceTrash(env.DB).catch(() => {})
     if (env.ATTACHMENTS) await purgeStaleUploads(env.DB, env.ATTACHMENTS).catch(() => {})
+    if (env.ATTACHMENTS) await purgeRetired(env.DB, env.ATTACHMENTS).catch(() => {})
     await runScheduledBackups(env)
   },
 } satisfies ExportedHandler<Env>

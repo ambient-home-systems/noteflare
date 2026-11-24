@@ -224,7 +224,14 @@ describe('the share host', () => {
     expect(page.status).toBe(200)
     expect(page.headers.get('Content-Security-Policy')).toContain("media-src blob:")
     expect(page.headers.get('Content-Security-Policy')).toContain("default-src 'none'")
+    expect(page.headers.get('Content-Security-Policy')).toContain("worker-src 'self'")
     expect((await s.call('GET', `http://share.example.com/f/${id}/info`)).status).toBe(200)
+    // Its download worker, and nothing at the path that worker answers.
+    const sw = await s.call('GET', 'http://share.example.com/f/sw.js')
+    expect(sw.status).toBe(200)
+    expect(sw.headers.get('Content-Type')).toContain('javascript')
+    expect(await sw.text()).toContain('/f/__download/')
+    expect((await s.call('GET', 'http://share.example.com/f/__download/6f1c2b0e-3a52-4c1e-9d0b-1f2e3d4c5b6a')).status).toBe(404)
     for (const path of ['/', '/index.html', '/sw.js', '/api/me', '/api/vault', '/api/v1/notes', `/api/blobs/${FILE}`]) {
       expect((await s.call('GET', `http://share.example.com${path}`)).status, path).toBe(404)
     }

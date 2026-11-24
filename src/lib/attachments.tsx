@@ -176,6 +176,12 @@ export function formatBytes(n: number) {
 export const rewriteAttachments = (body: string, to: (id: string) => string | undefined) =>
   body.replace(URL_RE, (url, _format: string, id: string) => to(id.toLowerCase()) ?? url)
 
+/** Point the links to a one-piece attachment at its chunked copy, keeping what the link's fragment says (size, small version, motion). */
+export const upgradeLinks = (body: string, oldId: string, newId: string) =>
+  body.replace(URL_RE, (url, format: string, id: string, fragment?: string) =>
+    format.toLowerCase() === 'blobs' && id.toLowerCase() === oldId.toLowerCase() ? `/api/files/${newId}${fragment ? `#${fragment}` : ''}` : url,
+  )
+
 export class AttachmentError extends Error {
   constructor(public reason: 'size') {
     super(`Attachment rejected: ${reason}`)
@@ -584,6 +590,20 @@ export async function uploadAttachment(
 }
 
 /**
+ * A one-piece (format v1) attachment again in the chunked format, which can be shared by link:
+ * decrypted here and uploaded as a new file with its name and type. Returns the new file's id;
+ * the original is left as it is.
+ */
+export async function upgradeAttachment(dek: CryptoKey, id: string, name: string, deps: { load?: typeof loadAttachment; upload?: typeof uploadFile } = {}): Promise<string> {
+  const { load = loadAttachment, upload = uploadFile } = deps
+  const a = await load(dek, id)
+  const type = a.file?.type || a.type
+  const file = new File([a.bytes], a.file?.name || name || id, { type })
+  const { id: upgraded } = await upload(dek, file, { name: file.name, type })
+  return upgraded
+}
+
+/**
  * Copy a note's attachments into another notebook's storage: a shared notebook's (`space`), or
  * yours when it's undefined. Each is decrypted and uploaded again under the other key, with new
  * small versions. Returns the body with its links pointing at the copies; the originals stay
@@ -674,7 +694,7 @@ export function AttachmentImage({ id, v2 = false, alt, width, height, overlay }:
 }
 
 /** Share an image in a note by link, from a button on its corner (shown on hover, always on touch screens). */
-function ShareMediaButton({ id, name }: { id: string; name?: string }) {
+function ShareMediaButton({ id, name, v1 }: { id: string; name?: string; v1: boolean }) {
   const { t } = useI18n()
   const share = useFileShare()
   if (!share) return null
@@ -685,7 +705,7 @@ function ShareMediaButton({ id, name }: { id: string; name?: string }) {
       title={t('fs.shareImage')}
       onClick={(e) => {
         e.stopPropagation()
-        share({ id, name: name || t('fs.image') })
+        share({ id, name: name || t('fs.image'), v1 })
       }}
       className="absolute top-2 right-2 grid size-8 place-items-center rounded-full bg-black/60 text-white opacity-0 backdrop-blur-sm transition-opacity outline-none group-hover/media:opacity-100 focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-white/70 [@media(hover:none)]:opacity-100"
     >
@@ -705,8 +725,8 @@ export function AttachmentMedia({ src, alt, preview = false, shareable = false }
   const size = attachmentSize(src)
   const motion = attachmentMotion(src)
   if (!ref) return null
-  // In a note (not on a card), an image in the chunked format can be shared by link, like a file.
-  const overlay = shareable && !preview && ref.v2 ? <ShareMediaButton id={ref.id} name={alt} /> : undefined
+  // In a note (not on a card), an image can be shared by link, like a file.
+  const overlay = shareable && !preview ? <ShareMediaButton id={ref.id} name={alt} v1={!ref.v2} /> : undefined
   if (!motion) return <AttachmentImage id={ref.id} v2={ref.v2} alt={alt} width={size?.w} height={size?.h} overlay={overlay} />
   return <MovingMedia src={src} motion={motion} alt={alt} size={size} preview={preview} overlay={overlay} />
 }
@@ -851,8 +871,8 @@ export function AttachmentFile({ id, v2 = false, shareable = false, children }: 
       )}
     </button>
   )
-  // In a note (not on a card), a file in the chunked format can be shared by link.
-  if (!(shareable && v2 && share)) return chip
+  // In a note (not on a card), a file can be shared by link (an older one-piece one is converted first).
+  if (!(shareable && share)) return chip
   return (
     <span className="inline-flex max-w-full items-center gap-0.5 align-middle">
       {chip}
@@ -863,7 +883,7 @@ export function AttachmentFile({ id, v2 = false, shareable = false, children }: 
         title={t('fs.share')}
         onClick={(e) => {
           e.stopPropagation()
-          share({ id, name: textOf(children).replace(/\s*\([^()]*\)\s*$/, '') })
+          share({ id, name: textOf(children).replace(/\s*\([^()]*\)\s*$/, ''), v1: !v2 })
         }}
       >
         <Share2 className="size-3.5" aria-hidden />

@@ -77,6 +77,12 @@ interface Membership {
   owner_id: string
 }
 
+/** Your role in a shared notebook and its current key version, or null when you're not in it. */
+export async function memberOf(db: D1Database, spaceId: string, user: string): Promise<{ role: SpaceRole; keyVersion: number } | null> {
+  const m = await membership(db, spaceId, user)
+  return m ? { role: m.role, keyVersion: m.key_version } : null
+}
+
 async function membership(db: D1Database, spaceId: string, user: string): Promise<Membership | null> {
   if (!ID_RE.test(spaceId)) return null
   return db
@@ -163,6 +169,7 @@ export async function deleteSpace(db: D1Database, user: string, spaceId: string)
   await db.batch(
     ['space_item_flags', 'space_items', 'space_keys', 'space_members'].map((t) => db.prepare(`DELETE FROM ${t} WHERE space_id = ?`).bind(id)).concat(db.prepare('DELETE FROM spaces WHERE id = ?').bind(id)),
   )
+  await db.prepare('DELETE FROM space_updates WHERE space_id = ?').bind(id).run().catch(() => {})
   return ok(null, 204)
 }
 
@@ -397,6 +404,8 @@ export async function deleteItem(db: D1Database, user: string, spaceId: string, 
   const res = await db.prepare('DELETE FROM space_items WHERE space_id = ? AND id = ? AND trashed_at IS NOT NULL').bind(id, item).run()
   if (!res.meta.changes) return fail(404, 'not_found')
   await db.prepare('DELETE FROM space_item_flags WHERE space_id = ? AND item_id = ?').bind(id, item).run()
+  // Its live document goes with it.
+  await db.prepare('DELETE FROM space_updates WHERE space_id = ? AND item_id = ?').bind(id, item).run().catch(() => {})
   return ok(null, 204)
 }
 
@@ -422,6 +431,11 @@ export async function purgeSpaceTrash(db: D1Database, now = Date.now()) {
     db.prepare('DELETE FROM space_item_flags WHERE EXISTS (SELECT 1 FROM space_items i WHERE i.space_id = space_item_flags.space_id AND i.id = space_item_flags.item_id AND i.trashed_at < ?)').bind(cutoff),
     db.prepare('DELETE FROM space_items WHERE trashed_at IS NOT NULL AND trashed_at < ?').bind(cutoff),
   ])
+  // Live documents of notes that are gone.
+  await db
+    .prepare('DELETE FROM space_updates WHERE NOT EXISTS (SELECT 1 FROM space_items i WHERE i.space_id = space_updates.space_id AND i.id = space_updates.item_id)')
+    .run()
+    .catch(() => {})
 }
 
 // ---------------------------------------------------------------- backups

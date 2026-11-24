@@ -16,12 +16,17 @@ export interface MergeSide extends NotePayload {
 
 /** Returns the merged note, or null when both sides changed the same thing differently. */
 export function mergeNotes(base: MergeSide, ours: MergeSide, theirs: MergeSide): MergeSide | null {
-  const title = mergeValue(base.title, ours.title, theirs.title)
-  const body = mergeText(base.body, ours.body, theirs.body)
+  // A note edited live on both sides: its live document already merged both edits, and each side's
+  // title and body are that document's text, so there is nothing to clash. This side's copy wins.
+  const live = ours.format === 'yjs' && theirs.format === 'yjs'
+  const title = live ? pick(base.title, ours.title, theirs.title) : mergeValue(base.title, ours.title, theirs.title)
+  const body = live ? pick(base.body, ours.body, theirs.body) : mergeText(base.body, ours.body, theirs.body)
   if (title === CONFLICT || body === null) return null
   return {
     title,
     body,
+    format: pick(base.format, ours.format, theirs.format),
+    yhash: pick(base.yhash, ours.yhash, theirs.yhash),
     labels: mergeSet(base.labels, ours.labels, theirs.labels),
     // For small flags, a clash isn't worth a conflict copy: the edit made here wins.
     color: pick(base.color, ours.color, theirs.color),

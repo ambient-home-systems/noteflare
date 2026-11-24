@@ -38,7 +38,7 @@ import { intoOwnNotes, type RestoredSpace } from '@/lib/spaceBackup'
 import type { SpaceView } from '@/lib/sync/spaces'
 import { IntegrationsDialog } from './IntegrationsDialog'
 import { BackupDialog } from './BackupDialog'
-import { AttachmentsContext, attachmentRefs, clearAttachments, copyAttachments, itemBlobIds, uploadAttachment } from '@/lib/attachments'
+import { AttachmentsContext, attachmentIds, attachmentRefs, clearAttachments, copyAttachments, deleteAttachments, itemBlobIds, upgradeAttachment, upgradeLinks, uploadAttachment } from '@/lib/attachments'
 import { SaveIndicator, useSyncLabel } from './SaveIndicator'
 import { AboutDialog, type AboutTab } from './AboutDialog'
 import { ShortcutsDialog } from './ShortcutsDialog'
@@ -59,6 +59,7 @@ import { BookmarkDialog, type BookmarkDialogMode } from './BookmarkDialog'
 import { CaptureDialog } from './CaptureDialog'
 import { isBookmark, isCategory, isFiled, isNote } from '@/lib/kinds'
 import { copyBookmarkFiles, hasBookmarkFiles } from '@/lib/bookmarkSave'
+import { keepUsedAttachments } from '@/lib/keepAttachments'
 import { useReminderAlerts, withReminders } from '@/lib/reminders'
 
 type View = { kind: 'notes' } | { kind: 'archive' } | { kind: 'trash' } | { kind: 'label'; label: string } | { kind: 'images' } | { kind: 'reminders' } | { kind: 'bookmarks' }
@@ -145,6 +146,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   // Attachments live in your own storage, under your key: not in shared notebooks yet.
   // In a shared notebook, attachments are the notebook's: stored as its, under its key.
   const spaceTarget = activeSpace ? (shared.manager?.uploadTarget(activeSpace.id) ?? undefined) : undefined
+  /** Imports land in the open notebook, unless it's one you can only read. */
+  const importsHere = !readOnly && (inProtected || (!!activeSpace && !!spaceTarget))
   const attachmentsState = useMemo(
     () => ({ dek, enabled: attachments, maxBytes: maxUploadBytes, space: spaceTarget }),
     [dek, attachments, maxUploadBytes, spaceTarget?.id, spaceTarget?.key], // eslint-disable-line react-hooks/exhaustive-deps
@@ -270,6 +273,29 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   // Public file links: not from Protected (its notes are never public).
   // Public file links are for your own files: not Protected's, and not a shared notebook's.
   const canShareFiles = attachmentsState.enabled && !inProtected && !activeSpace && import.meta.env.VITE_DEMO !== '1'
+  /**
+   * Share a file by link. An older one-piece attachment has no key of its own to give a link, so it's
+   * saved again in the chunked format first, and your notes are pointed at the copy. The original is
+   * deleted (kept for a while, in case another device still shows it).
+   */
+  const shareFileByLink = useCallback(
+    async (file: ShareableFile) => {
+      if (!file.v1) return setShareFile(file)
+      const toastId = toast.loading(t('fs.upgrading'))
+      try {
+        const fresh = await upgradeAttachment(dek, file.id, file.name)
+        const old = file.id.toLowerCase()
+        const users = own.notes.filter((n) => attachmentIds(n.body).includes(old))
+        for (const n of users) own.update(n.id, { body: upgradeLinks(n.body, old, fresh) }, { immediate: true })
+        toast.dismiss(toastId)
+        setShareFile({ id: fresh, name: file.name })
+        if (users.length) deleteAttachments([old])
+      } catch {
+        toast.error(t('fs.upgradeFailed'), { id: toastId })
+      }
+    },
+    [dek, own], // eslint-disable-line react-hooks/exhaustive-deps
+  )
   const showLibrary = attachmentsState.enabled || library.images.length + library.files.length > 0
 
   const visible = useMemo(() => {
@@ -357,6 +383,21 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     if (own.loading) return
     return onLaunch((a) => launchRef.current(a))
   }, [own.loading])
+
+  // Deleted attachments are kept on the server for a while; keep the ones a note here still uses (another
+  // device may have deleted them while this one had a note using them). Once your notes and shared
+  // notebooks have loaded, and again when Protected opens.
+  const keepItemsRef = useRef<() => Note[]>(() => [])
+  keepItemsRef.current = () => [
+    ...own.items,
+    ...(prot.isOpen ? prot.store.items : []),
+    ...shared.spaces.flatMap((v) => [...(v.snapshot?.notes.values() ?? [])]),
+  ]
+  useEffect(() => {
+    if (own.loading || import.meta.env.VITE_DEMO === '1') return
+    const timer = window.setTimeout(() => void keepUsedAttachments(keepItemsRef.current()), 8000)
+    return () => window.clearTimeout(timer)
+  }, [own.loading, prot.isOpen])
 
   const handleSignOut = async () => {
     flush()
@@ -1038,7 +1079,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   return (
     <AttachmentsContext.Provider value={attachmentsState}>
     <IdentityContext.Provider value={identity}>
-    <FileShareContext.Provider value={canShareFiles ? setShareFile : null}>
+    <FileShareContext.Provider value={canShareFiles ? shareFileByLink : null}>
     <SpaceBoardContext.Provider value={spaceBoard}>
     <NoteMoveContext.Provider value={noteMove}>
     <ProtectedBoardContext.Provider value={inProtected}>
@@ -1449,13 +1490,14 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
       <ImportDropzone
         ref={importer}
-        enabled={!editing && isOwn && !unlockOpen && !drawerOpen && !pwOpen && !pkOpen && !intOpen && !backupOpen && !aboutOpen && !keysOpen && !storageOpen && !linksOpen && !shareFile && !keyOpen && !spaceDialog && !membersOf}
-        images={{ enabled: attachments, upload: (file) => uploadAttachment(dek, file, { maxBytes: maxUploadBytes }) }}
-        // Imports (the menu works from any notebook) go to your own notes.
-        onImport={own.importMany}
+        enabled={!editing && !readOnly && !unlockOpen && !drawerOpen && !pwOpen && !pkOpen && !intOpen && !backupOpen && !aboutOpen && !keysOpen && !storageOpen && !linksOpen && !shareFile && !keyOpen && !spaceDialog && !membersOf}
+        // Imports go to the notebook that's open: yours, Protected, or a shared one you can edit (its images
+        // stored as the notebook's). From a notebook you can only read, they go to your own notes.
+        images={{ enabled: attachments, upload: (file) => uploadAttachment(dek, file, { maxBytes: maxUploadBytes, space: importsHere ? spaceTarget : undefined }) }}
+        onImport={importsHere ? store.importMany : own.importMany}
         onDone={() => {
           setQuery('')
-          if (!isOwn) pickNotebook(null)
+          if (!importsHere) pickNotebook(null)
           go({ kind: 'notes' })
         }}
       />
@@ -1471,6 +1513,17 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         onClose={closeEditor}
         onDeleteForever={deleteForever}
         onCopy={copy}
+        live={
+          activeSpace && editing && shared.manager && import.meta.env.VITE_DEMO !== '1'
+            ? {
+                space: activeSpace.id,
+                keys: () => shared.manager?.liveKeys(activeSpace.id) ?? null,
+                current: store.byId.get(editing.id),
+                readOnly,
+                conflictCopy: (title, body) => upsert({ ...copyNote(store.byId.get(editing.id) ?? editing), title: t('store.conflictCopy', { title }), body }),
+              }
+            : null
+        }
       />
       <BookmarkDialog
         mode={bmDialog}

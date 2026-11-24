@@ -289,6 +289,50 @@ export function fileSharePage(nonce: string): string {
     return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: enc('file:' + info.fileId + ':' + n + ':' + (n === count() - 1 ? 1 : 0)) }, fileKey, data));
   };
 
+  // Without a save picker (Firefox, Safari), a large file streams to disk through a small service
+  // worker that only answers /f/__download/<id> with the chunks this page hands it (see /f/sw.js).
+  const swSink = async (name, size) => {
+    if (!('serviceWorker' in navigator) || typeof ReadableStream === 'undefined' || typeof MessageChannel === 'undefined') return null;
+    try {
+      const reg = await navigator.serviceWorker.register('/f/sw.js', { scope: '/f/' });
+      const worker = reg.active || await new Promise((resolve, reject) => {
+        const w = reg.installing || reg.waiting;
+        if (!w) return reject(new Error('no worker'));
+        const timer = setTimeout(() => reject(new Error('slow worker')), 5000);
+        w.addEventListener('statechange', () => { if (w.state === 'activated') { clearTimeout(timer); resolve(w); } });
+      });
+      const dl = crypto.randomUUID();
+      const ch = new MessageChannel();
+      let pulls = 0, cancelled = false, wake = null;
+      const ready = new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(false), 3000);
+        ch.port1.onmessage = (e) => {
+          if (e.data === 'ready') { clearTimeout(timer); resolve(true); }
+          else if (e.data === 'pull') pulls++;
+          else if (e.data === 'cancel') cancelled = true;
+          if (wake) wake();
+        };
+      });
+      worker.postMessage({ type: 'download', id: dl, name, size }, [ch.port2]);
+      if (!(await ready)) { ch.port1.close(); return null; }
+      const frame = document.createElement('iframe');
+      frame.hidden = true; frame.src = '/f/__download/' + dl;
+      document.body.append(frame);
+      const later = () => setTimeout(() => frame.remove(), 60000);
+      return {
+        write: async (chunk) => {
+          while (pulls === 0 && !cancelled) await new Promise((r) => { wake = r; });
+          if (cancelled) throw new Error(t.net);
+          pulls--;
+          const copy = chunk.slice();
+          ch.port1.postMessage(copy.buffer, [copy.buffer]);
+        },
+        close: async () => { ch.port1.postMessage('end'); later(); },
+        abort: async () => { ch.port1.postMessage('abort'); later(); },
+      };
+    } catch { return null; }
+  };
+
   $('dl').addEventListener('click', async () => {
     const shown = SHOWN.includes(header.type) && header.size <= 52428800;
     let writable = null;
@@ -297,6 +341,7 @@ export function fileSharePage(nonce: string): string {
       try { writable = await (await window.showSaveFilePicker({ suggestedName: cleanName(header.name) })).createWritable(); }
       catch (e) { if (e && e.name === 'AbortError') return; writable = null; }
     }
+    if (!writable && !shown && header.size >= 33554432) writable = await swSink(cleanName(header.name), header.size);
     $('dl').disabled = true;
     try {
       const start = await fetch('/f/' + id + '/start', { method: 'POST', cache: 'no-store', credentials: 'omit' });
@@ -360,3 +405,47 @@ export function fileSharePage(nonce: string): string {
 </body>
 </html>`
 }
+
+/**
+ * The share host's only service worker, scoped to /f/: it answers /f/__download/<id> with the
+ * decrypted chunks a file page hands it over a MessageChannel, as a download, one chunk at a time,
+ * and touches nothing else. It holds no keys and sees only what that page already decrypted.
+ */
+export const FILE_SHARE_SW = `const downloads = new Map()
+self.addEventListener('install', () => self.skipWaiting())
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()))
+self.addEventListener('message', (event) => {
+  const d = event.data, port = event.ports[0]
+  if (!d || d.type !== 'download' || !port || typeof d.id !== 'string' || !/^[0-9a-f-]{36}$/.test(d.id)) return
+  const stream = new ReadableStream({
+    start(controller) {
+      port.onmessage = ({ data }) => {
+        if (data === 'end') { controller.close(); port.close() }
+        else if (data === 'abort') { controller.error(new Error('stopped')); port.close() }
+        else if (data instanceof ArrayBuffer) controller.enqueue(new Uint8Array(data))
+      }
+    },
+    pull() { port.postMessage('pull') },
+    cancel() { port.postMessage('cancel'); port.close() },
+  }, { highWaterMark: 1 })
+  downloads.set(d.id, { stream, name: typeof d.name === 'string' ? d.name : 'download', size: Number.isSafeInteger(d.size) ? d.size : null })
+  setTimeout(() => downloads.delete(d.id), 60000)
+  port.postMessage('ready')
+})
+self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url)
+  if (url.origin !== self.location.origin || !url.pathname.startsWith('/f/__download/')) return
+  const id = url.pathname.slice('/f/__download/'.length)
+  const d = downloads.get(id)
+  downloads.delete(id)
+  if (!d) return event.respondWith(new Response('Not found', { status: 404 }))
+  const ascii = d.name.replace(/[^\\x20-\\x7e]|["\\\\]/g, '_')
+  event.respondWith(new Response(d.stream, { headers: {
+    'Content-Type': 'application/octet-stream',
+    'Content-Disposition': 'attachment; filename="' + ascii + '"; filename*=UTF-8\\'\\'' + encodeURIComponent(d.name),
+    ...(d.size !== null ? { 'Content-Length': String(d.size) } : {}),
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-store',
+  } }))
+})
+`

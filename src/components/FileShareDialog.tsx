@@ -18,6 +18,8 @@ import { MAX_SHARE_DOWNLOADS, type FileShareInfo } from '../../shared/types'
 export interface ShareableFile {
   id: string
   name: string
+  /** A one-piece attachment from before the chunked format: it's converted before it can be shared. */
+  v1?: boolean
 }
 
 /** Opens the share dialog for a file; null where files can't be shared (no storage, the demo). */

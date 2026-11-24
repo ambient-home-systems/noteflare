@@ -45,7 +45,8 @@ export function sqliteD1() {
       db.exec('BEGIN')
       try {
         const out = []
-        for (const s of statements) out.push(await s.run())
+        // Like D1: a statement that returns rows (SELECT, or RETURNING) gives them in `results`.
+        for (const s of statements) out.push(/\breturning\b|^\s*select\b/i.test(s.sql) ? await s.all() : await s.run())
         db.exec('COMMIT')
         return out
       } catch (e) {

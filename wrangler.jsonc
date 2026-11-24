@@ -45,11 +45,16 @@
 	// (free for the first 10 GB, but it asks for a payment method), which is why it is off by default.
 	"r2_buckets": [{ "binding": "ATTACHMENTS", "bucket_name": "noteflare-attachments" }],
 	// Live sync: tells your other open devices to pull right after a change (only note ids and versions).
+	// Live editing in shared notebooks: one room per notebook relays its notes' encrypted edits.
 	"durable_objects": {
 		"bindings": [
 			{
 				"name": "LIVE",
 				"class_name": "LiveSync"
+			},
+			{
+				"name": "ROOMS",
+				"class_name": "SpaceRoom"
 			}
 		]
 	},
@@ -58,6 +63,12 @@
 			"tag": "v1",
 			"new_sqlite_classes": [
 				"LiveSync"
+			]
+		},
+		{
+			"tag": "v2",
+			"new_sqlite_classes": [
+				"SpaceRoom"
 			]
 		}
 	],

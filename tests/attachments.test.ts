@@ -22,6 +22,8 @@ import {
   loadMedia,
   rewriteAttachments,
   unusedAttachments,
+  upgradeAttachment,
+  upgradeLinks,
   uploadAttachment,
 } from '../src/lib/attachments'
 import { ApiError } from '../src/lib/api'
@@ -167,6 +169,10 @@ describe('attachment routes', () => {
       get: async (key: string) => {
         const value = objects.get(key)
         return value ? { body: value, size: value.byteLength } : null
+      },
+      head: async (key: string) => {
+        const value = objects.get(key)
+        return value ? { size: value.byteLength } : null
       },
       delete: async (key: string) => void objects.delete(key),
     }
@@ -530,5 +536,32 @@ describe('sizes', () => {
     ])
     const { formatStorage } = await import('../src/components/StorageDialog')
     expect([500, 500_000, 20_000_000, 10e9, 9_310_000_000].map(formatStorage)).toEqual(['500 B', '500 KB', '20 MB', '10 GB', '9.31 GB'])
+  })
+})
+
+describe('sharing an older one-piece attachment', () => {
+  const OLD = '6f1c2b0e-3a52-4c1e-9d0b-1f2e3d4c5b6a'
+  const NEW = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
+  const THUMB = '11111111-2222-4333-8444-555555555555'
+
+  it('points the links at the chunked copy and keeps what the fragment says', () => {
+    const body = `![cat](/api/blobs/${OLD}#w=800&h=600&t=${THUMB})\n[report.pdf (2 KB)](/api/blobs/${OLD})\n![other](/api/blobs/${THUMB})\n![new](/api/files/${OLD})`
+    expect(upgradeLinks(body, OLD.toUpperCase(), NEW)).toBe(
+      `![cat](/api/files/${NEW}#w=800&h=600&t=${THUMB})\n[report.pdf (2 KB)](/api/files/${NEW})\n![other](/api/blobs/${THUMB})\n![new](/api/files/${OLD})`,
+    )
+  })
+
+  it('uploads it again in the chunked format, with its name and type', async () => {
+    const { dek } = await createVault('passphrase')
+    const uploads: { name?: string; type?: string; bytes: Uint8Array }[] = []
+    const id = await upgradeAttachment(dek, OLD, 'cat.png', {
+      load: async () => ({ bytes: new Uint8Array([1, 2, 3]), type: 'image/png' }),
+      upload: (async (_k: CryptoKey, file: Blob, o: { name?: string; type?: string }) => {
+        uploads.push({ name: o.name, type: o.type, bytes: new Uint8Array(await file.arrayBuffer()) })
+        return { id: NEW, header: { type: 'image/png', size: 3, chunk: 4 } }
+      }) as never,
+    })
+    expect(id).toBe(NEW)
+    expect(uploads).toEqual([{ name: 'cat.png', type: 'image/png', bytes: new Uint8Array([1, 2, 3]) }])
   })
 })

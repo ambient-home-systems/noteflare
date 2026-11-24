@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import worker from '../worker/index'
-import { parseRange, purgeStaleUploads, STALE_UPLOAD_MS, storageInfo } from '../worker/files'
+import { parseRange, purgeRetired, purgeStaleUploads, RETIRE_MS, STALE_UPLOAD_MS, storageInfo } from '../worker/files'
 import { FILE_PART_BYTES, type CreateFileResponse, type FilePart } from '../shared/types'
 import { sqliteD1 } from './helpers/d1'
 import { memoryR2 } from './helpers/r2'
@@ -74,10 +74,35 @@ describe('files: upload in parts, download with ranges', () => {
     expect((await call('DELETE', `/files/${ID}`, { user: 'other@example.com' })).status).toBe(204)
     expect(bucket.objects.size).toBe(1)
 
-    // Deleting through the older blob route removes a file too, with its row.
+    // Deleting through the older blob route works for a file too. It's kept for 30 days, still
+    // readable, in case a note on another device uses it; then the cron removes it with its row.
     expect((await call('DELETE', `/blobs/${ID}`)).status).toBe(204)
+    expect(bucket.objects.size).toBe(1)
+    expect((await call('GET', `/files/${ID}`)).status).toBe(200)
+    expect(await purgeRetired(db as never, bucket as never, Date.now() + RETIRE_MS - 60_000)).toBe(0)
+    expect(await purgeRetired(db as never, bucket as never, Date.now() + RETIRE_MS + 60_000)).toBe(1)
     expect(bucket.objects.size).toBe(0)
     expect(await db.prepare('SELECT 1 FROM files WHERE id = ?').bind(ID).first()).toBeNull()
+  })
+
+  it('keeps a deleted attachment a device says it still uses, and leaves it out of your usage', async () => {
+    const { call, db, bucket } = setup({ quotaMb: '1' })
+    const put = (id: string) => call('PUT', `/blobs/${id}`, { bytes: new Uint8Array(400 * 1024) })
+    await put(ID)
+    await put(ID2)
+    expect((await call('DELETE', `/blobs/${ID}`)).status).toBe(204)
+    expect((await call('DELETE', `/blobs/${ID2}`)).status).toBe(204)
+    expect(((await (await call('GET', '/attachments/retired')).json()) as { ids: string[] }).ids.sort()).toEqual([ID, ID2].sort())
+    // Deleted ones don't count against the limit while they're kept.
+    expect(((await (await call('GET', '/storage')).json()) as { used: number }).used).toBe(0)
+    // Another device's note still shows ID: it's kept, and counts again. Someone else can't keep yours.
+    expect(((await (await call('POST', '/attachments/keep', { json: { ids: [ID] }, user: 'other@example.com' })).json()) as { kept: number }).kept).toBe(0)
+    expect(((await (await call('POST', '/attachments/keep', { json: { ids: [ID, 'nope'] } })).json()) as { kept: number }).kept).toBe(1)
+    expect(((await (await call('GET', '/attachments/retired')).json()) as { ids: string[] }).ids).toEqual([ID2])
+    expect(((await (await call('GET', '/storage')).json()) as { used: number }).used).toBe(400 * 1024)
+    expect(await purgeRetired(db as never, bucket as never, Date.now() + RETIRE_MS + 60_000)).toBe(1)
+    expect([...bucket.objects.keys()]).toEqual([`${ME}/${ID}`])
+    expect((await call('POST', '/attachments/keep', { json: { ids: 'x' } })).status).toBe(400)
   })
 
   it('uploads a large file as an R2 multipart upload, checking every part and the total', async () => {

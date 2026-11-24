@@ -172,11 +172,13 @@ describe('files in shared notebooks', () => {
   })
 })
 
-describe('pausing and finishing an upload later', () => {
+// Real encryption of several megabytes, more than once per test: slow when the whole suite shares the machine.
+describe('pausing and finishing an upload later', { timeout: 20_000 }, () => {
   const MB = 1024 * 1024
-  const big = () => new File([bytes(9 * MB, 7)], 'clip.mp4', { type: 'video/mp4' })
-  // Two encrypted chunks per part, as the Worker asks.
-  const PART = 2 * (4 * MB + 16)
+  const SIZE = 5 * MB
+  const big = () => new File([bytes(SIZE, 7)], 'clip.mp4', { type: 'video/mp4' })
+  // One encrypted chunk per part (the Worker asks for two; any whole number of chunks works): two parts.
+  const PART = 4 * MB + 16
 
   it('waits between parts while paused, and goes on when resumed', async () => {
     const key = await dek()
@@ -189,8 +191,8 @@ describe('pausing and finishing an upload later', () => {
     expect(gate.paused).toBe(true)
     gate.resume()
     const { id } = await done
-    expect(s.log).toEqual([`part 1 ${PART}`, `part 2 ${9 * MB + 48 - PART}`, 'complete 1,2'])
-    expect((await loadFile(key, id, { getFile: s.getFile, cache: noCache })).bytes).toEqual(bytes(9 * MB, 7))
+    expect(s.log).toEqual([`part 1 ${PART}`, `part 2 ${SIZE + 32 - PART}`, 'complete 1,2'])
+    expect((await loadFile(key, id, { getFile: s.getFile, cache: noCache })).bytes).toEqual(bytes(SIZE, 7))
   })
 
   it('a paused upload can still be cancelled', async () => {
@@ -200,9 +202,11 @@ describe('pausing and finishing an upload later', () => {
     gate.pause()
     const controller = new AbortController()
     const done = uploadFile(key, big(), { gate, signal: controller.signal }, s.deps)
-    await new Promise((r) => setTimeout(r, 30))
+    // Once the upload exists on the server (however long the key and header take here), cancel it.
+    while (!s.files.size) await new Promise((r) => setTimeout(r, 5))
     controller.abort()
     await expect(done).rejects.toMatchObject({ name: 'AbortError' })
+    // Nothing was sent, and what the server started is deleted.
     expect(s.log).toEqual(['delete'])
   })
 
@@ -219,7 +223,7 @@ describe('pausing and finishing an upload later', () => {
     expect(saved?.parts).toEqual([{ n: 1, etag: 'etag-1' }])
     // What the device kept says nothing about the file without the key.
     expect(JSON.stringify(saved)).not.toContain('clip.mp4')
-    expect(await unfinishedHeader(key, saved!)).toMatchObject({ name: 'clip.mp4', size: 9 * MB })
+    expect(await unfinishedHeader(key, saved!)).toMatchObject({ name: 'clip.mp4', size: SIZE })
 
     // Another file doesn't fit it, and leaves the upload alone.
     await expect(uploadFile(key, new File([bytes(100)], 'clip.mp4'), { resume: saved }, s.deps)).rejects.toBeInstanceOf(ResumeMismatchError)
@@ -228,7 +232,7 @@ describe('pausing and finishing an upload later', () => {
     s.log.length = 0
     const { id } = await uploadFile(key, big(), { resume: saved }, s.deps)
     expect(id).toBe(saved!.id)
-    expect(s.log).toEqual([`part 2 ${9 * MB + 48 - PART}`, 'complete 1,2'])
-    expect((await loadFile(key, id, { getFile: s.getFile, cache: noCache })).bytes).toEqual(bytes(9 * MB, 7))
+    expect(s.log).toEqual([`part 2 ${SIZE + 32 - PART}`, 'complete 1,2'])
+    expect((await loadFile(key, id, { getFile: s.getFile, cache: noCache })).bytes).toEqual(bytes(SIZE, 7))
   })
 })

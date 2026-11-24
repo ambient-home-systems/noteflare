@@ -213,10 +213,12 @@ never sent automatically by browsers, so this is safe).
 | GET | `/files/{id}` | read | The encrypted file, whole or a `Range`; its key and header in `X-File-Key` / `X-File-Header` |
 | DELETE | `/files/{id}` | write | Delete a file, or cancel its upload |
 | GET | `/storage` | read | `{ used, bucket, freeTier, partial, limit }`: bytes in R2, for a storage meter; `limit` is the most each person may store, or `null` |
+
+A deleted attachment (either format) is kept, still encrypted and still readable, for 30 days before the daily cron removes it. The web app (session only) can see which are kept, `GET /api/attachments/retired` → `{ ids }`, and keep the ones a note still uses, `POST /api/attachments/keep { ids }` → `{ kept }`. Kept-for-deletion attachments don't count against the storage limit.
 | GET | `/backups` | read | `{ "backups": [{ "date": "2026-11-16", "size": 12345 }] }`, newest first; empty without the R2 binding |
 | GET | `/backups/{date}` | read | One daily backup (`YYYY-MM-DD`): the encrypted JSON file the app exports. `501` without the R2 binding |
 
-Identity keys and shared notebooks (`/api/keys/…`, `/api/spaces/…`) are web-app only too: tokens get `403`. The format is in `packages/client/src/keys.ts`.
+Identity keys and shared notebooks (`/api/keys/…`, `/api/spaces/…`) are web-app only too: tokens get `403`. The format is in `packages/client/src/keys.ts`. Live editing adds `GET /api/spaces/{id}/live` (a WebSocket to the notebook's room), `GET /api/spaces/{id}/items/{item}/live` (a note's encrypted live document) and `POST` to the same path (a snapshot); see `src/lib/live/` and `worker/spaceLive.ts`. A shared note's payload carries `format`: `text`, or `yjs` once edited live, when `yhash` fingerprints the text its live document saved.
 
 Shared links are managed by the web app only (`/api/shares`, `/api/file-shares`, `/api/share-events`; Access session; tokens get `403`). Their public side is on the share host and needs no auth:
 

@@ -138,9 +138,9 @@ function ShareButton({ item, variant = 'ghost' }: { item: LibraryItem; variant?:
   const { t } = useI18n()
   const share = useFileShare()
   const ref = attachmentRef(item.src)
-  if (!share || !ref?.v2) return null
+  if (!share || !ref) return null
   return (
-    <Button variant={variant} size="icon" aria-label={t('fs.share')} title={t('fs.share')} onClick={() => share({ id: ref.id, name: item.name })}>
+    <Button variant={variant} size="icon" aria-label={t('fs.share')} title={t('fs.share')} onClick={() => share({ id: ref.id, name: item.name, v1: !ref.v2 })}>
       <Share2 />
     </Button>
   )

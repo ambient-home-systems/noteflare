@@ -1,3 +1,4 @@
+import type { LiveEntry } from './live/liveDoc'
 import type {
   ApiToken,
   BatchNoteItem,
@@ -225,4 +226,12 @@ export const api = {
   deleteFile: (id: string) => raw(`/files/${id}`, { method: 'DELETE' }).then(() => undefined),
   storage: () =>
     import.meta.env.VITE_DEMO === '1' ? Promise.reject(new ApiError(404, { error: 'not_in_demo' })) : req<StorageInfo>('/storage'),
+  /** A shared note's live document (encrypted entries after `after`), and storing a snapshot of it. */
+  liveEntries: (space: string, item: string, after = 0) =>
+    req<{ entries: LiveEntry[] }>(`/spaces/${space}/items/${item}/live${after ? `?after=${after}` : ''}`).then((r) => r.entries),
+  liveSnapshot: (space: string, item: string, upTo: number, sealed: { keyVersion: number; iv: string; ciphertext: string }) =>
+    req<{ seq: number }>(`/spaces/${space}/items/${item}/live`, { method: 'POST', body: JSON.stringify({ upTo, ...sealed }) }).then(() => undefined),
+  /** Deleted attachments the server still keeps (yours and your shared notebooks'), and keeping the ones a note uses. */
+  retiredAttachments: () => req<{ ids: string[] }>('/attachments/retired'),
+  keepAttachments: (ids: string[]) => req<{ kept: number }>('/attachments/keep', { method: 'POST', body: JSON.stringify({ ids }) }),
 }
