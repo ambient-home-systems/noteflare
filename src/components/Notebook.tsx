@@ -29,7 +29,7 @@ import { SharedLinksDialog } from './SharedLinksDialog'
 import { YourKeyDialog } from './YourKeyDialog'
 import { IdentityContext, useIdentitySetup } from '@/lib/identity'
 import { NoteMoveContext, personName, SpaceBoardContext, spaceName, useSpaces, useSpaceStore, type SpaceBoard } from '@/lib/spaces'
-import { SpaceDialog, SpaceIcon, SpaceMembersDialog, type SpaceDialogMode } from './SpaceDialogs'
+import { exitSpace, SpaceDialog, SpaceIcon, SpaceMembersDialog, SpaceMenu, type SpaceDialogMode } from './SpaceDialogs'
 import { NotebookSidebar } from './SpaceNav'
 import { BinsNav, NavDrawer, PlacesNav, type Place } from './Sidebar'
 import { ProtectedBanner, ProtectedUnlockDialog } from './ProtectedDialogs'
@@ -642,6 +642,16 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       },
     })
   }
+  /** Rename a shared notebook (and change its color). */
+  const renameSpace = (id: string) => {
+    const v = shared.spaces.find((s) => s.id === id)
+    if (v?.meta) setSpaceDialog({ kind: 'edit', id, meta: v.meta })
+  }
+  /** Leave a shared notebook, or delete it if it's yours, after asking. */
+  const leaveSpace = (id: string) => {
+    const v = shared.spaces.find((s) => s.id === id)
+    if (v && shared.manager) void exitSpace(v, shared.manager, (gone) => (departing.current = gone))
+  }
   /** A shared notebook from a backup: back into it if you can still edit it, else into your own notes, in a category named after it. */
   const restoreSpace = (space: RestoredSpace) => {
     const here = shared.spaces.find((v) => v.id === space.id && v.meta && v.info.role !== 'viewer')
@@ -977,6 +987,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     protectedState: protectedAvailable ? { open: prot.isOpen } : null,
     onNew: shared.manager ? () => (setDrawerOpen(false), setSpaceDialog({ kind: 'new' })) : null,
     onDetails: (id: string) => (setDrawerOpen(false), setMembersOf(id)),
+    onRename: (id: string) => (setDrawerOpen(false), renameSpace(id)),
+    onExit: (id: string) => (setDrawerOpen(false), leaveSpace(id)),
   }
   // Where you are, for the sidebar: a label is a filter on Notes.
   const place: Place = view.kind === 'label' ? 'notes' : view.kind
@@ -1390,7 +1402,15 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       <main id="main" tabIndex={-1} className="min-w-0 flex-1 pt-6 pb-[calc(8.5rem+env(safe-area-inset-bottom))] outline-none">
         {/* The rows above the notes line up with them: centred like the list, or the bookmarks, on wide screens. */}
         <div className={cn(view.kind === 'bookmarks' ? 'mx-auto max-w-3xl' : layout === 'list' && view.kind !== 'images' && 'mx-auto max-w-2xl')}>
-        {activeSpace && <SpaceBanner space={activeSpace} me={email ?? ''} onPeople={() => setMembersOf(activeSpace.id)} />}
+        {activeSpace && (
+          <SpaceBanner
+            space={activeSpace}
+            me={email ?? ''}
+            onPeople={() => setMembersOf(activeSpace.id)}
+            onRename={activeSpace.meta && !readOnly ? () => renameSpace(activeSpace.id) : undefined}
+            onExit={() => leaveSpace(activeSpace.id)}
+          />
+        )}
         {inProtected && <ProtectedBanner onLock={() => pickNotebook(null)} />}
         <RejectedChanges
           rejected={status.rejected}
@@ -1775,8 +1795,8 @@ function Empty({ view, query, onNew, onClearSearch, space, readOnly }: { view: V
   )
 }
 
-/** The top of the board in a shared notebook: its name, who's in it, your part, and the way to its people. */
-function SpaceBanner({ space, me, onPeople }: { space: SpaceView; me: string; onPeople: () => void }) {
+/** The top of the board in a shared notebook: its name, who's in it, your part, its people, and its ⋯ menu. */
+function SpaceBanner({ space, me, onPeople, onRename, onExit }: { space: SpaceView; me: string; onPeople: () => void; onRename?: () => void; onExit: () => void }) {
   const { t } = useI18n()
   const others = space.info.members.filter((m) => m.email !== me).map((m) => personName(m.email))
   const who = others.length ? t('sp.sharedWith', { names: others.slice(0, 3).join(', ') + (others.length > 3 ? ` +${others.length - 3}` : '') }) : t('sp.justYou')
@@ -1790,9 +1810,12 @@ function SpaceBanner({ space, me, onPeople }: { space: SpaceView; me: string; on
           {who} · {role}
         </p>
       </div>
-      <Button variant="outline" size="sm" onClick={onPeople}>
-        <Users /> <span className="max-sm:sr-only">{t('sp.peopleButton')}</span>
-      </Button>
+      <div className="flex shrink-0 gap-1">
+        <Button variant="outline" size="sm" onClick={onPeople}>
+          <Users /> <span className="max-sm:sr-only">{t('sp.peopleButton')}</span>
+        </Button>
+        <SpaceMenu space={space} variant="outline" onRename={onRename} onExit={onExit} />
+      </div>
     </div>
   )
 }

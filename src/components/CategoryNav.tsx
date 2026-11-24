@@ -121,7 +121,7 @@ export function CategorySidebar({ categories, counts, allLabel, scope, scopeAppl
           {count > 0 && <span className="ml-auto text-xs tabular-nums text-muted-foreground group-hover/row:invisible group-focus-within/row:invisible">{count}</span>}
         </button>
         {menu && !readOnly && (
-          <div className="absolute right-1 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100 [@media(pointer:coarse)]:opacity-100">
+          <div className="absolute right-1 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100 has-[[aria-expanded=true]]:opacity-100 [@media(pointer:coarse)]:opacity-100">
             <CategoryActions category={menu} topLevel={!indent} onNew={onNew} onEdit={onEdit} onDelete={onDelete} onMove={onMove} place={categoryPlace(categories, menu.id)} />
           </div>
         )}

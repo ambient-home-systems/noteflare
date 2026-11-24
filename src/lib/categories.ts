@@ -1,6 +1,7 @@
 /**
- * Categories: each note can be in one, and a category can have subcategories one level deep
- * (Work → Clients). Labels stay separate: free tags across categories.
+ * Categories, shown in the app as folders: each note can be in one, and a category can have
+ * subcategories one level deep (Work → Clients). Labels stay separate: free tags across categories.
+ * The data, the API and the code say "category"; only the words on screen say "folder".
  *
  * A category is an encrypted item in the notes table, like a note, with `kind: 'category'`.
  * Its `title` is the name and `color` its color; `icon` and `parentId` are optional. It syncs,
