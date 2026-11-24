@@ -40,8 +40,8 @@ NoteFlare's whole promise is that the server can't read your notes. This file is
 | Visible to the server (and Cloudflare) | Encrypted, never visible |
 | --- | --- |
 | Your Cloudflare Access email | Note titles |
-| How many notes, categories, bookmarks and attachments you have (together: a category or a bookmark looks like a note), their ids and ciphertext sizes. An image larger than 400 px, an animated image or a video is stored with a small second blob (a thumbnail or still frame) uploaded right after it. A large file arrives in parts of about 8 MB, so the server sees an upload's progress | Note bodies, attached images, their thumbnails and files |
-| Created/updated timestamps and version numbers | Labels, categories (names, colors, icons, which note is in which), bookmarks (links, titles, descriptions, read state, site icons, preview images and saved copies of pages), the name and type of each attachment, and which note an attachment or thumbnail belongs to |
+| How many notes, folders, bookmarks and attachments you have (together: a folder or a bookmark looks like a note), their ids and ciphertext sizes. An image larger than 400 px, an animated image or a video is stored with a small second blob (a thumbnail or still frame) uploaded right after it. A large file arrives in parts of about 8 MB, so the server sees an upload's progress | Note bodies, attached images, their thumbnails and files |
+| Created/updated timestamps and version numbers | Labels, folders (names, colors, icons, which note is in which), bookmarks (links, titles, descriptions, read state, site icons, preview images and saved copies of pages), the name and type of each attachment, and which note an attachment or thumbnail belongs to |
 | Pinned, archived and trashed flags, sort position | Colors |
 | Argon2id salt and parameters, wrapped (encrypted) keys | Your passphrase, recovery code and data key |
 | Passkey names, credential ids and PRF salts | The secret each passkey's PRF returns |
