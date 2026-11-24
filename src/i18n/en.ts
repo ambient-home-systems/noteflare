@@ -256,6 +256,8 @@ export const en = {
   'fs.otherCount': 'Other…',
   'fs.downloadCount': 'Number of downloads',
   'fs.countRange': 'Enter a whole number from 1 to {max}.',
+  'fs.upgrading': 'Getting the file ready to share…',
+  'fs.upgradeFailed': 'Couldn\'t get this file ready to share. Try again later.',
   'fs.title': "Share “{name}”",
   'fs.body': "Anyone with the link can download this file. It's decrypted in their browser: the key is in the link, or comes from the password, and never reaches the server.",
   'fs.hour1': "1 hour",

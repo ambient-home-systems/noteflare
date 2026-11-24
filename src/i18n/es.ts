@@ -258,6 +258,8 @@ export const es: Record<MessageKey, string> = {
   'fs.otherCount': 'Otro…',
   'fs.downloadCount': 'Número de descargas',
   'fs.countRange': 'Escribe un número entero del 1 al {max}.',
+  'fs.upgrading': 'Preparando el archivo para compartirlo…',
+  'fs.upgradeFailed': 'No se pudo preparar este archivo para compartirlo. Inténtalo más tarde.',
   'fs.title': "Compartir «{name}»",
   'fs.body': "Cualquiera con el enlace puede descargar este archivo. Se descifra en su navegador: la clave va en el enlace, o sale de la contraseña, y nunca llega al servidor.",
   'fs.hour1': "1 hora",

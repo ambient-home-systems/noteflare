@@ -258,6 +258,8 @@ export const vi: Record<MessageKey, string> = {
   'fs.otherCount': 'Khác…',
   'fs.downloadCount': 'Số lượt tải',
   'fs.countRange': 'Nhập số nguyên từ 1 đến {max}.',
+  'fs.upgrading': 'Đang chuẩn bị tệp để chia sẻ…',
+  'fs.upgradeFailed': 'Không chuẩn bị được tệp này để chia sẻ. Hãy thử lại sau.',
   'fs.title': "Chia sẻ “{name}”",
   'fs.body': "Bất kỳ ai có liên kết đều tải được tệp này. Tệp được giải mã trong trình duyệt của họ: khóa nằm trong liên kết, hoặc đến từ mật khẩu, và không bao giờ tới máy chủ.",
   'fs.hour1': "1 giờ",
