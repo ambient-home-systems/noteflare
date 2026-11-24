@@ -12,6 +12,7 @@ import { useIdentity } from '@/lib/identity'
 import { spaceName } from '@/lib/spaces'
 import type { SpacesManager, SpaceView } from '@/lib/sync/spaces'
 import { cn } from '@/lib/utils'
+import { confirm } from '@/lib/confirm'
 import { colorVar } from './noteColors'
 import type { SpaceRole } from '../../shared/types'
 
@@ -105,7 +106,7 @@ export function SpaceDialog({ mode, onClose, onSave }: { mode: SpaceDialogMode; 
                   aria-label={t(`color.${c}`)}
                   aria-pressed={values.color === c}
                   onClick={() => setValues((v) => ({ ...v, color: c }))}
-                  className="grid size-8 place-items-center rounded-full border-2 border-transparent outline-none transition-transform duration-150 hover:scale-110 focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:border-foreground/60"
+                  className="grid size-8 place-items-center rounded-full border-2 border-transparent outline-none transition-transform duration-150 hover:scale-110 focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-foreground/60"
                   style={{ background: colorVar(c), boxShadow: 'inset 0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent)' }}
                 >
                   {values.color === c && <Check className="size-4" />}
@@ -117,7 +118,7 @@ export function SpaceDialog({ mode, onClose, onSave }: { mode: SpaceDialogMode; 
             <Button type="button" variant="ghost" onClick={onClose}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" disabled={!name || busy}>
+            <Button aria-busy={busy || undefined} type="submit" disabled={!name || busy}>
               {mode?.kind === 'edit' ? t('cat.save') : t('sp.create')}
             </Button>
           </DialogFooter>
@@ -242,17 +243,20 @@ export function SpaceMembersDialog({
     }
   }
 
-  const remove = (who: string) => {
-    if (!space || !manager || !window.confirm(t('sp.removeConfirm', { who }))) return
+  const remove = async (who: string) => {
+    if (!space || !manager) return
+    if (!(await confirm({ title: t('sp.removeTitle'), message: t('sp.removeConfirm', { who }), confirmLabel: t('sp.remove'), destructive: true }))) return
     void run(() => manager.removeMember(space.id, who), t('sp.removed', { who }))
   }
-  const leave = () => {
-    if (!space || !manager || !window.confirm(t('sp.leaveConfirm', { name: spaceName(space) }))) return
+  const leave = async () => {
+    if (!space || !manager) return
+    if (!(await confirm({ title: t('sp.leaveTitle'), message: t('sp.leaveConfirm', { name: spaceName(space) }), confirmLabel: t('sp.leave'), destructive: true }))) return
     onDeparting(space.id)
     void run(() => manager.leave(space.id), t('sp.left', { name: spaceName(space) })).then((ok) => ok && onClose())
   }
-  const destroy = () => {
-    if (!space || !manager || !window.confirm(t('sp.deleteConfirm', { name: spaceName(space) }))) return
+  const destroy = async () => {
+    if (!space || !manager) return
+    if (!(await confirm({ title: t('sp.deleteTitle'), message: t('sp.deleteConfirm', { name: spaceName(space) }), confirmLabel: t('sp.delete'), destructive: true }))) return
     onDeparting(space.id)
     void run(() => manager.deleteSpace(space.id), t('sp.deleted', { name: spaceName(space) })).then((ok) => ok && onClose())
   }
@@ -318,13 +322,13 @@ export function SpaceMembersDialog({
                               aria-label={t('sp.roleOf', { who: m.email })}
                               value={m.role}
                               onChange={(e) => void run(() => manager!.setRole(space.id, m.email, e.target.value as MemberRole))}
-                              className="h-8 rounded-md border border-input bg-transparent px-2 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                              className="h-8 rounded-md border border-input bg-transparent px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               <option value="editor">{t('sp.roleEditor')}</option>
                               <option value="viewer">{t('sp.roleViewer')}</option>
                             </select>
                             <Tooltip label={t('sp.remove')}>
-                              <Button variant="ghost" size="icon-sm" aria-label={t('sp.removeWho', { who: m.email })} onClick={() => remove(m.email)}>
+                              <Button variant="ghost" size="icon-sm" aria-label={t('sp.removeWho', { who: m.email })} onClick={() => void remove(m.email)}>
                                 <X />
                               </Button>
                             </Tooltip>
@@ -361,7 +365,7 @@ export function SpaceMembersDialog({
                       <Button variant="ghost" onClick={() => setFound(null)} disabled={busy}>
                         {t('common.cancel')}
                       </Button>
-                      <Button onClick={add} disabled={busy}>
+                      <Button aria-busy={busy || undefined} onClick={add} disabled={busy}>
                         <UserPlus /> {role === 'editor' ? t('sp.addEditor') : t('sp.addViewer')}
                       </Button>
                     </div>
@@ -387,7 +391,7 @@ export function SpaceMembersDialog({
                       aria-label={t('sp.role')}
                       value={role}
                       onChange={(e) => setRole(e.target.value as MemberRole)}
-                      className="h-9 rounded-md border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                      className="h-9 rounded-md border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <option value="editor">{t('sp.roleEditor')}</option>
                       <option value="viewer">{t('sp.roleViewer')}</option>
@@ -402,11 +406,11 @@ export function SpaceMembersDialog({
 
             <DialogFooter className="border-t pt-4 sm:justify-between">
               {owner ? (
-                <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={destroy} disabled={busy}>
+                <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={() => void destroy()} disabled={busy}>
                   <Trash2 /> {t('sp.delete')}
                 </Button>
               ) : (
-                <Button variant="ghost" onClick={leave} disabled={busy}>
+                <Button variant="ghost" onClick={() => void leave()} disabled={busy}>
                   <LogOut /> {t('sp.leave')}
                 </Button>
               )}

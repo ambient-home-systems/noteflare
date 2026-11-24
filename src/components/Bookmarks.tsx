@@ -17,6 +17,7 @@ import {
   MousePointerClick,
   Pencil,
   Rows3,
+  SearchX,
   StickyNote,
   Trash2,
   X,
@@ -37,6 +38,7 @@ import { useNoteMove, useReadOnly } from '@/lib/spaces'
 import { shortDate } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { CategoryIcon } from './CategoryIcon'
+import { EmptyState } from './EmptyState'
 import { NOTE_DRAG_TYPE } from './NoteCard'
 import { PageCopyDialog } from './PageCopyDialog'
 import { SpaceIcon } from './SpaceDialogs'
@@ -67,10 +69,12 @@ interface Props {
   onShown?: (shown: Note[]) => void
   /** Select mode: a click picks a bookmark instead of opening it. */
   selection?: { selected: ReadonlySet<string>; onSelect: (id: string) => void }
+  /** Empty the search box (offered when a search finds nothing). */
+  onClearSearch?: () => void
 }
 
 /** The bookmark list: newest first, with read-later, archive, tags, sites and search, as rows or cards. */
-export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit, onChange, onTrash, onCapture, onShown, selection }: Props) {
+export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit, onChange, onTrash, onCapture, onShown, selection, onClearSearch }: Props) {
   const { t } = useI18n()
   const [filter, setFilter] = useState<BookmarkFilter>('all')
   const [tag, setTag] = useState<string | undefined>()
@@ -98,19 +102,14 @@ export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit
 
   if (!bookmarks.length) {
     return (
-      <div className="mx-auto mt-16 grid max-w-md justify-items-center gap-3 text-center">
-        <BookmarkPlus className="size-10 text-muted-foreground" strokeWidth={1.5} />
-        <h2 className="text-lg font-semibold">{t('bm.emptyTitle')}</h2>
-        <p className="text-sm text-muted-foreground">{t('bm.emptyBody')}</p>
-        <div className="mt-2 flex flex-wrap justify-center gap-2">
-          <Button onClick={onAdd}>
-            <BookmarkPlus /> {t('bm.add')}
-          </Button>
-          <Button variant="outline" onClick={onCapture}>
-            <MousePointerClick /> {t('bm.capture')}
-          </Button>
-        </div>
-      </div>
+      <EmptyState icon={<BookmarkPlus />} title={t('bm.emptyTitle')} body={t('bm.emptyBody')}>
+        <Button onClick={onAdd}>
+          <BookmarkPlus /> {t('bm.add')}
+        </Button>
+        <Button variant="outline" onClick={onCapture}>
+          <MousePointerClick /> {t('bm.capture')}
+        </Button>
+      </EmptyState>
     )
   }
 
@@ -148,7 +147,7 @@ export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit
             type="button"
             onClick={() => setSite(undefined)}
             aria-label={t('bm.allSites')}
-            className="flex items-center gap-1 rounded-full bg-primary py-1 pr-1.5 pl-2.5 text-xs font-medium text-primary-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="flex items-center gap-1 rounded-full bg-primary py-1 pr-1.5 pl-2.5 text-xs font-medium text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {site} <X className="size-3.5" />
           </button>
@@ -164,7 +163,7 @@ export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit
                 aria-pressed={tag === l}
                 onClick={() => setTag(tag === l ? undefined : l)}
                 className={cn(
-                  'rounded-full px-2.5 py-1 text-xs outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                  'rounded-full px-2.5 py-1 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
                   tag === l ? 'bg-primary font-medium text-primary-foreground' : 'bg-foreground/[0.07] hover:bg-foreground/[0.12]',
                 )}
               >
@@ -175,8 +174,16 @@ export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit
         </ul>
       )}
 
-      {!shown.length ? (
-        <p className="mt-10 text-center text-sm text-muted-foreground">{query || tag || site ? t('bm.noMatches') : filter === 'unread' ? t('bm.noUnread') : t('bm.noArchived')}</p>
+      {!shown.length && query.trim() ? (
+        <EmptyState icon={<SearchX />} title={t('bm.noMatches')} body={t('bm.searchHint')} className="mt-10">
+          {onClearSearch && (
+            <Button variant="outline" onClick={onClearSearch}>
+              <X /> {t('nb.clearSearch')}
+            </Button>
+          )}
+        </EmptyState>
+      ) : !shown.length ? (
+        <p className="mt-10 text-center text-sm text-muted-foreground">{tag || site ? t('bm.noMatches') : filter === 'unread' ? t('bm.noUnread') : t('bm.noArchived')}</p>
       ) : layout === 'cards' ? (
         // Columns of a fixed least width; each card's content can shrink (min-w-0), so a long title never widens the page.
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-3">
@@ -419,7 +426,7 @@ function SelectLayer({ bookmark: b, selection }: { bookmark: Note; selection: No
       aria-label={b.title || hostOf(b.bookmark!.url)}
       onClick={() => selection.onSelect(b.id)}
       className={cn(
-        'absolute inset-0 z-10 rounded-[inherit] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+        'absolute inset-0 z-10 rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-ring',
         picked && 'ring-[3px] ring-primary',
       )}
     >

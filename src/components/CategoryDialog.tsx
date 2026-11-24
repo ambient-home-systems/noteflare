@@ -96,7 +96,7 @@ export function CategoryDialog({ mode, categories, onClose, onSave }: Props) {
                   aria-label={t(`color.${c}`)}
                   aria-pressed={values.color === c}
                   onClick={() => set({ color: c })}
-                  className="grid size-8 place-items-center rounded-full border-2 border-transparent outline-none transition-transform duration-150 hover:scale-110 focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:border-foreground/60"
+                  className="grid size-8 place-items-center rounded-full border-2 border-transparent outline-none transition-transform duration-150 hover:scale-110 focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-foreground/60"
                   style={{ background: colorVar(c), boxShadow: 'inset 0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent)' }}
                 >
                   {values.color === c && <Check className="size-4" />}
@@ -119,7 +119,7 @@ export function CategoryDialog({ mode, categories, onClose, onSave }: Props) {
                     aria-pressed={values.icon === name}
                     onClick={() => set({ icon: name })}
                     className={cn(
-                      'grid aspect-square place-items-center rounded-lg text-foreground/75 outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:size-4',
+                      'grid aspect-square place-items-center rounded-lg text-foreground/75 outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4',
                       values.icon === name && 'bg-primary/15 text-foreground ring-1 ring-primary/50',
                     )}
                   >
@@ -140,7 +140,7 @@ export function CategoryDialog({ mode, categories, onClose, onSave }: Props) {
                 value={values.parentId ?? ''}
                 disabled={hasChildren}
                 onChange={(e) => set({ parentId: e.target.value || undefined })}
-                className="h-9 rounded-md border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-60"
+                className="h-9 rounded-md border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
               >
                 <option value="">{t('cat.topLevel')}</option>
                 {parents.map((p) => (

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CircleAlert, CloudOff, KeyRound, LockKeyhole } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { CircleAlert, CloudCheck, CloudOff, CloudUpload, KeyRound } from 'lucide-react'
 import { dateLocale, useI18n } from '@/i18n'
 import { Tooltip } from '@/components/ui/tooltip'
 import type { SyncStatus } from '@/lib/notes'
@@ -40,9 +39,10 @@ export function useSyncLabel(status: SyncStatus): string {
 }
 
 /**
- * Sync state in the header. The lock breathes while encrypting and pushing and
- * sparks when everything is saved; offline and expired-session states take over
- * when they apply. Clicking it syncs now.
+ * Sync state in the header. A cloud (not a lock, so it isn't mistaken for Lock now beside it)
+ * with a check when everything is saved, an upload arrow that breathes while encrypting and
+ * pushing, and a spark when it's done; offline and expired-session states take over when they
+ * apply. Clicking it syncs now.
  */
 export function SaveIndicator({ status, onSignIn, onSync }: Props) {
   const { t } = useI18n()
@@ -72,7 +72,7 @@ export function SaveIndicator({ status, onSignIn, onSync }: Props) {
         <button
           type="button"
           onClick={onSignIn}
-          className="flex h-9 items-center gap-2 rounded-full bg-flare/15 px-3 text-xs font-medium text-foreground outline-none hover:bg-flare/25 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="flex h-9 items-center gap-2 rounded-full bg-flare/15 px-3 text-xs font-medium text-foreground outline-none hover:bg-flare/25 focus-visible:ring-2 focus-visible:ring-ring"
         >
           <KeyRound className="size-4 text-flare" />
           <span className="max-md:sr-only">{t('save.signIn')}</span>
@@ -89,7 +89,7 @@ export function SaveIndicator({ status, onSignIn, onSync }: Props) {
           type="button"
           onClick={onSync}
           aria-live="polite"
-          className="flex h-9 items-center gap-2 rounded-full bg-muted px-3 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="flex h-9 items-center gap-2 rounded-full bg-muted px-3 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <CloudOff className="size-4" />
           <span className="max-md:sr-only">{label}</span>
@@ -105,13 +105,15 @@ export function SaveIndicator({ status, onSignIn, onSync }: Props) {
         type="button"
         onClick={onSync}
         aria-live="polite"
-        className="flex h-9 items-center gap-2 rounded-full px-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="flex h-9 items-center gap-2 rounded-full px-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="relative grid size-5 place-items-center">
           {rejected && !busy ? (
             <CircleAlert className="size-4 text-destructive" />
+          ) : busy ? (
+            <CloudUpload className="breathe size-4 text-flare" />
           ) : (
-            <LockKeyhole className={cn('size-4', busy && 'breathe text-flare')} />
+            <CloudCheck className="size-4" />
           )}
           {justSaved && (
             <svg viewBox="0 0 12 12" className="glint absolute -top-1 -right-1.5 size-3 text-flare" aria-hidden>

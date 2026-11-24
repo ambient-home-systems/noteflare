@@ -2,12 +2,11 @@ import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
 import { useVault } from '@/lib/vault'
 import { WrongSecretError } from '@/lib/crypto'
 import { useI18n } from '@/i18n'
-
-const MIN_PASSPHRASE = 10
+import { MIN_PASSPHRASE, newPassphraseProblem } from '@/lib/passphrase'
+import { PassphraseInput } from './PassphraseInput'
 
 export function ChangePassphraseDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const { t } = useI18n()
@@ -28,8 +27,9 @@ export function ChangePassphraseDialog({ open, onOpenChange }: { open: boolean; 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (!current) return setError(t('unlock.enterPassphrase'))
-    if (next.length < MIN_PASSPHRASE) return setError(t('unlock.newTooShort', { n: MIN_PASSPHRASE }))
-    if (next !== confirm) return setError(t('pw.mismatch'))
+    const problem = newPassphraseProblem(next, confirm)
+    if (problem === 'tooShort') return setError(t('unlock.newTooShort', { n: MIN_PASSPHRASE }))
+    if (problem === 'mismatch') return setError(t('pw.mismatch'))
     setBusy(true)
     setError(null)
     try {
@@ -58,16 +58,16 @@ export function ChangePassphraseDialog({ open, onOpenChange }: { open: boolean; 
           <DialogDescription>{t('pw.body')}</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-3">
-          <Input type="password" autoComplete="current-password" aria-label={t('pw.current')} placeholder={t('pw.current')} value={current} onChange={(e) => setCurrent(e.target.value)} />
-          <Input type="password" autoComplete="new-password" aria-label={t('pw.new')} placeholder={t('pw.new')} value={next} onChange={(e) => setNext(e.target.value)} />
-          <Input type="password" autoComplete="new-password" aria-label={t('pw.repeat')} placeholder={t('pw.repeat')} value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+          <PassphraseInput autoComplete="current-password" aria-label={t('pw.current')} placeholder={t('pw.current')} value={current} onChange={(e) => setCurrent(e.target.value)} />
+          <PassphraseInput autoComplete="new-password" aria-label={t('pw.new')} placeholder={t('pw.new')} value={next} onChange={(e) => setNext(e.target.value)} />
+          <PassphraseInput autoComplete="new-password" aria-label={t('pw.repeat')} placeholder={t('pw.repeat')} value={confirm} onChange={(e) => setConfirm(e.target.value)} />
           {error && (
             <p role="alert" className="text-sm text-destructive">
               {error}
             </p>
           )}
           <DialogFooter className="mt-2">
-            <Button type="submit" disabled={busy || !current}>
+            <Button aria-busy={busy || undefined} type="submit" disabled={busy || !current}>
               {busy ? t('pw.changing') : t('pw.title')}
             </Button>
           </DialogFooter>

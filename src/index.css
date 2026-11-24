@@ -10,18 +10,21 @@
 /*
  * Palette inspired by Cloudflare: its signature orange (#F6821F) and tangerine
  * (#FBAD41) on warm neutral greys. Orange is bright, so filled orange surfaces
- * carry dark ink (6.7:1) and orange text uses a deeper shade (--link, 4.75:1).
- * Note colors are soft paper tints, each with its own dark variant.
+ * carry dark ink (6.7:1), orange text uses a deeper shade (--link) and so does
+ * the focus ring in the light theme. Note colors are soft paper tints, each with
+ * its own dark variant. Muted text, links and code colors meet WCAG AA (4.5:1) on
+ * every tint, and input borders and the focus ring 3:1: `node scripts/contrast.mjs`
+ * measures them, and tests/contrast.test.ts keeps them there.
  */
 :root {
   --background: #f7f6f4;
   --foreground: #1c1b1a;
   --surface: #ffffff;
   --muted: #edebe8;
-  --muted-foreground: #6b6560;
+  --muted-foreground: #66605c;
   --border: #e2dfdb;
-  --input: #d3cfca;
-  --ring: #f6821f;
+  --input: #8f8c87;
+  --ring: #cc5b00;
   --primary: #f6821f;
   --primary-foreground: #1c1b1a;
   --secondary: #edebe8;
@@ -29,10 +32,11 @@
   --accent: #efece8;
   --accent-foreground: #1c1b1a;
   --destructive: #c42b1c;
+  --destructive-foreground: #ffffff;
   --popover: #ffffff;
   --popover-foreground: #1c1b1a;
   /* Orange as text on light backgrounds */
-  --link: #b4500a;
+  --link: #a54200;
   --success: #2b8a5e;
   /* Accent used on inverted surfaces (toasts are dark in light mode) */
   --inverse-accent: #fbad41;
@@ -53,9 +57,9 @@
   --foreground: #edebe8;
   --surface: #212124;
   --muted: #2a2a2d;
-  --muted-foreground: #9a948e;
+  --muted-foreground: #a7a19b;
   --border: #313135;
-  --input: #3e3e43;
+  --input: #6d6d72;
   --ring: #fbad41;
   --primary: #f6821f;
   --primary-foreground: #1c1b1a;
@@ -64,6 +68,7 @@
   --accent: #2c2c30;
   --accent-foreground: #edebe8;
   --destructive: #f07167;
+  --destructive-foreground: #1c1b1a;
   --popover: #232326;
   --popover-foreground: #edebe8;
   --link: #fbad41;
@@ -99,6 +104,7 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
 }
@@ -230,26 +236,27 @@
   padding: 0;
   font-size: inherit;
 }
-/* Syntax colors for fenced code (TanStack Highlight, GitHub palette). */
+/* Syntax colors for fenced code (TanStack Highlight), GitHub's palette made a little deeper (light) or
+   lighter (dark) where needed to read at 4.5:1 on a code block on every note tint. */
 :root {
   --th-token: inherit;
   --th-attr: #0550ae;
   --th-code-inline: #953800;
-  --th-command: #8250df;
-  --th-comment: #6e7781;
-  --th-deleted: #cf222e;
-  --th-function: #8250df;
+  --th-command: #6d36c5;
+  --th-comment: #515a63;
+  --th-deleted: #b50017;
+  --th-function: #6d36c5;
   --th-heading: #0550ae;
-  --th-inserted: #1a7f37;
-  --th-keyword: #cf222e;
-  --th-link: #0969da;
+  --th-inserted: #00671f;
+  --th-keyword: #b50017;
+  --th-link: #0052c1;
   --th-literal: #0550ae;
-  --th-meta: #57606a;
+  --th-meta: #505963;
   --th-number: #0550ae;
-  --th-operator: #8250df;
+  --th-operator: #6d36c5;
   --th-property: #0550ae;
   --th-selector: #116329;
-  --th-string: #0a7f64;
+  --th-string: #00654c;
   --th-tag: #116329;
   --th-type: #953800;
   --th-variable: #953800;
@@ -258,15 +265,15 @@
   --th-attr: #79c0ff;
   --th-code-inline: #ffa657;
   --th-command: #d2a8ff;
-  --th-comment: #8b949e;
-  --th-deleted: #ff7b72;
+  --th-comment: #aab4be;
+  --th-deleted: #ff958a;
   --th-function: #d2a8ff;
   --th-heading: #79c0ff;
   --th-inserted: #7ee787;
-  --th-keyword: #ff7b72;
-  --th-link: #58a6ff;
+  --th-keyword: #ff958a;
+  --th-link: #6ab8ff;
   --th-literal: #79c0ff;
-  --th-meta: #8b949e;
+  --th-meta: #aab4be;
   --th-number: #79c0ff;
   --th-operator: #d2a8ff;
   --th-property: #79c0ff;
@@ -463,6 +470,30 @@
   background: transparent;
   cursor: pointer;
   transition: background-color 160ms, border-color 160ms, transform 160ms var(--ease-out);
+}
+/* The box stays 1.05em; a clear layer around it makes the target bigger: at least 24px, and on touch
+   screens as tall as the row, with rows of about 44px. Clicks on it go to the checkbox. It reaches
+   right only to the text (the box's 0.5em margin), and left into the card's padding where it can. */
+.md input[type='checkbox'] {
+  position: relative;
+}
+.md input[type='checkbox']:not(:disabled)::before {
+  content: '';
+  position: absolute;
+  inset: -5px -0.5em -5px -5px;
+}
+@media (pointer: coarse) {
+  .md li:has(> input[type='checkbox']),
+  .md li:has(> p > input[type='checkbox']) {
+    padding-block: 0.6rem;
+  }
+  .md li:has(> input[type='checkbox']) + li,
+  .md li:has(> p > input[type='checkbox']) + li {
+    margin-top: 0;
+  }
+  .md input[type='checkbox']:not(:disabled)::before {
+    inset: -0.85rem -0.5em -0.85rem -0.85rem;
+  }
 }
 .md input[type='checkbox']:not(:disabled):active {
   transform: scale(0.85);

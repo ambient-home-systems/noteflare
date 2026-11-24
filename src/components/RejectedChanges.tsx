@@ -2,6 +2,7 @@ import { CircleAlert, Copy, RotateCcw, SquarePen, Undo2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { useI18n } from '@/i18n'
+import { confirm } from '@/lib/confirm'
 import type { Note } from '@/lib/notes'
 import type { RejectedChange } from '@/lib/sync/engine'
 
@@ -32,8 +33,9 @@ export function RejectedChanges({ rejected, notes, onOpen, onRetry, onUndo }: Pr
       toast.error(t('rej.copyFailed'))
     }
   }
-  const undo = (id: string, title: string) => {
-    if (window.confirm(t('rej.undoConfirm', { title: title || t('card.untitled') }))) onUndo(id)
+  const undo = async (id: string, title: string) => {
+    const message = t('rej.undoConfirm', { title: title || t('card.untitled') })
+    if (await confirm({ title: t('rej.undoTitle'), message, confirmLabel: t('rej.undo'), destructive: true })) onUndo(id)
   }
 
   return (
@@ -78,7 +80,7 @@ export function RejectedChanges({ rejected, notes, onOpen, onRetry, onUndo }: Pr
                     </Button>
                   </>
                 )}
-                <Button size="sm" variant="ghost" onClick={() => undo(r.id, title)}>
+                <Button size="sm" variant="ghost" onClick={() => void undo(r.id, title)}>
                   <Undo2 /> {t('rej.undo')}
                 </Button>
               </span>

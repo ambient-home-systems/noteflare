@@ -117,7 +117,7 @@ function LibraryTile({ item, onOpen }: { item: LibraryItem; onOpen: () => void }
           onOpen()
         }
       }}
-      className="relative block aspect-square overflow-hidden rounded-lg bg-foreground/[0.07] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 cursor-pointer"
+      className="relative block aspect-square overflow-hidden rounded-lg bg-foreground/[0.07] outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
     >
       {state.url ? (
         <img src={state.url} alt="" draggable={false} className="absolute inset-0 size-full object-cover" />
@@ -174,7 +174,7 @@ function FileRow({ item, onOpenNote }: { item: LibraryItem; onOpenNote: (id: str
         aria-busy={busy}
         disabled={!dek}
         onClick={handleDownload}
-        className="flex min-w-0 flex-1 items-center gap-3 text-left outline-none rounded-md focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-60"
+        className="flex min-w-0 flex-1 items-center gap-3 text-left outline-none rounded-md focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
       >
         <Paperclip className="size-4 shrink-0 text-muted-foreground" />
         <div className="min-w-0 flex-1">
@@ -244,7 +244,7 @@ export function ImageLibrary({
               aria-pressed={activeLabel === null}
               onClick={() => setLabel(null)}
               className={cn(
-                'h-7 rounded-full px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                'h-7 rounded-full px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
                 activeLabel === null
                   ? 'bg-primary text-primary-foreground'
                   : 'bg-foreground/[0.06] text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -261,7 +261,7 @@ export function ImageLibrary({
                   aria-pressed={active}
                   onClick={() => setLabel(active ? null : l)}
                   className={cn(
-                    'h-7 max-w-[12rem] truncate rounded-full px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                    'h-7 max-w-[12rem] truncate rounded-full px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
                     active
                       ? 'bg-primary text-primary-foreground'
                       : 'bg-foreground/[0.06] text-muted-foreground hover:bg-accent hover:text-foreground',

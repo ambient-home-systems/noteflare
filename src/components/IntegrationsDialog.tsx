@@ -153,7 +153,7 @@ function CreateTokenForm({ disabled, onCreated }: { disabled: boolean; onCreated
                   aria-checked={scope === s}
                   onClick={() => setScope(s)}
                   className={cn(
-                    'flex-1 rounded px-2.5 py-1.5 [@media(pointer:coarse)]:py-2.5 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                    'flex-1 rounded px-2.5 py-1.5 [@media(pointer:coarse)]:py-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     scope === s ? 'bg-surface font-medium shadow-sm' : 'text-muted-foreground',
                   )}
                 >
@@ -170,7 +170,7 @@ function CreateTokenForm({ disabled, onCreated }: { disabled: boolean; onCreated
               id={expiryId}
               value={expiry}
               onChange={(e) => setExpiry(e.target.value)}
-              className="h-9 rounded-md border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="h-9 rounded-md border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring"
             >
               {EXPIRY_OPTIONS.map((o) => (
                 <option key={o.key} value={o.days ?? 'never'}>
@@ -180,7 +180,7 @@ function CreateTokenForm({ disabled, onCreated }: { disabled: boolean; onCreated
             </select>
           </div>
         </div>
-        <Button type="submit" disabled={busy || disabled || !name.trim()} className="justify-self-start">
+        <Button aria-busy={busy || undefined} type="submit" disabled={busy || disabled || !name.trim()} className="justify-self-start">
           <KeyRound /> {busy ? t('int.creating') : t('int.create')}
         </Button>
       </form>

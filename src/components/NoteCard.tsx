@@ -57,6 +57,9 @@ const isNoteDrag = (e: DragEvent<HTMLElement>) => Array.from(e.dataTransfer.type
 
 const reveal =
   'opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100'
+/** The actions row keeps its place, so it shows faintly at rest rather than as an empty strip; fully on hover or focus. */
+const dim =
+  'opacity-60 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100'
 
 export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focused, onOpen, onChange, onDeleteForever, onCopy, reorder, dragging, dropTarget, selecting, selected, onSelect, category }: NoteCardProps) {
   const { t } = useI18n()
@@ -72,14 +75,17 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
   const revealing = revealIndex !== undefined
   const noise = useMemo(() => (revealing ? cipherNoise(900) : ''), [revealing])
 
-  // Fade the bottom only when the content is actually clipped.
+  // Fade the bottom only when the content is actually clipped. The text's own height, not scrollHeight:
+  // a checkbox's tap area may reach a few pixels past the last line without anything being cut off.
   useEffect(() => {
     const el = bodyRef.current
-    if (!el) return
-    const check = () => setClipped(el.scrollHeight > el.clientHeight + 1)
+    const content = el?.firstElementChild as HTMLElement | null
+    if (!el || !content) return
+    const check = () => setClipped(content.offsetHeight > el.clientHeight + 1)
     check()
     const ro = new ResizeObserver(check)
     ro.observe(el)
+    ro.observe(content)
     return () => ro.disconnect()
   }, [note.body])
 
@@ -149,11 +155,11 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
       className={cn(
         'paper group relative cursor-pointer overflow-hidden rounded-2xl border outline-none',
         'transition-[box-shadow,opacity,translate,scale] duration-200 ease-[var(--ease-out)]',
-        'hover:-translate-y-0.5 hover:shadow-[0_1px_2px_rgb(0_0_0/0.06),0_14px_28px_-14px_rgb(0_0_0/0.3)] active:scale-[0.985] focus-visible:ring-[3px] focus-visible:ring-ring/50',
+        'hover:-translate-y-0.5 hover:shadow-[0_1px_2px_rgb(0_0_0/0.06),0_14px_28px_-14px_rgb(0_0_0/0.3)] active:scale-[0.985] focus-visible:ring-2 focus-visible:ring-ring',
         note.color === 'default' ? 'border-border' : 'border-transparent',
         lifted && 'opacity-0',
         dragging && 'opacity-40',
-        dropTarget && 'ring-[3px] ring-ring/60',
+        dropTarget && 'ring-[3px] ring-ring',
         selected && 'ring-[3px] ring-primary',
       )}
       style={style}
@@ -229,7 +235,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
         {selecting ? (
           <div className="h-2" />
         ) : (
-          <div className={cn('-ml-2 mt-1 flex h-8 items-center gap-0.5', reveal)}>
+          <div className={cn('-ml-2 mt-1 flex h-8 items-center gap-0.5', dim)}>
             <NoteActions note={note} onChange={change} onDeleteForever={() => onDeleteForever(note.id)} onCopy={() => onCopy(note)} />
           </div>
         )}

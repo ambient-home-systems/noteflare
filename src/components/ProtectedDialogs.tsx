@@ -2,11 +2,11 @@ import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Fingerprint, Lock, LockOpen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
 import { useI18n } from '@/i18n'
 import { WrongSecretError } from '@/lib/crypto'
 import { PasskeyCancelledError } from '@/lib/passkeys'
 import { useVault } from '@/lib/vault'
+import { PassphraseInput } from './PassphraseInput'
 
 /**
  * Prove it's you again to open Protected: your passphrase, or one of your passkeys. Nothing in
@@ -61,9 +61,8 @@ export function ProtectedUnlockDialog({ open, onOpenChange, onOpened }: { open: 
           <label htmlFor={`${ids}-pass`} className="sr-only">
             {t('pr.passphrase')}
           </label>
-          <Input
+          <PassphraseInput
             id={`${ids}-pass`}
-            type="password"
             autoFocus
             autoComplete="current-password"
             placeholder={t('pr.passphrase')}
@@ -76,7 +75,7 @@ export function ProtectedUnlockDialog({ open, onOpenChange, onOpened }: { open: 
               {error}
             </p>
           )}
-          <Button type="submit" disabled={!pass || busy}>
+          <Button aria-busy={busy || undefined} type="submit" disabled={!pass || busy}>
             <LockOpen /> {busy ? t('pr.checking') : t('pr.open')}
           </Button>
           {canPasskey && (

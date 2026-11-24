@@ -26,7 +26,7 @@ export function ColorPicker({ value, onChange }: { value: NoteColor; onChange: (
             aria-label={t(`color.${c}`)}
             aria-pressed={value === c}
             onClick={() => onChange(c)}
-            className="grid size-8 place-items-center rounded-full border-2 border-transparent outline-none transition-transform duration-150 hover:scale-110 focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:border-foreground/60"
+            className="grid size-8 place-items-center rounded-full border-2 border-transparent outline-none transition-transform duration-150 hover:scale-110 focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-foreground/60"
             style={{ background: colorVar(c), boxShadow: 'inset 0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent)' }}
           >
             {value === c && <Check className="size-4" />}

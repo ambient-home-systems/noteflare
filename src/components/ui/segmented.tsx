@@ -46,7 +46,7 @@ export function Segmented<T extends string>({
           aria-label={o.ariaLabel}
           onClick={() => onChange(o.value)}
           className={cn(
-            'relative flex items-center justify-center gap-1.5 rounded px-2.5 py-1 [@media(pointer:coarse)]:py-2 outline-none transition-colors duration-200 focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:size-4',
+            'relative flex items-center justify-center gap-1.5 rounded px-2.5 py-1 [@media(pointer:coarse)]:py-2 outline-none transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4',
             o.value === value ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
           )}
         >

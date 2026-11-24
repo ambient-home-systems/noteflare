@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Toaster } from '@/components/ui/sonner'
+import { ConfirmHost } from '@/components/ConfirmDialog'
 import { VaultProvider, useVault } from '@/lib/vault'
 import { I18nProvider, useI18n } from '@/i18n'
 import { AccessSetupScreen, UnlockScreen } from '@/components/UnlockScreen'
@@ -47,6 +48,27 @@ function Gate() {
   return <UnlockScreen />
 }
 
+/** The first thing Tab reaches once the notebook is open: past the header, straight to the notes. */
+function SkipLink() {
+  const { t } = useI18n()
+  const { status } = useVault()
+  if (status !== 'unlocked') return null
+  return (
+    <a
+      href="#main"
+      onClick={(e) => {
+        const main = document.getElementById('main')
+        if (!main) return
+        e.preventDefault()
+        main.focus()
+      }}
+      className="sr-only rounded-md bg-primary text-sm font-medium text-primary-foreground shadow-lg outline-none focus:not-sr-only focus:fixed focus:px-4 focus:py-2.5 focus:top-3 focus:left-3 focus:z-[60] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+    >
+      {t('nav.skip')}
+    </a>
+  )
+}
+
 function Centered({ children }: { children: ReactNode }) {
   return (
     <main className="grid min-h-dvh place-items-center px-6 text-center text-muted-foreground">
@@ -58,15 +80,17 @@ function Centered({ children }: { children: ReactNode }) {
 export default function App() {
   return (
     <I18nProvider>
-      {DemoBanner && (
-        <Suspense fallback={null}>
-          <DemoBanner />
-        </Suspense>
-      )}
       <VaultProvider>
+        <SkipLink />
+        {DemoBanner && (
+          <Suspense fallback={null}>
+            <DemoBanner />
+          </Suspense>
+        )}
         <Gate />
       </VaultProvider>
       <Toaster />
+      <ConfirmHost />
     </I18nProvider>
   )
 }

@@ -7,9 +7,25 @@ import { cn } from '@/lib/utils'
 /** Where on the board you are, within the notebook that's open. Labels filter Notes. */
 export type Place = 'notes' | 'bookmarks' | 'reminders' | 'images' | 'archive' | 'trash'
 
+/**
+ * How a sidebar row is marked. 'current': the place you're in, one row at a time (a tint, and
+ * aria-current="page"). 'chosen': a choice that narrows that place, the notebook or category (a bar
+ * at its edge, lighter than the tint). Neither: an ordinary row.
+ */
+export type RowMark = 'current' | 'chosen' | undefined
+
+export const rowMarkClass = (mark: RowMark) =>
+  mark === 'current'
+    ? 'bg-primary/15 font-medium text-foreground'
+    : mark === 'chosen'
+      ? 'font-medium text-foreground hover:bg-accent before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:bg-link'
+      : 'text-foreground/80 hover:bg-accent hover:text-foreground'
+
+export const rowMarkAria = (mark: RowMark) => (mark === 'current' ? ('page' as const) : mark === 'chosen' ? ('true' as const) : undefined)
+
 /** One row of the sidebar: an icon, a name and a count. The same look for places, notebooks and categories. */
 export function SideRow({
-  active,
+  mark,
   icon,
   label,
   count,
@@ -17,7 +33,7 @@ export function SideRow({
   extra,
   muted,
 }: {
-  active: boolean
+  mark: RowMark
   icon: ReactNode
   label: string
   count?: number
@@ -30,11 +46,11 @@ export function SideRow({
       <button
         type="button"
         onClick={onClick}
-        aria-current={active ? 'page' : undefined}
+        aria-current={rowMarkAria(mark)}
         className={cn(
-          'flex h-9 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 [@media(pointer:coarse)]:h-11',
-          active ? 'bg-primary/15 font-medium text-foreground' : 'text-foreground/80 hover:bg-accent hover:text-foreground',
-          muted && !active && 'text-muted-foreground',
+          'relative flex h-9 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:h-11',
+          rowMarkClass(mark),
+          muted && !mark && 'text-muted-foreground',
         )}
       >
         <span aria-hidden className="grid size-6 shrink-0 place-items-center [&_svg]:size-4">
@@ -60,7 +76,7 @@ interface PlacesProps {
 export function PlacesNav({ active, counts, show, onPlace }: PlacesProps) {
   const { t } = useI18n()
   const row = (place: Place, icon: ReactNode, label: string) => (
-    <SideRow key={place} active={active === place} icon={icon} label={label} count={counts[place]} onClick={() => onPlace(place)} />
+    <SideRow key={place} mark={active === place ? 'current' : undefined} icon={icon} label={label} count={counts[place]} onClick={() => onPlace(place)} />
   )
   return (
     <nav aria-label={t('nav.places')} className="mb-5">
@@ -80,8 +96,8 @@ export function BinsNav({ active, counts, onPlace }: Omit<PlacesProps, 'show'>) 
   return (
     <nav aria-label={t('nav.bins')} className="mt-5 border-t pt-4">
       <ul className="grid gap-0.5">
-        <SideRow active={active === 'archive'} icon={<Archive />} label={t('nb.archive')} count={counts.archive} onClick={() => onPlace('archive')} />
-        <SideRow active={active === 'trash'} icon={<Trash2 />} label={t('nb.trash')} count={counts.trash} onClick={() => onPlace('trash')} />
+        <SideRow mark={active === 'archive' ? 'current' : undefined} icon={<Archive />} label={t('nb.archive')} count={counts.archive} onClick={() => onPlace('archive')} />
+        <SideRow mark={active === 'trash' ? 'current' : undefined} icon={<Trash2 />} label={t('nb.trash')} count={counts.trash} onClick={() => onPlace('trash')} />
       </ul>
     </nav>
   )
@@ -105,7 +121,7 @@ export function NavDrawer({ open, onOpenChange, children }: { open: boolean; onO
             <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="size-8" />
             <DialogPrimitive.Title className="flex-1 text-lg font-semibold tracking-tight">NoteFlare</DialogPrimitive.Title>
             <DialogPrimitive.Description className="sr-only">{t('nav.drawer')}</DialogPrimitive.Description>
-            <DialogPrimitive.Close className="grid size-10 place-items-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
+            <DialogPrimitive.Close className="grid size-10 place-items-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
               <X className="size-5" />
               <span className="sr-only">{t('common.close')}</span>
             </DialogPrimitive.Close>

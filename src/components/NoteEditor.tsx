@@ -1,11 +1,12 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { CloudUpload, ListChecks, Paperclip } from 'lucide-react'
 import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Segmented } from '@/components/ui/segmented'
 import { Tooltip } from '@/components/ui/tooltip'
-import { continueList, indentLines, toggleChecklist, type Edit } from '@/lib/editing'
+import { continueList, indentLines, sourceOffset, toggleChecklist, type Edit } from '@/lib/editing'
 import { isEmptyNote, toggleTask, type Note, type NotePatch } from '@/lib/notes'
 import { contentChanged, noteSize } from '@/lib/noteModel'
 import { noteDates } from '@/lib/crypto'
@@ -21,7 +22,7 @@ import { CategoryMenu } from './CategoryMenu'
 import { CategoryIcon } from './CategoryIcon'
 import type { Categories } from '@/lib/categories'
 import { ImagePlaceholder } from './ImagePlaceholder'
-import { LiveCarets, personColor } from './LiveCarets'
+import { caretPosition, LiveCarets, personColor } from './LiveCarets'
 import { useFollowNote } from '@/lib/followNote'
 import { useLiveNote, type LiveTarget } from '@/lib/live/useLiveNote'
 import type { LiveStatus, Peer } from '@/lib/live/liveDoc'
@@ -31,6 +32,7 @@ import { api, isQuotaError } from '@/lib/api'
 import { ResumeMismatchError, unfinishedHeader, UploadGate } from '@/lib/files'
 import { forgetUpload, rememberUpload, unfinishedFor, type UnfinishedUpload } from '@/lib/unfinishedUploads'
 import { cn } from '@/lib/utils'
+import { useMediaQuery } from '@/hooks/useMediaQuery'
 
 interface Props {
   note: Note | null
@@ -54,7 +56,11 @@ interface Props {
   live?: Omit<LiveTarget, 'current'> | null
 }
 
-/** Existing notes with text open in reading mode; new and empty ones open for typing. */
+/**
+ * Existing notes with text open in reading mode, as their card shows them (the card grows into the
+ * editor, and checkboxes and links work straight away); new and empty ones open for typing. A click
+ * on the text switches to editing there.
+ */
 const opensInPreview = (note: Note | null) => !!note?.body && note.version > 0
 
 export function NoteEditor({ note, transitionName, allLabels, categories, onCreateCategory, saveState, onSave, onClose, onDeleteForever, onCopy, current, conflictCopy, live: liveTarget }: Props) {
@@ -77,6 +83,9 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   }
   const bodyRef = useRef<HTMLTextAreaElement>(null)
   const titleRef = useRef<HTMLInputElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  // Phones: the toolbar keeps the everyday buttons and puts the rest in a ⋯ menu, so nothing is cut off.
+  const narrow = useMediaQuery('(max-width: 639px)')
   const fileInput = useRef<HTMLInputElement>(null)
   const attachments = useAttachments()
   const [uploads, setUploads] = useState<{ key: string; name: string; preview?: string; progress: number; controller: AbortController; gate: UploadGate; paused: boolean }[]>([])
@@ -163,6 +172,31 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
     if (readOnly) return
     setPreview(mode === 'preview')
     if (mode === 'edit') focusBody()
+  }
+
+  /**
+   * A click on the text in reading mode: start editing with the caret where the click was, the
+   * clicked line kept where it was on screen. Links, checkboxes, pictures and files keep their own
+   * click, and a drag that selected text stays a selection. The textarea is rendered and focused
+   * within the click, so phones open the keyboard.
+   */
+  const editAt = (e: MouseEvent<HTMLDivElement>) => {
+    if (readOnly || e.button !== 0) return
+    if ((e.target as HTMLElement).closest('a, input, button, label, summary, img, video, audio, [data-media]')) return
+    if (!window.getSelection()?.isCollapsed) return
+    const scroller = scrollRef.current
+    const fromTop = scroller ? e.clientY - scroller.getBoundingClientRect().top : 0
+    const at = previewOffset(e.currentTarget, e.clientX, e.clientY, draft?.body ?? '')
+    flushSync(() => setPreview(false))
+    const el = bodyRef.current
+    if (!el) return
+    const caret = at ?? el.value.length
+    el.focus({ preventScroll: true })
+    el.setSelectionRange(caret, caret)
+    if (scroller) {
+      const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+      scroller.scrollTop = top + caretPosition(el, caret).top - fromTop
+    }
   }
 
   const checklist = () => {
@@ -393,10 +427,30 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           </Button>
         </div>
 
-        {status && <p className="-mt-1 px-5 text-xs text-muted-foreground sm:hidden">{status}</p>}
+        {/* When it was saved, and the switch between reading and editing, right above the text it switches. */}
+        {(status || !readOnly) && (
+          <div className="flex min-h-8 items-center gap-3 px-5 pb-1">
+            <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground" aria-live="polite">
+              {status}
+            </p>
+            {!readOnly && (
+              <Segmented
+                className="shrink-0"
+                label={t('ed.mode')}
+                value={preview ? 'preview' : 'edit'}
+                onChange={edit}
+                options={[
+                  { value: 'edit', label: t('ed.edit') },
+                  { value: 'preview', label: t('ed.preview') },
+                ]}
+              />
+            )}
+          </div>
+        )}
         {(live.status || live.others.length > 0) && <LivePresence status={live.status} others={live.others} self={live.self} typing={live.typing} />}
 
         <div
+          ref={scrollRef}
           className="min-h-40 overflow-y-auto overscroll-contain px-5 py-2 max-sm:min-h-0 max-sm:flex-1 sm:max-h-[60vh]"
           onDragOver={(e) => {
             if (canAttach && Array.from(e.dataTransfer.types).includes('Files')) e.preventDefault()
@@ -412,13 +466,9 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           {preview ? (
             <div
               key="preview"
-              className="min-h-36 cursor-text animate-in fade-in-0 duration-200"
-              onDoubleClick={() => edit('edit')}
-              onClick={(e) => {
-                // Phones have no double-click: a tap on the text (not a link or checkbox) starts editing.
-                if (matchMedia('(pointer: coarse)').matches && !(e.target as HTMLElement).closest('a, input, button, label')) edit('edit')
-              }}
-              title={readOnly ? undefined : t('ed.doubleClick')}
+              className={cn('min-h-36 animate-in fade-in-0 duration-200', !readOnly && 'cursor-text')}
+              onClick={editAt}
+              title={readOnly ? undefined : t('ed.clickToEdit')}
             >
               {draft.body ? (
                 <NoteMarkdown source={draft.body} onToggleTask={readOnly ? undefined : (i) => change({ body: toggleTask(draft.body, i) })} />
@@ -557,17 +607,17 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           </p>
         )}
 
-        <div className="flex flex-wrap items-center gap-0.5 px-3 pb-3 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none] max-sm:border-t max-sm:border-foreground/10 max-sm:pt-2 max-sm:pb-[calc(0.75rem+env(safe-area-inset-bottom))] [html[data-keyboard=open]_&]:pb-2">
-          {!draft.trashedAt && !readOnly && <LabelMenu value={draft.labels} allLabels={allLabels} onChange={(labels) => change({ labels })} />}
-          {!draft.trashedAt && !readOnly && (
-            <CategoryMenu value={draft.category} categories={categories} onChange={(category) => change({ category })} onCreate={onCreateCategory} />
+        <div
+          className={cn(
+            'flex flex-wrap items-center gap-0.5 px-3 pb-3 max-sm:border-t max-sm:border-foreground/10 max-sm:pt-2 max-sm:pb-[calc(0.75rem+env(safe-area-inset-bottom))] [html[data-keyboard=open]_&]:pb-2',
+            // Phones: the buttons spread across the bar, like the app bar they sit in.
+            narrow && !draft.trashedAt && 'justify-between',
           )}
-          <NoteActions
-            note={draft}
-            onChange={(p) => change(p, 'trashedAt' in p || 'archived' in p)}
-            onDeleteForever={() => onDeleteForever(draft.id)}
-            onCopy={() => onCopy(draft)}
-          />
+        >
+          {!draft.trashedAt && !readOnly && <LabelMenu value={draft.labels} allLabels={allLabels} onChange={(labels) => change({ labels })} text="wide" />}
+          {!draft.trashedAt && !readOnly && (
+            <CategoryMenu value={draft.category} categories={categories} onChange={(category) => change({ category })} onCreate={onCreateCategory} text="wide" />
+          )}
           {!draft.trashedAt && !readOnly && (
             <Tooltip label={t('ed.checklist')}>
               <Button variant="ghost" size="icon-sm" aria-label={t('ed.checklist')} aria-keyshortcuts="Control+Shift+L" onClick={checklist}>
@@ -595,20 +645,15 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               />
             </>
           )}
-          {!readOnly && <Segmented
-            className="ml-1 shrink-0 max-sm:ml-auto"
-            label={t('ed.mode')}
-            value={preview ? 'preview' : 'edit'}
-            onChange={edit}
-            options={[
-              { value: 'edit', label: t('ed.edit') },
-              { value: 'preview', label: t('ed.preview') },
-            ]}
-          />}
-          <span className="ml-auto px-2 text-xs text-muted-foreground max-sm:hidden" aria-live="polite">
-            {status}
-          </span>
-          <Button variant="ghost" size="sm" className="max-sm:hidden" onClick={() => onClose(draft)}>
+          <NoteActions
+            note={draft}
+            compact={narrow}
+            onChange={(p) => change(p, 'trashedAt' in p || 'archived' in p)}
+            onDeleteForever={() => onDeleteForever(draft.id)}
+            onCopy={() => onCopy(draft)}
+          />
+          {/* Phones close with Done, at the top. */}
+          <Button variant="ghost" size="sm" className="ml-auto max-sm:hidden" onClick={() => onClose(draft)}>
             {t('common.close')}
           </Button>
         </div>
@@ -662,4 +707,25 @@ function LivePresence({ status, others, self, typing }: { status: LiveStatus | n
       {typingHere && <span className="italic">{t('live.typingDevice')}</span>}
     </div>
   )
+}
+
+/** Where in the note's Markdown a click on its rendered text (inside `root`) lands; null when it can't be told. */
+function previewOffset(root: HTMLElement, x: number, y: number, source: string): number | null {
+  const doc = document as Document & {
+    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null
+    caretRangeFromPoint?: (x: number, y: number) => Range | null
+  }
+  const pos = doc.caretPositionFromPoint?.(x, y)
+  const range = pos ? null : doc.caretRangeFromPoint?.(x, y)
+  const node = pos?.offsetNode ?? range?.startContainer
+  const offset = pos?.offset ?? range?.startOffset ?? 0
+  if (!node || node.nodeType !== Node.TEXT_NODE || !root.contains(node)) return null
+  const texts: string[] = []
+  let index = -1
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (n === node) index = texts.length
+    texts.push(n.textContent ?? '')
+  }
+  return index === -1 ? null : sourceOffset(source, texts, index, offset)
 }

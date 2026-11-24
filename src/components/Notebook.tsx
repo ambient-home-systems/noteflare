@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Archive, ArchiveRestore, Check, Circle, CircleCheck, ChevronLeft, ChevronRight, Download, FileInput, Fingerprint, FileUp, FolderTree, FolderUp, HardDrive, HardDriveDownload, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, Link2, Lock, LogOut, Menu, Moon, Pencil, Plug, Plus, RefreshCw, Rows3, Search, ShieldCheck, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, Check, Circle, CircleCheck, ChevronLeft, ChevronRight, Download, FileInput, Fingerprint, FileUp, FolderTree, FolderUp, HardDrive, HardDriveDownload, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, Link2, Lock, LogOut, Menu, Moon, Pencil, Pin, PinOff, Plug, Plus, RefreshCw, Rows3, Search, SearchX, ShieldCheck, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipProvider } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
+import { confirm } from '@/lib/confirm'
 import { useVault } from '@/lib/vault'
 import { copyNote, emptyNote, isEmptyNote, useNotes, type Note, type NotePatch } from '@/lib/notes'
 import { prefersReducedMotion, transition, VT_CLASS, vtName } from '@/lib/motion'
@@ -57,6 +58,7 @@ import { CategoryMenu } from './CategoryMenu'
 import { Bookmarks } from './Bookmarks'
 import { BookmarkDialog, type BookmarkDialogMode } from './BookmarkDialog'
 import { CaptureDialog } from './CaptureDialog'
+import { EmptyState } from './EmptyState'
 import { isBookmark, isCategory, isFiled, isNote } from '@/lib/kinds'
 import { copyBookmarkFiles, hasBookmarkFiles } from '@/lib/bookmarkSave'
 import { keepUsedAttachments } from '@/lib/keepAttachments'
@@ -349,8 +351,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement
       // Escape in the selection bar's label menu closes the menu, not select mode.
-      if (e.key === 'Escape' && selected && !editing && !el.closest('[role=menu]')) return setSelected(null)
-      if (editing || el.closest('input, textarea, [contenteditable], [role=dialog], [role=menu]')) return
+      if (e.key === 'Escape' && selected && !editing && !el.closest('[role=menu], [role=dialog], [role=alertdialog]')) return setSelected(null)
+      if (editing || el.closest('input, textarea, [contenteditable], [role=dialog], [role=alertdialog], [role=menu]')) return
       if (e.key === '/') (e.preventDefault(), searchRef.current?.focus())
       if (e.key === 'c' && !selecting && !e.metaKey && !e.ctrlKey) (e.preventDefault(), newNote())
       if (e.key === '?') (e.preventDefault(), setKeysOpen(true))
@@ -408,7 +410,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     const statuses = [own.status, prot.isOpen ? prot.store.status : null, ...shared.spaces.map((v) => v.snapshot?.status)]
     const unsaved =
       statuses.reduce((sum, s) => sum + (s ? s.pending + s.rejected.length : 0), 0) + (prot.isOpen ? 0 : await lockedProtectedPending())
-    if (unsaved && !window.confirm(t('nb.signOutUnsynced', { n: unsaved }))) return
+    if (
+      unsaved &&
+      !(await confirm({ title: t('nb.signOutTitle'), message: t('nb.signOutUnsynced', { n: unsaved }), confirmLabel: t('nb.signOut'), destructive: true }))
+    )
+      return
     await signOut()
   }
 
@@ -476,7 +482,13 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     [update, moveWithUndo, t],
   )
 
-  const deleteForever = (id: string) => {
+  /** Delete a note (or bookmark) in the trash for good, after asking: there's no undo. */
+  const deleteForever = async (id: string) => {
+    const target = store.byId.get(id)
+    if (!target) return
+    const title = target.title.trim() || t('card.untitled')
+    if (!(await confirm({ title: t('nb.deleteForeverTitle'), message: t('nb.deleteForeverConfirm', { title }), confirmLabel: t('act.deleteForever'), destructive: true })))
+      return
     transition(() => {
       setEditing((e) => (e?.id === id ? null : e))
       // Its images, thumbnails included, go once the server confirms the delete and no other note uses them.
@@ -678,10 +690,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     })
   }
   /** Take a label off every note (the notes stay), after asking. One toast undoes it. */
-  const deleteLabel = (label: string) => {
+  const deleteLabel = async (label: string) => {
     const changes = bulkLabelChanges(store.notes, label, false)
     if (!changes.length) return
-    if (!window.confirm(changes.length === 1 ? t('labels.deleteConfirmOne', { l: label }) : t('labels.deleteConfirm', { l: label, n: changes.length }))) return
+    const message = changes.length === 1 ? t('labels.deleteConfirmOne', { l: label }) : t('labels.deleteConfirm', { l: label, n: changes.length })
+    if (!(await confirm({ title: t('labels.deleteTitle'), message, confirmLabel: t('labels.delete'), destructive: true }))) return
     transition(() => {
       for (const c of changes) update(c.id, { labels: c.labels }, { immediate: true })
       setView((v) => (v.kind === 'label' && v.label === label ? { kind: 'notes' } : v))
@@ -705,10 +718,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const allPicked = selecting && picked.length === selectable.length
   const selectAll = () => setSelected(allPicked ? new Set() : new Set(selectable.map((n) => n.id)))
   /** Move the picked notes to the trash, after asking. One toast undoes the whole batch. */
-  const trashSelected = () => {
+  const trashSelected = async () => {
     const ids = picked.map((n) => n.id)
     if (!ids.length) return
-    if (!window.confirm(ids.length === 1 ? t('nb.trashSelectedConfirmOne') : t('nb.trashSelectedConfirm', { n: ids.length }))) return
+    const message = ids.length === 1 ? t('nb.trashSelectedConfirmOne') : t('nb.trashSelectedConfirm', { n: ids.length })
+    if (!(await confirm({ title: t('nb.trashSelectedTitle'), message, confirmLabel: t('nb.trashSelected') }))) return
     const trashedAt = Date.now()
     transition(() => {
       for (const id of ids) update(id, { trashedAt }, { immediate: true })
@@ -825,12 +839,12 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     setScope({ kind: 'category', id: c.id })
   }
   /** Delete a category: its notes move to its parent or out of any category, nothing is deleted. Undo puts it all back. */
-  const deleteCategory = (id: string) => {
+  const deleteCategory = async (id: string) => {
     const c = cats.byId.get(id)
     if (!c) return
     const parent = cats.parentOf(id)
     const ask = parent ? t('cat.deleteConfirmSub', { name: c.title, parent: parent.title }) : t('cat.deleteConfirm', { name: c.title })
-    if (!window.confirm(ask)) return
+    if (!(await confirm({ title: t('cat.deleteTitle'), message: ask, confirmLabel: t('cat.delete'), destructive: true }))) return
     const changes = deleteCategoryChanges(id, store.items, cats)
     for (const n of changes.notes) update(n.id, { category: n.category }, { immediate: true })
     for (const s of changes.subcategories) update(s, { parentId: undefined }, { immediate: true })
@@ -887,18 +901,46 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       },
     })
   }
-  /** Archive the picked items, or take them out of the archive when they're all in it. One toast undoes it. */
+  /**
+   * Archive the picked items, or take them out of the archive when they're all in it (as in Archive).
+   * Archiving unpins a note, as it does from its card. One toast undoes it, back to how each one was.
+   */
   const pickedAllArchived = picked.length > 0 && picked.every((n) => n.archived)
   const archiveSelected = () => {
-    const ids = picked.map((n) => n.id)
-    if (!ids.length) return
     const archived = !pickedAllArchived
+    const before = picked.filter((n) => n.archived !== archived).map((n) => ({ id: n.id, pinned: n.pinned }))
+    if (!before.length) return
     transition(() => {
-      for (const id of ids) update(id, { archived }, { immediate: true })
+      for (const b of before) update(b.id, archived && b.pinned ? { archived, pinned: false } : { archived }, { immediate: true })
       setSelected(null)
     })
-    toast(archived ? t('bm.archivedMany', { n: ids.length }) : t('bm.unarchivedMany', { n: ids.length }), {
-      action: { label: t('common.undo'), onClick: () => ids.forEach((id) => update(id, { archived: !archived }, { immediate: true })) },
+    const n = before.length
+    const message =
+      view.kind === 'bookmarks'
+        ? t(archived ? 'bm.archivedMany' : 'bm.unarchivedMany', { n })
+        : archived
+          ? n === 1 ? t('nb.archived') : t('nb.archivedMany', { n })
+          : n === 1 ? t('nb.unarchivedOne') : t('nb.unarchivedMany', { n })
+    toast(message, {
+      action: {
+        label: t('common.undo'),
+        onClick: () => transition(() => before.forEach((b) => update(b.id, b.pinned ? { archived: !archived, pinned: true } : { archived: !archived }, { immediate: true }))),
+      },
+    })
+  }
+  /** Pin the picked notes, or unpin them when they're all pinned. They stay picked. One toast undoes it. */
+  const pickedAllPinned = picked.length > 0 && picked.every((n) => n.pinned)
+  const pinSelected = () => {
+    const pinned = !pickedAllPinned
+    const ids = picked.filter((n) => n.pinned !== pinned).map((n) => n.id)
+    if (!ids.length) return
+    transition(() => {
+      for (const id of ids) update(id, { pinned }, { immediate: true })
+    })
+    const n = ids.length
+    const message = pinned ? (n === 1 ? t('nb.pinnedOne') : t('nb.pinnedMany', { n })) : n === 1 ? t('nb.unpinnedOne') : t('nb.unpinnedMany', { n })
+    toast(message, {
+      action: { label: t('common.undo'), onClick: () => transition(() => ids.forEach((id) => update(id, { pinned: !pinned }, { immediate: true }))) },
     })
   }
   /** Move the picked notes into a category (or out of any). */
@@ -912,7 +954,10 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     categories: cats,
     counts: catCounts,
     allLabel: bookmarkView ? t('bm.allBookmarks') : undefined,
+    emptyHint: bookmarkView ? t('cat.emptyHintBookmarks') : undefined,
     scope: activeScope,
+    // The trash and the images are one place for every category; Archive is a bin, like Trash.
+    scopeApplies: view.kind !== 'archive' && view.kind !== 'trash' && view.kind !== 'images',
     onScope: (sc: Scope) => {
       setDrawerOpen(false)
       setScope(sc)
@@ -970,7 +1015,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   /** Delete everything in the trash forever, after asking. Images only those notes used go too. */
   const emptyTrash = async () => {
     if (!trashed.length) return
-    if (!window.confirm(trashed.length === 1 ? t('nb.emptyTrashConfirmOne') : t('nb.emptyTrashConfirm', { n: trashed.length }))) return
+    const message = trashed.length === 1 ? t('nb.emptyTrashConfirmOne') : t('nb.emptyTrashConfirm', { n: trashed.length })
+    if (!(await confirm({ title: t('nb.emptyTrashTitle'), message, confirmLabel: t('nb.emptyTrashButton'), destructive: true }))) return
     const gone = new Set(trashed.map((n) => n.id))
     setEditing((e) => (e && gone.has(e.id) ? null : e))
     // Each note's images go once the server confirms its delete and no remaining note uses them.
@@ -1015,7 +1061,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   // Keep the active filter chip in view when the row scrolls sideways (phones, many labels).
   useEffect(() => {
     const nav = navRef.current
-    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]')
+    const active = nav?.querySelector<HTMLElement>('[aria-current]')
     if (!nav || !active) return
     const left = active.offsetLeft - nav.clientWidth / 2 + active.offsetWidth / 2
     nav.scrollTo({ left, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
@@ -1104,7 +1150,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           <a
             href={import.meta.env.BASE_URL}
             // Phones: the drawer shows the logo; the search box gets the room.
-            className="flex shrink-0 items-center gap-2.5 rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:hidden"
+            className="flex shrink-0 items-center gap-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:hidden"
             aria-label="NoteFlare"
             onClick={(e) => {
               // Home, without reloading: a reload would drop the key and lock the notebook.
@@ -1121,7 +1167,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           </a>
 
           <label className="relative mx-auto flex max-w-xl flex-1 items-center">
-            <span className="sr-only">{t('nb.searchLabel')}</span>
+            <span className="sr-only">{bookmarkView ? t('bm.searchLabel') : t('nb.searchLabel')}</span>
             <Search className="pointer-events-none absolute left-3.5 size-4 text-muted-foreground" />
             <input
               ref={searchRef}
@@ -1130,8 +1176,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => e.key === 'Escape' && (setQuery(''), e.currentTarget.blur())}
-              placeholder={t('nb.searchPlaceholder')}
-              className="h-10 w-full rounded-full bg-muted pr-9 pl-10 text-sm outline-none transition-[background-color,box-shadow] placeholder:text-muted-foreground focus:bg-surface focus:shadow-[0_0_0_1.5px_var(--ring)] [&::-webkit-search-cancel-button]:hidden"
+              placeholder={bookmarkView ? t('bm.searchPlaceholder') : t('nb.searchPlaceholder')}
+              className="h-10 w-full rounded-full bg-muted pr-9 pl-10 text-sm outline-none transition-[background-color,box-shadow] placeholder:text-muted-foreground focus:bg-surface focus:shadow-[0_0_0_2px_var(--ring)] [&::-webkit-search-cancel-button]:hidden"
             />
             {query ? (
               <button type="button" aria-label={t('nb.clearSearch')} className="absolute right-2.5 rounded-full p-1 text-muted-foreground hover:text-foreground" onClick={() => setQuery('')}>
@@ -1252,7 +1298,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                       <KeyRound /> {t('nb.changePassphrase')}
                     </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => setKeyOpen(true)}>
-                      <ShieldCheck /> {t('key.title')}
+                      <ShieldCheck /> {t('nb.yourKey')}
                     </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => setIntOpen(true)}>
                       <Plug /> {t('nb.integrations')}
@@ -1340,7 +1386,10 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       <NavDrawer open={drawerOpen} onOpenChange={setDrawerOpen}>
         {sidebarContent}
       </NavDrawer>
-      <main className="min-w-0 flex-1 pt-6 pb-32">
+      {/* Room at the bottom so the last card scrolls clear of the New note button, and of the selection bar (two rows on phones). */}
+      <main id="main" tabIndex={-1} className="min-w-0 flex-1 pt-6 pb-[calc(8.5rem+env(safe-area-inset-bottom))] outline-none">
+        {/* The rows above the notes line up with them: centred like the list, or the bookmarks, on wide screens. */}
+        <div className={cn(view.kind === 'bookmarks' ? 'mx-auto max-w-3xl' : layout === 'list' && view.kind !== 'images' && 'mx-auto max-w-2xl')}>
         {activeSpace && <SpaceBanner space={activeSpace} me={email ?? ''} onPeople={() => setMembersOf(activeSpace.id)} />}
         {inProtected && <ProtectedBanner onLock={() => pickNotebook(null)} />}
         <RejectedChanges
@@ -1365,7 +1414,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                     <DropdownMenuItem onSelect={() => setRenaming(view.label)}>
                       <Pencil /> {t('labels.rename')}
                     </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => deleteLabel(view.label)}>
+                    <DropdownMenuItem onSelect={() => void deleteLabel(view.label)}>
                       <Trash2 /> {t('labels.delete')}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
@@ -1390,6 +1439,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             {visible.length === 1 ? t('nb.resultOne') : t('nb.results', { n: visible.length })}
           </p>
         )}
+        </div>
 
         {store.loading ? (
           <Skeleton label={t('nb.decryptingNotes')} />
@@ -1405,12 +1455,20 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             onTrash={(id) => moveWithUndo(id, { trashedAt: Date.now() }, t('bm.trashed'), { trashedAt: null })}
             onCapture={() => setCaptureOpen(true)}
             onShown={setBookmarksShown}
+            onClearSearch={() => setQuery('')}
             selection={selecting ? { selected: selected!, onSelect: toggleSelected } : undefined}
           />
         ) : view.kind === 'images' ? (
           <ImageLibrary library={library} query={appliedQuery} onOpenNote={openFromLibrary} />
         ) : !visible.length ? (
-          <Empty view={view} query={appliedQuery} onNew={newNote} space={inProtected ? t('pr.empty') : activeName && t('sp.emptyNotes', { name: activeName })} readOnly={readOnly} />
+          <Empty
+            view={view}
+            query={appliedQuery}
+            onNew={newNote}
+            onClearSearch={() => setQuery('')}
+            space={inProtected ? t('pr.empty') : activeName && t('sp.emptyNotes', { name: activeName })}
+            readOnly={readOnly}
+          />
         ) : (
           <>
             {pinned.length > 0 && (
@@ -1436,36 +1494,45 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         <div
           role="toolbar"
           aria-label={t('nb.selectionBar')}
-          className="fixed inset-x-0 bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-30 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] items-center gap-1 rounded-2xl border bg-background/95 p-1.5 shadow-lg backdrop-blur-md animate-in fade-in-0 slide-in-from-bottom-2 duration-200"
+          // Phones: two rows, the count and Select all above the actions, so every action fits from 360px up.
+          className="fixed inset-x-0 bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-30 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-1 rounded-2xl border bg-background/95 p-1.5 shadow-lg backdrop-blur-md animate-in fade-in-0 slide-in-from-bottom-2 duration-200 max-sm:w-[calc(100%-1.5rem)]"
         >
-          <Tooltip label={t('nb.selectCancel')}>
-            <Button variant="ghost" size="icon-sm" aria-label={t('nb.selectCancel')} onClick={() => setSelected(null)}>
-              <X />
+          <div className="flex min-w-0 items-center gap-1 max-sm:w-full">
+            <Tooltip label={t('nb.selectCancel')}>
+              <Button variant="ghost" size="icon-sm" aria-label={t('nb.selectCancel')} onClick={() => setSelected(null)}>
+                <X />
+              </Button>
+            </Tooltip>
+            <span role="status" className="px-1 text-sm tabular-nums whitespace-nowrap max-sm:flex-1">{t('nb.selectedCount', { n: picked.length })}</span>
+            <Button variant="ghost" size="sm" onClick={selectAll}>
+              {allPicked ? t('nb.selectNone') : t('nb.selectAll')}
             </Button>
-          </Tooltip>
-          <span role="status" className="px-1 text-sm tabular-nums whitespace-nowrap">{t('nb.selectedCount', { n: picked.length })}</span>
-          <Button variant="ghost" size="sm" onClick={selectAll}>
-            {allPicked ? t('nb.selectNone') : t('nb.selectAll')}
-          </Button>
-          <LabelMenu value={commonLabels(picked)} allLabels={labels} onToggle={labelSelected} disabled={!picked.length} />
-          <CategoryMenu value={pickedCategory} categories={cats} onChange={moveSelected} onCreate={createCategory} disabled={!picked.length} />
-          {view.kind === 'bookmarks' && (
-            <>
+          </div>
+          <div className="flex items-center gap-1 max-sm:w-full max-sm:justify-between max-sm:border-t max-sm:px-1 max-sm:pt-1.5">
+            <LabelMenu value={commonLabels(picked)} allLabels={labels} onToggle={labelSelected} disabled={!picked.length} />
+            <CategoryMenu value={pickedCategory} categories={cats} onChange={moveSelected} onCreate={createCategory} disabled={!picked.length} />
+            {view.kind === 'bookmarks' ? (
               <Tooltip label={pickedAllRead ? t('bm.markUnread') : t('bm.markRead')}>
                 <Button variant="ghost" size="icon-sm" aria-label={pickedAllRead ? t('bm.markUnread') : t('bm.markRead')} disabled={!picked.length} onClick={readSelected}>
                   {pickedAllRead ? <Circle /> : <CircleCheck />}
                 </Button>
               </Tooltip>
-              <Tooltip label={pickedAllArchived ? t('bm.unarchive') : t('bm.archive')}>
-                <Button variant="ghost" size="icon-sm" aria-label={pickedAllArchived ? t('bm.unarchive') : t('bm.archive')} disabled={!picked.length} onClick={archiveSelected}>
-                  {pickedAllArchived ? <ArchiveRestore /> : <Archive />}
+            ) : (
+              <Tooltip label={pickedAllPinned ? t('act.unpin') : t('act.pin')}>
+                <Button variant="ghost" size="icon-sm" aria-label={pickedAllPinned ? t('act.unpin') : t('act.pin')} disabled={!picked.length} onClick={pinSelected}>
+                  {pickedAllPinned ? <PinOff /> : <Pin />}
                 </Button>
               </Tooltip>
-            </>
-          )}
-          <Button variant="outline" size="sm" disabled={!picked.length} onClick={trashSelected}>
-            <Trash2 /> {t('nb.trashSelected')}
-          </Button>
+            )}
+            <Tooltip label={pickedAllArchived ? t('act.unarchive') : t('act.archive')}>
+              <Button variant="ghost" size="icon-sm" aria-label={pickedAllArchived ? t('act.unarchive') : t('act.archive')} disabled={!picked.length} onClick={archiveSelected}>
+                {pickedAllArchived ? <ArchiveRestore /> : <Archive />}
+              </Button>
+            </Tooltip>
+            <Button variant="outline" size="sm" className="max-sm:aspect-square max-sm:px-0" disabled={!picked.length} onClick={() => void trashSelected()}>
+              <Trash2 /> <span className="max-sm:sr-only">{t('nb.trashSelected')}</span>
+            </Button>
+          </div>
         </div>
       )}
 
@@ -1479,7 +1546,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             'group fixed right-[calc(1.25rem+env(safe-area-inset-right))] bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-30 flex h-14 items-center gap-2 rounded-2xl bg-primary pr-5 pl-4 font-medium text-primary-foreground outline-none sm:right-[calc(2rem+env(safe-area-inset-right))] sm:bottom-[calc(2rem+env(safe-area-inset-bottom))]',
             'shadow-[0_10px_30px_-10px_color-mix(in_oklab,var(--primary)_80%,transparent)] transition-[transform,box-shadow] duration-200 ease-[var(--ease-out)]',
             'hover:-translate-y-0.5 hover:shadow-[0_14px_34px_-10px_color-mix(in_oklab,var(--flare)_70%,transparent)] active:translate-y-0 active:scale-[0.97]',
-            'focus-visible:ring-[3px] focus-visible:ring-ring/50',
+            'focus-visible:ring-2 focus-visible:ring-ring',
             isNewDraft && 'opacity-0',
             // Out of the way while typing on a phone (search box, dialogs).
             '[html[data-keyboard=open]_&]:pointer-events-none [html[data-keyboard=open]_&]:opacity-0',
@@ -1628,10 +1695,11 @@ function Chip({ active, onClick, count, title, children, icon, label }: ChipProp
         onClick={onClick}
         title={title ?? label}
         aria-label={label}
-        aria-current={active ? 'page' : undefined}
+        // A label filters Notes: the sidebar's place row is the page.
+        aria-current={active ? 'true' : undefined}
         style={active ? { viewTransitionName: 'chip-active' } : undefined}
         className={cn(
-          'relative flex h-9 items-center gap-2 rounded-full px-4 text-sm outline-none max-sm:px-3 focus-visible:ring-[3px] focus-visible:ring-ring/50 [@media(pointer:coarse)]:h-10',
+          'relative flex h-9 items-center gap-2 rounded-full px-4 text-sm outline-none max-sm:px-3 focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:h-10',
           active ? 'font-medium text-primary-foreground' : 'text-foreground/75 hover:bg-accent hover:text-foreground',
         )}
       >
@@ -1669,25 +1737,33 @@ function Skeleton({ label }: { label: string }) {
 }
 
 /** An empty board. `space` is what an empty other notebook (shared, or Protected) says instead of the welcome. */
-function Empty({ view, query, onNew, space, readOnly }: { view: View; query: string; onNew: () => void; space: string | null; readOnly: boolean }) {
+function Empty({ view, query, onNew, onClearSearch, space, readOnly }: { view: View; query: string; onNew: () => void; onClearSearch: () => void; space: string | null; readOnly: boolean }) {
   const { t } = useI18n()
-  const text = query
-    ? t('nb.emptySearch', { q: query })
-    : space && view.kind === 'notes'
-      ? space
-    : view.kind === 'archive'
-      ? t('nb.emptyArchive')
-      : view.kind === 'trash'
-        ? t('nb.emptyTrash')
-        : view.kind === 'label'
-          ? t('nb.emptyLabel')
-          : view.kind === 'reminders'
-            ? t('rem.empty')
-            : t('nb.emptyNotes')
+  if (query)
+    return (
+      <EmptyState icon={<SearchX />} title={t('nb.emptySearch', { q: query })} body={t('nb.emptySearchBody')}>
+        <Button variant="outline" onClick={onClearSearch}>
+          <X /> {t('nb.clearSearch')}
+        </Button>
+      </EmptyState>
+    )
+  if (view.kind === 'trash') return <EmptyState icon={<Trash2 />} title={t('nb.emptyTrash')} body={t('nb.emptyTrashBody')} />
+  if (view.kind === 'archive') return <EmptyState icon={<Archive />} title={t('nb.emptyArchiveTitle')} body={t('nb.emptyArchive')} />
+  if (view.kind === 'reminders') return <EmptyState icon={<Bell />} title={t('rem.emptyTitle')} body={t('rem.empty')} />
+  if (view.kind === 'label')
+    return (
+      <EmptyState icon={<Tag />} title={t('nb.emptyLabel')} body={readOnly ? undefined : t('nb.emptyLabelBody')}>
+        {!readOnly && (
+          <Button variant="outline" onClick={onNew}>
+            <Plus /> {t('nb.newNote')}
+          </Button>
+        )}
+      </EmptyState>
+    )
   return (
     <div className="mt-24 flex flex-col items-center gap-4 text-center">
-      <p className="max-w-sm text-muted-foreground">{text}</p>
-      {!query && view.kind === 'notes' && !readOnly && (
+      <p className="max-w-sm text-muted-foreground">{space || t('nb.emptyNotes')}</p>
+      {!readOnly && (
         <>
           <Button variant="outline" onClick={onNew}>
             <Plus /> {t('nb.writeFirst')}

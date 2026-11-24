@@ -15,6 +15,7 @@ import type { Note } from '@/lib/notes'
 import { cn } from '@/lib/utils'
 import { CategoryIcon } from './CategoryIcon'
 import { NOTE_DRAG_TYPE } from './NoteCard'
+import { rowMarkAria, rowMarkClass } from './Sidebar'
 
 export interface CategoryNavProps {
   categories: Categories
@@ -23,6 +24,10 @@ export interface CategoryNavProps {
   /** Names the "everything" row when the view isn't notes ("All bookmarks"). */
   allLabel?: string
   scope: Scope
+  /** Whether the category narrows the place you're in; where it doesn't (Archive, Trash, Images) no row is marked. */
+  scopeApplies?: boolean
+  /** The hint under an empty list ("Group your notes: make a category"). */
+  emptyHint?: string
   onScope: (scope: Scope) => void
   onNew: (parentId?: string) => void
   onEdit: (id: string) => void
@@ -42,7 +47,7 @@ const CATEGORY_DRAG_TYPE = 'application/x-noteflare-category'
 const sameScope = (a: Scope, b: Scope) => a.kind === b.kind && (a.kind !== 'category' || a.id === (b as { id: string }).id)
 
 /** The categories of the notebook that's open, in the sidebar (and the drawer on phones). */
-export function CategorySidebar({ categories, counts, allLabel, scope, onScope, onNew, onEdit, onDelete, readOnly, onDropNote, onReorder, onMove }: CategoryNavProps) {
+export function CategorySidebar({ categories, counts, allLabel, scope, scopeApplies = true, emptyHint, onScope, onNew, onEdit, onDelete, readOnly, onDropNote, onReorder, onMove }: CategoryNavProps) {
   const { t } = useI18n()
   /** The row a card (or a category) is being dragged over. */
   const [dropOn, setDropOn] = useState<string | null>(null)
@@ -97,17 +102,18 @@ export function CategorySidebar({ categories, counts, allLabel, scope, onScope, 
         }
       : {}
   const row = (target: Scope, content: ReactNode, count: number, menu?: Note, indent = false) => {
-    const active = sameScope(scope, target)
+    // The category is a filter on the place you're in: marked lighter than that place, never as the page.
+    const mark = scopeApplies && sameScope(scope, target) ? ('chosen' as const) : undefined
     return (
       <li className={cn('group/row relative flex items-center', dragging === keyOf(target) && 'opacity-50')} {...dropProps(target)} {...dragProps(target)}>
         <button
           type="button"
           onClick={() => onScope(target)}
-          aria-current={active ? 'page' : undefined}
+          aria-current={rowMarkAria(mark)}
           className={cn(
-            'flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg pr-9 text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 [@media(pointer:coarse)]:h-11',
+            'relative flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg pr-9 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:h-11',
             indent ? 'pl-8' : 'pl-2',
-            active ? 'bg-primary/15 font-medium text-foreground' : 'text-foreground/80 hover:bg-accent hover:text-foreground',
+            rowMarkClass(mark),
             dropOn === keyOf(target) && 'bg-primary/20 ring-2 ring-primary',
           )}
         >
@@ -185,10 +191,10 @@ export function CategorySidebar({ categories, counts, allLabel, scope, onScope, 
         <button
           type="button"
           onClick={() => onNew()}
-          className="mt-1 flex items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="mt-1 flex items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <FolderPlus className="size-4 shrink-0" />
-          {t('cat.emptyHint')}
+          {emptyHint ?? t('cat.emptyHint')}
         </button>
       )}
     </nav>

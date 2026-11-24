@@ -109,3 +109,25 @@ export function toggleChecklist(value: string, start: number, end: number): Edit
 export function applyEdit(value: string, e: Edit) {
   return value.slice(0, e.from) + e.text + value.slice(e.to)
 }
+
+/**
+ * Where in the Markdown source a click on its rendered text lands. `texts` are the rendered text
+ * pieces (DOM text nodes) in order, and the click is `offset` characters into `texts[index]`. Each
+ * piece is looked for in the source after the one before it, so repeated words map to the right
+ * place; pieces the source doesn't hold as written (escaped characters, list numbers) are skipped.
+ * Null when the clicked piece isn't in the source.
+ */
+export function sourceOffset(source: string, texts: readonly string[], index: number, offset: number): number | null {
+  let from = 0
+  for (let i = 0; i <= index && i < texts.length; i++) {
+    const text = texts[i]
+    if (!text.trim()) {
+      if (i === index) return null
+      continue
+    }
+    const at = source.indexOf(text, from)
+    if (i === index) return at === -1 ? null : at + Math.min(Math.max(offset, 0), text.length)
+    if (at !== -1) from = at + text.length
+  }
+  return null
+}
