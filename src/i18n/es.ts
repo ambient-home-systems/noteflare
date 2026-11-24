@@ -429,6 +429,7 @@ export const es: Record<MessageKey, string> = {
   'att.uploading': 'Subiendo…',
   'att.added': 'Archivo adjuntado',
   'att.tooLarge': "Ese archivo pesa más de {max}.",
+  'att.quota': 'Tu almacenamiento está lleno: esta instalación permite {limit} de adjuntos por persona. Borra los archivos que ya no necesites para hacer sitio.',
   'att.download': 'Descargar este archivo',
   'att.downloadFailed': 'No se pudo descargar el archivo. Comprueba tu conexión e inténtalo de nuevo.',
   'att.failed': 'No se pudo subir el archivo. Comprueba tu conexión e inténtalo de nuevo.',
@@ -454,6 +455,10 @@ export const es: Record<MessageKey, string> = {
   'st.warn': "El almacenamiento está cerca de los 10 GB gratuitos. Por encima, Cloudflare cobra el exceso; borra archivos grandes que ya no necesites o revisa la facturación de R2.",
   'st.partial': "Hay demasiados archivos para contarlos todos, así que el total real es mayor.",
   'st.failed': "No se pudo leer cuánto almacenamiento se usa.",
+  'st.allowance': 'Tu cupo',
+  'st.allowanceOf': '{used} de {limit}',
+  'st.allowanceNear': 'Estás cerca de tu cupo. Borra los archivos que ya no necesites para hacer sitio.',
+  'st.allowanceFull': 'Tu cupo está lleno, así que no se pueden añadir archivos nuevos. Borra los que ya no necesites para hacer sitio.',
 
   'lib.tabs': 'Imágenes o archivos',
   'lib.tabImages': 'Imágenes',

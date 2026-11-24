@@ -429,6 +429,7 @@ export const de: Record<MessageKey, string> = {
   'att.uploading': 'Wird hochgeladen…',
   'att.added': 'Datei angehängt',
   'att.tooLarge': "Diese Datei ist größer als {max}.",
+  'att.quota': 'Dein Speicher ist voll: Diese Installation erlaubt {limit} Anhänge pro Person. Lösche Dateien, die du nicht mehr brauchst.',
   'att.download': 'Diese Datei herunterladen',
   'att.downloadFailed': 'Die Datei konnte nicht heruntergeladen werden. Prüfe deine Verbindung und versuch es erneut.',
   'att.failed': 'Die Datei konnte nicht hochgeladen werden. Prüfe deine Verbindung und versuch es erneut.',
@@ -454,6 +455,10 @@ export const de: Record<MessageKey, string> = {
   'st.warn': "Der Speicher ist fast bei den kostenlosen 10 GB. Darüber berechnet Cloudflare den Rest; lösche große Dateien, die du nicht mehr brauchst, oder prüfe die R2-Abrechnung.",
   'st.partial': "Es sind zu viele Dateien, um alle zu zählen; die echte Summe ist höher.",
   'st.failed': "Der belegte Speicher konnte nicht gelesen werden.",
+  'st.allowance': 'Dein Kontingent',
+  'st.allowanceOf': '{used} von {limit}',
+  'st.allowanceNear': 'Du bist fast an deinem Kontingent. Lösche Dateien, die du nicht mehr brauchst, um Platz zu schaffen.',
+  'st.allowanceFull': 'Dein Kontingent ist aufgebraucht, daher lassen sich keine neuen Dateien hinzufügen. Lösche Dateien, die du nicht mehr brauchst.',
 
   'lib.tabs': 'Bilder oder Dateien',
   'lib.tabImages': 'Bilder',

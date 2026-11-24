@@ -429,6 +429,7 @@ export const fr: Record<MessageKey, string> = {
   'att.uploading': 'Envoi…',
   'att.added': 'Fichier joint',
   'att.tooLarge': "Ce fichier dépasse {max}.",
+  'att.quota': 'Votre espace est plein : ce déploiement autorise {limit} de pièces jointes par personne. Supprimez les fichiers dont vous n’avez plus besoin.',
   'att.download': 'Télécharger ce fichier',
   'att.downloadFailed': 'Impossible de télécharger le fichier. Vérifiez votre connexion et réessayez.',
   'att.failed': 'Impossible d’envoyer le fichier. Vérifiez votre connexion et réessayez.',
@@ -454,6 +455,10 @@ export const fr: Record<MessageKey, string> = {
   'st.warn': "Le stockage approche des 10 Go gratuits. Au-delà, Cloudflare facture le dépassement ; supprimez les gros fichiers inutiles ou vérifiez la facturation R2.",
   'st.partial': "Il y a trop de fichiers pour tous les compter : le total réel est plus élevé.",
   'st.failed': "Impossible de lire l’espace utilisé.",
+  'st.allowance': 'Votre quota',
+  'st.allowanceOf': '{used} sur {limit}',
+  'st.allowanceNear': 'Vous approchez de votre quota. Supprimez les fichiers dont vous n’avez plus besoin pour faire de la place.',
+  'st.allowanceFull': 'Votre quota est atteint : impossible d’ajouter de nouveaux fichiers. Supprimez ceux dont vous n’avez plus besoin pour faire de la place.',
 
   'lib.tabs': 'Images ou fichiers',
   'lib.tabImages': 'Images',

@@ -184,7 +184,7 @@ export interface CompleteFileBody {
 
 /** GET /storage: what the attachments use in R2. */
 export interface StorageInfo {
-  /** Bytes this user's attachments use (both formats, thumbnails included). */
+  /** Bytes this user's attachments use (both formats, thumbnails included, and files they added to shared notebooks). */
   used: number
   /** Everything in the bucket: all users' attachments and the daily backups. */
   bucket: number
@@ -192,6 +192,8 @@ export interface StorageInfo {
   freeTier: number
   /** True when there were too many objects to count them all; the numbers are then too low. */
   partial: boolean
+  /** The most each person may store (MAX_STORAGE_MB_PER_USER), in bytes; null when there's no limit. */
+  limit: number | null
 }
 
 // ---------------------------------------------------------------- bookmarks

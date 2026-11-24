@@ -427,6 +427,7 @@ export const en = {
   'att.uploading': "Uploading…",
   'att.added': "File attached",
   'att.tooLarge': "That file is larger than {max}.",
+  'att.quota': 'Your storage is full: this deployment allows {limit} of attachments each. Delete files you no longer need to make room.',
   'att.download': "Download this file",
   'att.downloadFailed': "Couldn't download the file. Check your connection and try again.",
   'att.failed': "Couldn't upload the file. Check your connection and try again.",
@@ -452,6 +453,10 @@ export const en = {
   'st.warn': "Storage is nearly at the free 10 GB. Past it, Cloudflare charges for what's over; delete large files you no longer need, or check your R2 billing.",
   'st.partial': "There are too many files to count them all, so the real total is higher.",
   'st.failed': "Couldn't read how much storage is used.",
+  'st.allowance': 'Your allowance',
+  'st.allowanceOf': '{used} of {limit}',
+  'st.allowanceNear': 'You\'re close to your allowance. Delete files you no longer need to make room.',
+  'st.allowanceFull': 'Your allowance is used up, so new files can\'t be added. Delete files you no longer need to make room.',
 
   'lib.tabs': 'Images or files',
   'lib.tabImages': 'Images',

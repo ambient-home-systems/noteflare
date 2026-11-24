@@ -24,6 +24,8 @@ export const STALE_UPLOAD_MS = 24 * 60 * 60 * 1000
 export const R2_FREE_TIER_BYTES = 10 * 1000 ** 3
 /** At most this many pages of 1000 objects are counted for the storage meter. */
 const MAX_LIST_PAGES = 20
+/** How long a person's counted usage is trusted (uploads add to it meanwhile) before R2 is listed again. */
+export const USAGE_TTL_MS = 60 * 60 * 1000
 
 export interface FileRow {
   user_id: string
@@ -36,7 +38,7 @@ export interface FileRow {
   created_at: number
 }
 
-export type Result = { status: 200 | 201 | 400 | 404 | 409 | 413 | 416; body: unknown }
+export type Result = { status: 200 | 201 | 400 | 404 | 409 | 413 | 416 | 507; body: unknown }
 
 export const objectKey = (user: string, id: string) => `${user}/${id}`
 const partsOf = (size: number) => Math.max(1, Math.ceil(size / FILE_PART_BYTES))
@@ -50,6 +52,74 @@ export function maxUploadBytes(setting: string | undefined): number {
 }
 
 const fail = (status: Result['status'], error: string, message?: string): Result => ({ status, body: { error, ...(message && { message }) } })
+
+/** MAX_STORAGE_MB_PER_USER from the environment, in bytes; null (no limit) when unset or not a positive whole number. */
+export function storageLimitBytes(setting: string | undefined): number | null {
+  const mb = Number(setting)
+  return setting && Number.isSafeInteger(mb) && mb >= 1 && mb <= 100_000_000 ? mb * 1024 * 1024 : null
+}
+
+/** Bytes of files this person added to shared notebooks (stored as the notebook's, counted as theirs). */
+async function sharedUploads(db: D1Database, user: string): Promise<number> {
+  const r = await db
+    .prepare(
+      `SELECT COALESCE(SUM(f.size), 0) AS bytes FROM space_objects o
+       JOIN files f ON f.id = o.id AND f.user_id = 'space:' || o.space_id
+       WHERE o.created_by = ?`,
+    )
+    .bind(user)
+    .first<{ bytes: number }>()
+    .catch(() => null) // before the shared-notebook tables exist
+  return r?.bytes ?? 0
+}
+
+/** Count what a person's attachments take now, and keep the count. */
+async function countUsage(db: D1Database, bucket: R2Bucket, user: string, now: number) {
+  const [own, shared] = await Promise.all([totalSize(bucket, `${user}/`), sharedUploads(db, user)])
+  const bytes = own.bytes + shared
+  await db
+    .prepare('INSERT INTO storage_usage (user_id, bytes, counted_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET bytes = excluded.bytes, counted_at = excluded.counted_at')
+    .bind(user, bytes, now)
+    .run()
+    .catch(() => {}) // before the table exists: the meter still works
+  return { bytes, partial: own.partial }
+}
+
+/** What a person's attachments take, from the kept count when it's recent enough. */
+export async function usedBytes(db: D1Database, bucket: R2Bucket, user: string, now = Date.now()): Promise<number> {
+  const kept = await db.prepare('SELECT bytes, counted_at FROM storage_usage WHERE user_id = ?').bind(user).first<{ bytes: number; counted_at: number }>()
+  if (kept && now - kept.counted_at < USAGE_TTL_MS) return kept.bytes
+  return (await countUsage(db, bucket, user, now)).bytes
+}
+
+/**
+ * Whether `size` more bytes fit under the person's limit; the refusal to send back when they don't.
+ * Counted against the uploader, also when the file goes into a shared notebook.
+ */
+export async function checkQuota(db: D1Database, bucket: R2Bucket, user: string, limit: number | null, size: number): Promise<Result | null> {
+  if (limit === null) return null
+  const used = await usedBytes(db, bucket, user)
+  if (used + size <= limit) return null
+  const mb = (n: number) => `${Math.round(n / 1024 / 1024)} MB`
+  return {
+    status: 507,
+    body: { error: 'quota_exceeded', used, limit, message: `Your attachments take ${mb(used)} of the ${mb(limit)} this deployment allows each person. Delete some to make room.` },
+  }
+}
+
+/** An upload was accepted: add it to the kept count. */
+export async function addUsage(db: D1Database, user: string, bytes: number) {
+  await db.prepare('UPDATE storage_usage SET bytes = bytes + ? WHERE user_id = ?').bind(bytes, user).run()
+}
+
+/** Something was deleted: count again next time. Never fails the delete. */
+export async function recountUsage(db: D1Database, user: string) {
+  try {
+    await db.prepare('UPDATE storage_usage SET counted_at = 0 WHERE user_id = ?').bind(user).run()
+  } catch {
+    /* before the table exists: nothing kept to correct */
+  }
+}
 
 async function row(db: D1Database, user: string, id: string) {
   return db.prepare('SELECT * FROM files WHERE user_id = ? AND id = ?').bind(user, id).first<FileRow>()
@@ -226,8 +296,8 @@ async function totalSize(bucket: R2Bucket, prefix?: string): Promise<{ bytes: nu
   return { bytes, partial: true }
 }
 
-/** GET /storage: what this user's attachments take, and the whole bucket, for the meter. */
-export async function storageInfo(bucket: R2Bucket, user: string): Promise<StorageInfo> {
-  const [mine, all] = await Promise.all([totalSize(bucket, `${user}/`), totalSize(bucket)])
-  return { used: mine.bytes, bucket: all.bytes, freeTier: R2_FREE_TIER_BYTES, partial: mine.partial || all.partial }
+/** GET /storage: what this user's attachments take (and their limit), and the whole bucket, for the meter. */
+export async function storageInfo(db: D1Database, bucket: R2Bucket, user: string, limit: number | null): Promise<StorageInfo> {
+  const [mine, all] = await Promise.all([countUsage(db, bucket, user, Date.now()), totalSize(bucket)])
+  return { used: mine.bytes, bucket: all.bytes, freeTier: R2_FREE_TIER_BYTES, partial: mine.partial || all.partial, limit }
 }

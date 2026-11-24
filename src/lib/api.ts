@@ -46,6 +46,10 @@ export class ApiError extends Error {
   }
 }
 
+/** The deployment's storage limit for each person (MAX_STORAGE_MB_PER_USER) refused an upload. */
+export const isQuotaError = (err: unknown): err is ApiError & { body: { used: number; limit: number } } =>
+  err instanceof ApiError && err.status === 507 && typeof (err.body as { limit?: unknown } | null)?.limit === 'number'
+
 /**
  * Network failures (offline) surface as a plain TypeError from fetch;
  * everything the server answered surfaces as ApiError.

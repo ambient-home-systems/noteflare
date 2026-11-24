@@ -429,6 +429,7 @@ export const vi: Record<MessageKey, string> = {
   'att.uploading': "Đang tải lên…",
   'att.added': "Đã đính kèm file",
   'att.tooLarge': "File này lớn hơn {max}.",
+  'att.quota': 'Bộ nhớ của bạn đã đầy: bản cài đặt này cho mỗi người {limit} tệp đính kèm. Xóa các tệp không cần nữa để có chỗ.',
   'att.download': "Tải file này về",
   'att.downloadFailed': "Không tải file về được. Kiểm tra mạng rồi thử lại.",
   'att.failed': "Không tải file lên được. Kiểm tra mạng rồi thử lại.",
@@ -454,6 +455,10 @@ export const vi: Record<MessageKey, string> = {
   'st.warn': "Dung lượng sắp chạm mức 10 GB miễn phí. Vượt quá, Cloudflare sẽ tính phí phần dư; hãy xóa tệp lớn không cần nữa hoặc kiểm tra hóa đơn R2.",
   'st.partial': "Có quá nhiều tệp để đếm hết, nên tổng thực tế cao hơn.",
   'st.failed': "Không đọc được dung lượng đã dùng.",
+  'st.allowance': 'Hạn mức của bạn',
+  'st.allowanceOf': '{used} trên {limit}',
+  'st.allowanceNear': 'Bạn sắp dùng hết hạn mức. Xóa các tệp không cần nữa để có chỗ.',
+  'st.allowanceFull': 'Bạn đã dùng hết hạn mức nên không thể thêm tệp mới. Xóa các tệp không cần nữa để có chỗ.',
 
   'lib.tabs': 'Ảnh hoặc file',
   'lib.tabImages': 'Ảnh',

@@ -89,11 +89,31 @@ export function StorageDialog({ open, onOpenChange, maxUploadBytes }: { open: bo
                 <dd className="text-right tabular-nums">{formatStorage(Math.max(0, info.bucket - info.used))}</dd>
               </dl>
             )}
+            {info && info.limit !== null && <Allowance used={info.used} limit={info.limit} />}
             {warn && <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{t('st.warn')}</p>}
             {info?.partial && <p className="text-xs text-muted-foreground">{t('st.partial')}</p>}
           </div>
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** Your own allowance, when the deployment sets one (MAX_STORAGE_MB_PER_USER). */
+function Allowance({ used, limit }: { used: number; limit: number }) {
+  const { t } = useI18n()
+  const share = Math.min(1, used / limit)
+  const near = share >= 0.9
+  return (
+    <div className="mt-2 grid gap-2 border-t pt-3">
+      <div className="flex items-baseline justify-between gap-2 text-sm">
+        <span className="font-medium">{t('st.allowance')}</span>
+        <span className="text-muted-foreground tabular-nums">{t('st.allowanceOf', { used: formatStorage(used), limit: formatStorage(limit) })}</span>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-foreground/10" role="meter" aria-label={t('st.allowance')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)}>
+        <div className={cn('h-full rounded-full', near ? 'bg-destructive' : 'bg-primary')} style={{ width: `${Math.max(share * 100, 1)}%` }} />
+      </div>
+      {near && <p className="text-sm text-destructive">{used >= limit ? t('st.allowanceFull') : t('st.allowanceNear')}</p>}
+    </div>
   )
 }

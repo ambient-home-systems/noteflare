@@ -9,7 +9,7 @@ import { versionInfo, type UpdateEnv } from './updates'
 import { notifyLive, notifySpace } from './live'
 import { isRateLimited, rateLimitedBody, RETRY_AFTER_S, type RateLimiter } from './rateLimit'
 import { unfurl, UnfurlError } from './unfurl'
-import { completeFile, createFile, deleteStored, getFile, maxUploadBytes, purgeStaleUploads, putPart, storageInfo } from './files'
+import { addUsage, checkQuota, completeFile, createFile, deleteStored, getFile, maxUploadBytes, purgeStaleUploads, putPart, recountUsage, storageInfo, storageLimitBytes } from './files'
 import { countShareView, publicShare, purgeShares, revokeNoteShares, sharePage, sharePageHeaders, toShareInfo, type ShareRow } from './shares'
 import {
   browserFamily,
@@ -67,6 +67,8 @@ interface Env extends AccessEnv, UpdateEnv {
   UNFURL_LIMITER?: RateLimiter
   /** Largest file, in MB before encryption (default 250). */
   MAX_UPLOAD_MB?: string
+  /** The most each person's attachments may take, in MB; unset for no limit. */
+  MAX_STORAGE_MB_PER_USER?: string
   /**
    * The hostname public links are served on (no Access application in front of it). That host
    * serves only the shared-link pages and their API; the vault never loads there. Unset: links
@@ -746,6 +748,7 @@ const notYours = (c: Ctx) => c.json({ error: 'forbidden', message: 'Only owners 
 /** Remove an attachment: yours, or a shared notebook's you can edit. */
 async function removeAttachment(c: Ctx, bucket: R2Bucket, id: string) {
   await deleteStored(c.env.DB, bucket, c.get('user'), id)
+  await recountUsage(c.env.DB, c.get('user'))
   await revokeFileSharesOf(c.env.DB, c.get('user'), id.toLowerCase()).catch(() => {})
   const space = c.get('via') === 'session' ? await spaces.spaceOfObject(c.env.DB, id, c.get('user'), true) : null
   if (space) {
@@ -771,8 +774,12 @@ api.put('/blobs/:id', needWrite, async (c) => {
   if (!size || !body) return c.json({ error: 'invalid_body', message: 'Send the encrypted attachment as the request body.' }, 400)
   const to = await uploadOwner(c)
   if (!to) return notYours(c)
+  const limit = storageLimitBytes(c.env.MAX_STORAGE_MB_PER_USER)
+  const full = await checkQuota(c.env.DB, bucket, c.get('user'), limit, size)
+  if (full) return c.json(full.body, full.status)
   await bucket.put(`${to.owner}/${id}`, body)
   if (to.space) await spaces.recordSpaceObject(c.env.DB, id, to.space, c.get('user'))
+  if (limit !== null) await addUsage(c.env.DB, c.get('user'), size)
   return c.json({ id, size }, 201)
 })
 
@@ -818,8 +825,14 @@ api.post('/files', needWrite, async (c) => {
   const body = await c.req.json().catch(() => null)
   const to = await uploadOwner(c)
   if (!to) return notYours(c)
+  // The whole file counts from the start, so a large upload can't slip past the limit part by part.
+  const limit = storageLimitBytes(c.env.MAX_STORAGE_MB_PER_USER)
+  const declared = Number.isSafeInteger((body as { size?: unknown } | null)?.size) ? (body as { size: number }).size : 0
+  const full = await checkQuota(c.env.DB, bucket, c.get('user'), limit, declared)
+  if (full) return c.json(full.body, full.status)
   const r = await createFile(c.env.DB, bucket, to.owner, maxUploadBytes(c.env.MAX_UPLOAD_MB), body)
   if (r.status === 201 && to.space) await spaces.recordSpaceObject(c.env.DB, (r.body as { id: string }).id, to.space, c.get('user'))
+  if (r.status === 201 && limit !== null) await addUsage(c.env.DB, c.get('user'), declared)
   return c.json(r.body, r.status)
 })
 
@@ -877,7 +890,7 @@ api.delete('/files/:id', needWrite, async (c) => {
 api.get('/storage', async (c) => {
   const bucket = c.env.ATTACHMENTS
   if (!bucket) return noAttachments(c)
-  return c.json(await storageInfo(bucket, c.get('user')))
+  return c.json(await storageInfo(c.env.DB, bucket, c.get('user'), storageLimitBytes(c.env.MAX_STORAGE_MB_PER_USER)))
 })
 
 // ---------- Scheduled backups ----------

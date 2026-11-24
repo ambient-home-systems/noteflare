@@ -23,6 +23,7 @@ import type { Categories } from '@/lib/categories'
 import { ImagePlaceholder } from './ImagePlaceholder'
 import { colorVar } from './noteColors'
 import { AttachmentError, formatBytes, uploadAttachment, useAttachments } from '@/lib/attachments'
+import { isQuotaError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 interface Props {
@@ -194,7 +195,13 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         toast.success(t('att.added'))
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') continue
-        toast.error(err instanceof AttachmentError ? t('att.tooLarge', { max: formatBytes(attachments.maxBytes) }) : t('att.failed'))
+        toast.error(
+          err instanceof AttachmentError
+            ? t('att.tooLarge', { max: formatBytes(attachments.maxBytes) })
+            : isQuotaError(err)
+              ? t('att.quota', { limit: formatBytes(err.body.limit) })
+              : t('att.failed'),
+        )
       } finally {
         running.current.delete(controller)
         setUploads((list) => list.filter((u) => u.key !== key))

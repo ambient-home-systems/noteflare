@@ -250,6 +250,7 @@ export const pt: Record<MessageKey, string> = {
   'att.uploading': "Enviando…",
   'att.added': "Arquivo anexado",
   'att.tooLarge': "Esse arquivo tem mais de {max}.",
+  'att.quota': 'Seu armazenamento está cheio: esta instalação permite {limit} de anexos por pessoa. Apague arquivos de que não precisa mais.',
   'att.download': "Baixar este arquivo",
   'att.downloadFailed': "Não foi possível baixar o arquivo. Verifique sua conexão e tente de novo.",
   'att.failed': "Não foi possível enviar o arquivo. Verifique sua conexão e tente de novo.",
@@ -275,6 +276,10 @@ export const pt: Record<MessageKey, string> = {
   'st.warn': "O armazenamento está perto dos 10 GB gratuitos. Acima disso, a Cloudflare cobra o excedente; apague arquivos grandes de que não precisa mais ou confira a cobrança do R2.",
   'st.partial': "Há arquivos demais para contar todos, então o total real é maior.",
   'st.failed': "Não foi possível ler quanto armazenamento está em uso.",
+  'st.allowance': 'Sua cota',
+  'st.allowanceOf': '{used} de {limit}',
+  'st.allowanceNear': 'Você está perto da sua cota. Apague arquivos de que não precisa mais para abrir espaço.',
+  'st.allowanceFull': 'Sua cota acabou, então não dá para adicionar arquivos novos. Apague os de que não precisa mais para abrir espaço.',
 
   'lib.tabs': 'Imagens ou arquivos',
   'lib.tabImages': 'Imagens',
