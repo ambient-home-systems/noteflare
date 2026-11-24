@@ -1294,7 +1294,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                       <KeyRound /> {t('nb.changePassphrase')}
                     </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => setKeyOpen(true)}>
-                      <ShieldCheck /> {t('key.title')}
+                      <ShieldCheck /> {t('nb.yourKey')}
                     </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => setIntOpen(true)}>
                       <Plug /> {t('nb.integrations')}

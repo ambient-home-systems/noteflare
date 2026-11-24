@@ -79,8 +79,9 @@ function ErrorText({ children }: { children: ReactNode }) {
   )
 }
 
-function messageOf(e: unknown) {
-  if (e instanceof WrongSecretError) return translate('unlock.wrongSecret')
+/** What went wrong, in words; `mode` says which secret was typed: the passphrase or the recovery code. */
+function messageOf(e: unknown, mode: 'pass' | 'recover' = 'pass') {
+  if (e instanceof WrongSecretError) return translate(mode === 'recover' ? 'unlock.wrongRecoveryCode' : 'unlock.wrongPassphrase')
   if (e instanceof UnsafeKdfError) return translate('unlock.unsafeKdf')
   // fetch fails with a TypeError when the network is down; ApiError is the server answering with an error.
   if (e instanceof TypeError || e instanceof ApiError) return translate('unlock.networkError')
@@ -328,7 +329,7 @@ function LockedFlow() {
         await recover(code, next)
       }
     } catch (err) {
-      setError(err instanceof InputError ? err.message : messageOf(err))
+      setError(err instanceof InputError ? err.message : messageOf(err, mode))
       setBusy(false)
     }
   }
