@@ -30,7 +30,10 @@ import {
 } from './crypto'
 import { downloadFile } from './exportNotes'
 import { withAnyKey, type SpaceTarget } from './keyring'
+import { serviceWorkerSink, type FileSink } from './swDownload'
 
+/** Without a save picker, files from this size are streamed to disk through the service worker rather than built in memory. */
+export const STREAM_SAVE_BYTES = 32 * 1024 * 1024
 /** Files up to this size (encrypted) are kept on the device once shown or uploaded; larger ones never are. */
 export const MAX_CACHED_FILE_BYTES = 20 * 1024 * 1024
 const RETRY_DELAYS = [1000, 3000, 8000]
@@ -361,24 +364,27 @@ export async function saveFile(
       writable = null // not allowed here (a sandboxed frame, say): fall back
     }
   }
+  let sink: FileSink | null = writable
   try {
     const res = await api.getFile(id, { signal: opts.signal })
     const f = await open(dek, id, res.headers.get('X-File-Key'), res.headers.get('X-File-Header'))
     if (!res.body) throw new FileFormatError('truncated')
+    // No picker (Firefox, Safari): a large file streams to disk through the service worker where it can.
+    if (!sink && f.header.size >= STREAM_SAVE_BYTES) sink = await serviceWorkerSink(cleanFileName(f.header.name, suggestedName), f.header.size).catch(() => null)
     let done = 0
     const blobs: Blob[] = []
     for await (const chunk of decryptFileStream(f.key, id, f.header, res.body)) {
-      if (writable) await writable.write(chunk)
+      if (sink) await sink.write(chunk)
       else blobs.push(new Blob([chunk]))
       done += chunk.length
       opts.onProgress?.(f.header.size ? done / f.header.size : 1)
     }
-    if (writable) await writable.close()
+    if (sink) await sink.close()
     // Always a download with a neutral type: a decrypted file never opens inside the app's origin.
     else downloadFile(cleanFileName(f.header.name, suggestedName), new Blob(blobs), 'application/octet-stream')
     return true
   } catch (err) {
-    await writable?.abort().catch(() => {})
+    await sink?.abort().catch(() => {})
     throw err
   }
 }

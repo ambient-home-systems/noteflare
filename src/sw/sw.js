@@ -8,6 +8,8 @@
  * - /api is never touched here. Notes are cached by the app itself, encrypted, in IndexedDB.
  * - A new version installs in the background and waits. The app asks the user to reload,
  *   then sends SKIP_WAITING, so a page never runs against assets from another version.
+ * - Saving a large file where there's no save picker: the page sends the decrypted chunks here
+ *   and this worker answers /__download/<id> with them as a stream (see src/lib/swDownload.ts).
  *
  * The version and precache list are filled in at build time (see vite.config.ts).
  */
@@ -47,15 +49,72 @@ self.addEventListener('activate', (event) => {
   )
 })
 
+/** Downloads the page has announced and not yet started: id → the stream and what to call it. */
+const downloads = new Map()
+
 self.addEventListener('message', (event) => {
   if (event.data === 'SKIP_WAITING') self.skipWaiting()
+  if (event.data?.type === 'download' && event.ports[0]) announceDownload(event.data, event.ports[0])
 })
+
+function announceDownload({ id, name, size }, port) {
+  if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) return
+  const stream = new ReadableStream(
+    {
+      start(controller) {
+        port.onmessage = ({ data }) => {
+          if (data === 'end') {
+            controller.close()
+            port.close()
+          } else if (data === 'abort') {
+            controller.error(new Error('The download was stopped'))
+            port.close()
+          } else if (data instanceof ArrayBuffer) controller.enqueue(new Uint8Array(data))
+        }
+      },
+      // Ask the page for one chunk at a time, so neither side holds more than that.
+      pull() {
+        port.postMessage('pull')
+      },
+      cancel() {
+        port.postMessage('cancel')
+        port.close()
+      },
+    },
+    { highWaterMark: 1 },
+  )
+  downloads.set(id, { stream, name: typeof name === 'string' ? name : 'download', size: Number.isSafeInteger(size) ? size : null })
+  // Not started within a minute: forget it.
+  setTimeout(() => downloads.delete(id), 60_000)
+  port.postMessage('ready')
+}
+
+/** The stream for a download, once; a decrypted file is always a download, never shown in the app's origin. */
+function startDownload(id) {
+  const d = downloads.get(id)
+  downloads.delete(id)
+  if (!d) return new Response('Not found', { status: 404 })
+  const ascii = d.name.replace(/[^\x20-\x7e]|["\\]/g, '_')
+  return new Response(d.stream, {
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(d.name)}`,
+      ...(d.size !== null && { 'Content-Length': String(d.size) }),
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-store',
+    },
+  })
+}
 
 self.addEventListener('fetch', (event) => {
   const req = event.request
   if (req.method !== 'GET') return
   const url = new URL(req.url)
   if (url.origin !== self.location.origin) return
+  if (url.pathname.startsWith('/__download/')) {
+    event.respondWith(startDownload(url.pathname.slice('/__download/'.length)))
+    return
+  }
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/s/') || url.pathname.startsWith('/f/') || url.pathname.startsWith('/cdn-cgi/')) return
 
   if (req.mode === 'navigate') {

@@ -1124,6 +1124,9 @@ app.get('/f/:id/data', async (c) => {
 app.route('/api/v1', api)
 app.route('/api', api)
 app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404))
+// Answered by the app's service worker only (streamed saves, src/lib/swDownload.ts). Reaching the
+// server means no worker took it: say so, rather than loading the app in the hidden frame.
+app.all('/__download/*', (c) => c.text('Not found', 404))
 
 // Everything else is the app itself (the Worker runs first for every path, so the share host
 // above can refuse it). Without an ASSETS binding (tests), there is nothing to serve.

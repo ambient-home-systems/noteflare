@@ -388,11 +388,26 @@ function isAnimatedWebp(bytes: Uint8Array) {
   return bytes.length > 20 && tag(0) === 'RIFF' && tag(8) === 'WEBP' && tag(12) === 'VP8X' && (bytes[20] & 0x02) !== 0
 }
 
+/**
+ * True for an AVIF image sequence: its `ftyp` box names the `avis` brand, as the major brand or a
+ * compatible one. A still AVIF says `avif` only.
+ */
+function isAnimatedAvif(bytes: Uint8Array) {
+  const tag = (at: number) => String.fromCharCode(...bytes.subarray(at, at + 4))
+  if (bytes.length < 16 || tag(4) !== 'ftyp') return false
+  const size = Math.min(bytes.length, ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0)
+  if (tag(8) === 'avis') return true
+  // After the major brand (8) and its version (12): the compatible brands, four bytes each.
+  for (let at = 16; at + 4 <= size; at += 4) if (tag(at) === 'avis') return true
+  return false
+}
+
 /** Whether the start of an image file shows it has more than one frame. Exported for tests. */
 export function isAnimatedImage(type: string, head: Uint8Array) {
   if (type === 'image/gif') return isAnimatedGif(head)
   if (type === 'image/png') return isApng(head)
   if (type === 'image/webp') return isAnimatedWebp(head)
+  if (type === 'image/avif') return isAnimatedAvif(head)
   return false
 }
 
