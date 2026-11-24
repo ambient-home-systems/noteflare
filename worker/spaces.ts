@@ -465,3 +465,48 @@ export async function backupSpaces(db: D1Database, user: string): Promise<Spaces
   }
   return { spacesFor: user, identity: { publicKey: identity.public_key, wrappedPrivate: identity.wrapped_private }, spaces }
 }
+
+// ---------------------------------------------------------------- attachments
+
+/** Who owns a shared notebook's stored attachments, in `files` and in R2 keys. */
+export const spaceOwner = (spaceId: string) => `space:${spaceId.toLowerCase()}`
+
+/** You may add or remove attachments in this notebook (an owner or editor). */
+export async function canWriteSpace(db: D1Database, spaceId: string, user: string) {
+  const m = await membership(db, spaceId, user)
+  return !!m && m.role !== 'viewer'
+}
+
+/** The shared notebook a stored attachment belongs to, when you're in it and may `write` (or just read). */
+export async function spaceOfObject(db: D1Database, id: string, user: string, write = false): Promise<string | null> {
+  let row: { space_id: string } | null = null
+  try {
+    row = await db.prepare('SELECT space_id FROM space_objects WHERE id = ?').bind(id.toLowerCase()).first<{ space_id: string }>()
+  } catch {
+    return null // before the migration that adds the table
+  }
+  if (!row) return null
+  const m = await membership(db, row.space_id, user)
+  return m && (!write || m.role !== 'viewer') ? row.space_id : null
+}
+
+export async function recordSpaceObject(db: D1Database, id: string, spaceId: string, user: string) {
+  await db
+    .prepare('INSERT INTO space_objects (id, space_id, created_by, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING')
+    .bind(id.toLowerCase(), spaceId.toLowerCase(), user, Date.now())
+    .run()
+}
+
+/** The ids of everything stored for a notebook, to remove them with it. */
+export async function spaceObjects(db: D1Database, spaceId: string): Promise<string[]> {
+  const { results } = await db
+    .prepare('SELECT id FROM space_objects WHERE space_id = ?')
+    .bind(spaceId.toLowerCase())
+    .all<{ id: string }>()
+    .catch(() => ({ results: [] as { id: string }[] }))
+  return (results ?? []).map((r) => r.id)
+}
+
+export async function forgetSpaceObjects(db: D1Database, ids: string[]) {
+  if (ids.length) await db.batch(ids.map((id) => db.prepare('DELETE FROM space_objects WHERE id = ?').bind(id)))
+}

@@ -29,6 +29,7 @@ import {
   type FileHeader,
 } from './crypto'
 import { downloadFile } from './exportNotes'
+import { withAnyKey, type SpaceTarget } from './keyring'
 
 /** Files up to this size (encrypted) are kept on the device once shown or uploaded; larger ones never are. */
 export const MAX_CACHED_FILE_BYTES = 20 * 1024 * 1024
@@ -68,10 +69,12 @@ export interface UploadedFile {
 export async function uploadFile(
   dek: CryptoKey,
   file: Blob,
-  opts: { name?: string; type?: string; onProgress?: (fraction: number) => void; signal?: AbortSignal } = {},
+  opts: { name?: string; type?: string; onProgress?: (fraction: number) => void; signal?: AbortSignal; space?: SpaceTarget } = {},
   deps: Partial<FileUploadDeps> = {},
 ): Promise<UploadedFile> {
   const d = { ...uploadDefaults(), ...deps }
+  // In a shared notebook: stored as the notebook's, its key wrapped by the notebook's key.
+  const space = opts.space?.id
   const id = crypto.randomUUID()
   const { key, raw } = await createFileKey()
   const header: FileHeader = {
@@ -80,11 +83,11 @@ export async function uploadFile(
     size: file.size,
     chunk: FILE_CHUNK_BYTES,
   }
-  const wrapped = await wrapFileKey(dek, id, raw)
+  const wrapped = await wrapFileKey(opts.space?.key ?? dek, id, raw)
   const sealed = await encryptFileHeader(key, id, header)
   const total = encryptedSize(file.size, header.chunk)
   if (opts.signal?.aborted) throw aborted()
-  const { partSize } = await d.createFile({ id, size: total, key: wrapped, header: sealed })
+  const { partSize } = await d.createFile({ id, size: total, key: wrapped, header: sealed }, space)
   // A small file is kept on the device as it is sent, so it shows offline without a download.
   const kept: Uint8Array[] | null = total <= MAX_CACHED_FILE_BYTES ? [] : null
   try {
@@ -95,6 +98,7 @@ export async function uploadFile(
         if (opts.signal?.aborted) throw aborted()
         try {
           const part = await d.putFilePart(id, n, bytes, {
+            space,
             signal: opts.signal,
             onProgress: (f) => opts.onProgress?.((sent + f * bytes.length) / total),
           })
@@ -132,7 +136,7 @@ export async function uploadFile(
         }
       }
     }
-    await d.completeFile(id, parts)
+    await d.completeFile(id, parts, space)
     if (kept) await d.cache.put(id, pack(wrapped, sealed, kept), 'full')
     return { id, header }
   } catch (err) {
@@ -172,7 +176,8 @@ async function open(dek: CryptoKey, id: string, wrapped: string | null, sealed: 
   if (!wrapped || !sealed) throw new FileFormatError('header')
   let key: CryptoKey
   try {
-    key = await unwrapFileKey(dek, id, wrapped)
+    // Your data key, or a shared notebook's (current or older) for its files.
+    key = await withAnyKey(dek, (k) => unwrapFileKey(k, id, wrapped))
   } catch {
     throw new FileFormatError('header')
   }

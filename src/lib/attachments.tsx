@@ -31,6 +31,7 @@ import { blobCache, type BlobCache, type BlobKind } from './blobCache'
 import { decryptBlob, encryptBlob, FileFormatError, type AttachmentFile as StoredFile } from './crypto'
 import { downloadFile } from './exportNotes'
 import { cleanFileName, loadFile, saveFile, uploadFile, type FileLoadDeps } from './files'
+import { withAnyKey, type SpaceTarget } from './keyring'
 import { imageAlt } from './importMarkdown'
 import { prefersReducedMotion } from './motion'
 import { cn } from './utils'
@@ -204,12 +205,13 @@ export async function loadAttachment(dek: CryptoKey, ref: string | AttachmentRef
   const cached = await blobCache.get(id)
   if (cached) {
     try {
-      return await decryptBlob(dek, id, cached)
+      return await withAnyKey(dek, (k) => decryptBlob(k, id, cached))
     } catch {
       await blobCache.delete([id])
     }
   }
-  return decryptBlob(dek, id, await api.getBlob(id))
+  const blob = await api.getBlob(id)
+  return withAnyKey(dek, (k) => decryptBlob(k, id, blob))
 }
 
 export type { ImageFailure }
@@ -252,7 +254,7 @@ export async function loadImage(
   const open = async (blob: Uint8Array) => {
     let image: Attachment
     try {
-      image = await decryptBlob(dek, id, blob)
+      image = await withAnyKey(dek, (k) => decryptBlob(k, id, blob))
     } catch {
       throw new ImageLoadError('undecryptable')
     }
@@ -500,7 +502,7 @@ export interface UploadDeps {
 export async function uploadAttachment(
   dek: CryptoKey,
   file: File,
-  opts?: { onProgress?: (fraction: number) => void; signal?: AbortSignal; maxBytes?: number },
+  opts?: { onProgress?: (fraction: number) => void; signal?: AbortSignal; maxBytes?: number; space?: SpaceTarget },
   deps: Partial<UploadDeps> = {},
 ): Promise<string> {
   const {
@@ -520,15 +522,17 @@ export async function uploadAttachment(
   const aborted = () => new DOMException('Aborted', 'AbortError')
   const remove = (blobId: string) => void deleteBlob(blobId).catch(() => {})
 
-  const { id } = await upload(dek, file, { name: file.name, type: file.type || 'application/octet-stream', onProgress: opts?.onProgress, signal: opts?.signal })
+  const space = opts?.space
+  const { id } = await upload(dek, file, { name: file.name, type: file.type || 'application/octet-stream', onProgress: opts?.onProgress, signal: opts?.signal, space })
   if (!inline) return `[${label(file.name) || 'file'} (${formatBytes(file.size)})](${attachmentUrl(id, undefined, undefined, { v2: true })})`
 
   let thumbId: string | undefined
   if (info.thumb) {
     const candidate = crypto.randomUUID()
     try {
-      const small = await encryptBlob(dek, candidate, info.thumb.bytes, info.thumb.type)
-      await putBlob(candidate, small, opts?.signal ? { signal: opts.signal } : undefined)
+      // In a shared notebook the small version is the notebook's too, under its key.
+      const small = await encryptBlob(space?.key ?? dek, candidate, info.thumb.bytes, info.thumb.type)
+      await putBlob(candidate, small, opts?.signal || space ? { signal: opts?.signal, space: space?.id } : undefined)
       await cache.put(candidate, small, 'thumb')
       thumbId = candidate
     } catch {
@@ -546,6 +550,25 @@ export async function uploadAttachment(
   return `![${imageAlt(file.name)}](${attachmentUrl(id, info.size, thumbId, { v2: true, motion })})`
 }
 
+/**
+ * Copy a note's attachments into another notebook's storage: a shared notebook's (`space`), or
+ * yours when it's undefined. Each is decrypted and uploaded again under the other key, with new
+ * small versions. Returns the body with its links pointing at the copies; the originals stay
+ * with the note they came from. Throws if one can't be copied (nothing half-moved is saved).
+ */
+export async function copyAttachments(dek: CryptoKey, body: string, space: SpaceTarget | undefined, maxBytes?: number): Promise<string> {
+  const links = new Map<string, string>()
+  for (const ref of attachmentRefs(body)) {
+    const a = await loadAttachment(dek, ref)
+    const file = new File([a.bytes], a.file?.name || ref.id, { type: a.file?.type || a.type })
+    const markdown = await uploadAttachment(dek, file, { space, maxBytes })
+    const url = /\]\(([^()\s]+)\)$/.exec(markdown)?.[1]
+    if (!url) throw new Error('No link for the copy')
+    links.set(ref.id, url)
+  }
+  return rewriteAttachments(body, (id) => links.get(id))
+}
+
 /** Best-effort removal of attachments that no note refers to any more, from the server and this device. Either format. */
 export function deleteAttachments(ids: string[], deps: { deleteBlob: (id: string) => Promise<void>; cache: Pick<BlobCache, 'delete'> } = { deleteBlob: api.deleteBlob, cache: blobCache }) {
   void deps.cache.delete(ids)
@@ -559,6 +582,8 @@ export function deleteAttachments(ids: string[], deps: { deleteBlob: (id: string
 // ---------------------------------------------------------------- React
 
 export interface AttachmentsState {
+  /** In a shared notebook: uploads are the notebook's, under its key. */
+  space?: SpaceTarget
   dek: CryptoKey
   /** False when the deployment has no attachment storage: existing links still render if they can. */
   enabled: boolean

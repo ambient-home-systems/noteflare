@@ -38,7 +38,7 @@ import { intoOwnNotes, type RestoredSpace } from '@/lib/spaceBackup'
 import type { SpaceView } from '@/lib/sync/spaces'
 import { IntegrationsDialog } from './IntegrationsDialog'
 import { BackupDialog } from './BackupDialog'
-import { AttachmentsContext, clearAttachments, itemBlobIds, uploadAttachment } from '@/lib/attachments'
+import { AttachmentsContext, attachmentRefs, clearAttachments, copyAttachments, itemBlobIds, uploadAttachment } from '@/lib/attachments'
 import { SaveIndicator, useSyncLabel } from './SaveIndicator'
 import { AboutDialog, type AboutTab } from './AboutDialog'
 import { ShortcutsDialog } from './ShortcutsDialog'
@@ -140,7 +140,12 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     [activeSpace?.id, activeName, email, readOnly], // eslint-disable-line react-hooks/exhaustive-deps
   )
   // Attachments live in your own storage, under your key: not in shared notebooks yet.
-  const attachmentsState = useMemo(() => ({ dek, enabled: attachments && !activeSpace, maxBytes: maxUploadBytes }), [dek, attachments, maxUploadBytes, !activeSpace]) // eslint-disable-line react-hooks/exhaustive-deps
+  // In a shared notebook, attachments are the notebook's: stored as its, under its key.
+  const spaceTarget = activeSpace ? (shared.manager?.uploadTarget(activeSpace.id) ?? undefined) : undefined
+  const attachmentsState = useMemo(
+    () => ({ dek, enabled: attachments, maxBytes: maxUploadBytes, space: spaceTarget }),
+    [dek, attachments, maxUploadBytes, spaceTarget?.id, spaceTarget?.key], // eslint-disable-line react-hooks/exhaustive-deps
+  )
   const [spaceDialog, setSpaceDialog] = useState<SpaceDialogMode>(null)
   const [membersOf, setMembersOf] = useState<string | null>(null)
   const [layout, setLayoutState] = useState<Layout>(readLayout)
@@ -260,7 +265,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     [ownLibrary],
   )
   // Public file links: not from Protected (its notes are never public).
-  const canShareFiles = attachmentsState.enabled && !inProtected && import.meta.env.VITE_DEMO !== '1'
+  // Public file links are for your own files: not Protected's, and not a shared notebook's.
+  const canShareFiles = attachmentsState.enabled && !inProtected && !activeSpace && import.meta.env.VITE_DEMO !== '1'
   const showLibrary = attachmentsState.enabled || library.images.length + library.files.length > 0
 
   const visible = useMemo(() => {
@@ -517,14 +523,25 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   }
 
   /** Move a note to another notebook. Into or out of a shared notebook: a copy there, the original to this one's trash. One toast undoes it. */
-  const moveNote = (note: Note, target: string | null) => {
+  const moveNote = async (note: Note, target: string | null) => {
     if (notebookId === null && target === PROTECTED) return void moveAcross(note, 'protected')
     if (notebookId === PROTECTED && target === null) return void moveAcross(note, 'notes')
-    // The others in a shared notebook can't open your attachments.
-    if (itemBlobIds(note).length) return void toast.error(t('sp.moveAttachments'))
     const dest = target === null ? own : target === PROTECTED ? null : shared.manager?.engine(target)
     if (!dest) return
     const { category: _, ...moved } = { ...copyNote(note), createdAt: note.createdAt }
+    // Its images and files are copied first, encrypted for the notebook it goes to: the others
+    // there couldn't open yours (and you keep the originals until the note leaves the trash).
+    if (attachmentRefs(note.body).length) {
+      const into = target === null ? undefined : (shared.manager?.uploadTarget(target) ?? null)
+      if (into === null) return
+      const copying = toast.loading(t('sp.copyingFiles'))
+      try {
+        moved.body = await copyAttachments(dek, note.body, into, maxUploadBytes)
+      } catch {
+        return void toast.error(t('sp.copyFailed'), { id: copying })
+      }
+      toast.dismiss(copying)
+    }
     const sourceUpdate = update
     const trashedAt = Date.now()
     transition(() => {

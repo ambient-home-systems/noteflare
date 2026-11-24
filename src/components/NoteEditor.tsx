@@ -176,6 +176,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
       try {
         if (controller.signal.aborted) continue
         const markdown = await uploadAttachment(attachments.dek, file, {
+          space: attachments.space,
           maxBytes: attachments.maxBytes,
           signal: controller.signal,
           onProgress: (progress) => setUploads((list) => list.map((u) => (u.key === key ? { ...u, progress } : u))),

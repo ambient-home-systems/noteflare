@@ -5,6 +5,7 @@
  * always display, and nothing from the site ever runs: it's only ever drawn from a blob URL.
  */
 import type { UnfurlResult } from '../../shared/types'
+import type { SpaceTarget } from './keyring'
 import { api } from './api'
 import { blobCache } from './blobCache'
 import { hostOf, isBookmark } from './bookmarks'
@@ -53,14 +54,15 @@ export async function iconToPng(icon: NonNullable<UnfurlResult['icon']>): Promis
 }
 
 /** Encrypt and store a site's icon; returns its id, or undefined when it couldn't be kept. Never throws. */
-export async function storeIcon(dek: CryptoKey, icon: UnfurlResult['icon']): Promise<string | undefined> {
+export async function storeIcon(dek: CryptoKey, icon: UnfurlResult['icon'], space?: SpaceTarget): Promise<string | undefined> {
   if (!icon) return undefined
   try {
     const png = await iconToPng(icon)
     if (!png) return undefined
     const id = crypto.randomUUID()
-    const blob = await encryptBlob(dek, id, png, 'image/png')
-    await api.putBlob(id, blob)
+    // In a shared notebook the icon is the notebook's, under its key, so everyone in it sees it.
+    const blob = await encryptBlob(space?.key ?? dek, id, png, 'image/png')
+    await api.putBlob(id, blob, space ? { space: space.id } : undefined)
     await blobCache.put(id, blob, 'thumb') // small, and shown in every list: always kept on the device
     return id
   } catch {

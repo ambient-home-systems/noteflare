@@ -139,3 +139,35 @@ describe('uploading a file in parts', () => {
     expect(dropped).toEqual([id])
   })
 })
+
+describe('files in shared notebooks', () => {
+  it('go up under the notebook’s key, to the notebook, and open with that key from the keyring', async () => {
+    const { setOtherKeys } = await import('../src/lib/keyring')
+    const mine = await dek()
+    const spaceKey = await dek()
+    const older = await dek()
+    const s = server(1 << 20)
+    const seen: (string | undefined)[] = []
+    const deps = {
+      ...s.deps,
+      createFile: async (body: CreateFileBody, space?: string) => (seen.push(space), s.deps.createFile(body)),
+      putFilePart: async (id: string, n: number, data: Uint8Array, opts?: { space?: string }) => (seen.push(opts?.space), s.deps.putFilePart(id, n, data)),
+      completeFile: async (id: string, parts: FilePart[], space?: string) => (seen.push(space), s.deps.completeFile(id, parts)),
+    }
+    const plain = bytes(5000)
+    const { id } = await uploadFile(mine, new Blob([plain]), { name: 'a.bin', space: { id: 'sp-1', key: spaceKey } }, deps)
+    expect(seen).toEqual(['sp-1', 'sp-1', 'sp-1'])
+
+    const noCache = { get: async () => undefined, put: async () => {}, delete: async () => {} }
+    // Your own key alone can't open it.
+    await expect(loadFile(mine, id, { getFile: s.getFile, cache: noCache })).rejects.toBeInstanceOf(FileFormatError)
+    // With the notebook's keys registered (an older one first), it opens.
+    const stop = setOtherKeys(() => [older, spaceKey])
+    try {
+      expect((await loadFile(mine, id, { getFile: s.getFile, cache: noCache })).bytes).toEqual(plain)
+    } finally {
+      stop()
+    }
+    await expect(loadFile(mine, id, { getFile: s.getFile, cache: noCache })).rejects.toBeInstanceOf(FileFormatError)
+  })
+})

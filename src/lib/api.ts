@@ -81,7 +81,12 @@ async function raw(path: string, init?: RequestInit): Promise<Response> {
   return res
 }
 
+/** The query that puts an upload in a shared notebook. */
+const inSpace = (space: string | undefined) => (space ? `?space=${encodeURIComponent(space)}` : '')
+
 export interface PutBlobOptions {
+  /** Upload into this shared notebook. */
+  space?: string
   onProgress?: (fraction: number) => void
   signal?: AbortSignal
 }
@@ -191,20 +196,22 @@ export const api = {
   revokeToken: (id: string) => req<void>(`/tokens/${id}`, { method: 'DELETE' }),
   putBlob: (id: string, data: Uint8Array<ArrayBuffer>, opts?: PutBlobOptions) =>
     opts
-      ? putWithProgress(`/blobs/${id}`, data, opts).then(() => undefined)
+      ? putWithProgress(`/blobs/${id}${inSpace(opts.space)}`, data, opts).then(() => undefined)
       : raw(`/blobs/${id}`, { method: 'PUT', body: data, headers: { 'Content-Type': 'application/octet-stream' } }).then(() => undefined),
   getBlob: (id: string) => raw(`/blobs/${id}`).then(async (res) => new Uint8Array(await res.arrayBuffer())),
   listBackups: () => req<{ backups: { date: string; size: number }[] }>('/backups').then((r) => r.backups),
   getBackup: (date: string) => raw(`/backups/${date}`).then((res) => res.text()),
   deleteBlob: (id: string) => raw(`/blobs/${id}`, { method: 'DELETE' }).then(() => undefined),
   // Files (attachment format v2): uploaded in parts, read as a stream.
-  createFile: (body: CreateFileBody) =>
+  /** In a shared notebook (`space`), the file is the notebook's. */
+  createFile: (body: CreateFileBody, space?: string) =>
     import.meta.env.VITE_DEMO === '1'
       ? Promise.reject(new ApiError(404, { error: 'not_in_demo' }))
-      : req<CreateFileResponse>('/files', { method: 'POST', body: JSON.stringify(body) }),
+      : req<CreateFileResponse>(`/files${inSpace(space)}`, { method: 'POST', body: JSON.stringify(body) }),
   putFilePart: (id: string, n: number, data: Uint8Array<ArrayBuffer>, opts: PutBlobOptions = {}) =>
-    putWithProgress(`/files/${id}/parts/${n}`, data, opts) as Promise<FilePart>,
-  completeFile: (id: string, parts: FilePart[]) => req<{ id: string; size: number }>(`/files/${id}/complete`, { method: 'POST', body: JSON.stringify({ parts }) }),
+    putWithProgress(`/files/${id}/parts/${n}${inSpace(opts.space)}`, data, opts) as Promise<FilePart>,
+  completeFile: (id: string, parts: FilePart[], space?: string) =>
+    req<{ id: string; size: number }>(`/files/${id}/complete${inSpace(space)}`, { method: 'POST', body: JSON.stringify({ parts }) }),
   /** The encrypted file as a response, so it can be read as it arrives. Its key and header are in X-File-* headers. */
   getFile: (id: string, init?: RequestInit) => raw(`/files/${id}`, init),
   deleteFile: (id: string) => raw(`/files/${id}`, { method: 'DELETE' }).then(() => undefined),

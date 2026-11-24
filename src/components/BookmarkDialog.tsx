@@ -121,7 +121,7 @@ export function BookmarkDialog({ mode, items, byId, categories, allLabels, defau
       const favicon =
         sameSite ??
         knownIcon(url, items) ??
-        (attachments?.enabled && page?.icon ? await storeIcon(attachments.dek, page.icon) : undefined)
+        (attachments?.enabled && page?.icon ? await storeIcon(attachments.dek, page.icon, attachments.space) : undefined)
       const fields = {
         url,
         title: form.title.trim() || page?.title || hostOf(url),
