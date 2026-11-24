@@ -9,6 +9,7 @@ import { watchIdle } from './idleLock'
 import { createVault, newPasskeySalt, rewrapVault, unlockWithPasskey as unwrapWithPasskey, unlockWithPassphrase, unlockWithRecovery, wrapDekForPasskey, WrongSecretError } from './crypto'
 import { createPasskey, getPasskeySecret, passkeysSupported } from './passkeys'
 import { setShareOrigin } from './share'
+import { deleteSpaceStores } from './sync/spaces'
 
 const IDLE_LOCK_MS = 15 * 60 * 1000
 const SIGN_OUT_CHANNEL = 'noteflare:sign-out'
@@ -20,7 +21,8 @@ const SIGN_OUT_CHANNEL = 'noteflare:sign-out'
  * to sign out. Each step is best-effort so sign-out always finishes.
  */
 async function wipeDevice() {
-  const steps: Promise<unknown>[] = [localStore.destroy(), blobCache.destroy()]
+  // Shared notebooks have a database each on this device; they go too.
+  const steps: Promise<unknown>[] = [localStore.destroy(), blobCache.destroy(), deleteSpaceStores()]
   try {
     const channel = new BroadcastChannel(SIGN_OUT_CHANNEL)
     channel.postMessage('sign-out')

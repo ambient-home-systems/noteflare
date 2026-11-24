@@ -11,9 +11,11 @@ export interface Note extends NotePayload {
   version: number
   createdAt: number
   updatedAt: number
+  /** In a shared notebook: who last changed it. */
+  updatedBy?: string
 }
 
-export type NotePatch = Partial<Omit<Note, 'id' | 'version' | 'createdAt' | 'updatedAt'>>
+export type NotePatch = Partial<Omit<Note, 'id' | 'version' | 'createdAt' | 'updatedAt' | 'updatedBy'>>
 
 /** A new note with the same content (new id, not pinned, not trashed, first in its section, same category). */
 export function copyNote(n: Note): Note {

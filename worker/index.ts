@@ -6,7 +6,7 @@ import { generateToken, hashToken, toApiToken, tokenPrefix, verifyToken, type To
 import { openApiSpec } from './openapi'
 import { backupKey, isBackupDate, listBackups, runScheduledBackups, toNote, toVault, type NoteRow, type VaultRow } from './backups'
 import { versionInfo, type UpdateEnv } from './updates'
-import { notifyLive } from './live'
+import { notifyLive, notifySpace } from './live'
 import { isRateLimited, rateLimitedBody, RETRY_AFTER_S, type RateLimiter } from './rateLimit'
 import { unfurl, UnfurlError } from './unfurl'
 import { completeFile, createFile, deleteStored, getFile, maxUploadBytes, purgeStaleUploads, putPart, storageInfo } from './files'
@@ -573,21 +573,39 @@ api.get('/share-events/:id', sessionOnly, async (c) => {
 const send = (c: Ctx, r: { status: number; body: unknown }) => (r.status === 204 ? c.body(null, 204) : c.json(r.body, r.status as 200))
 const jsonBody = (c: Ctx) => c.req.json().catch(() => null)
 
+/** Run a change to a space; when it works, tell everyone who was or is in it to fetch their spaces again. */
+async function spaceChange(c: Ctx, run: () => Promise<{ status: number; body: unknown }>) {
+  const id = c.req.param('id') ?? ''
+  const before = await spaces.spaceMemberIds(c.env.DB, id)
+  const r = await run()
+  if (r.status < 300) notifySpace(c.env, c.executionCtx, [...before, ...(await spaces.spaceMemberIds(c.env.DB, id))], id.toLowerCase())
+  return send(c, r)
+}
+
+/** A shared note changed: its members' open apps pull that space. */
+async function itemChange(c: Ctx, r: { status: number; body: unknown }, version: (body: unknown) => number) {
+  if (r.status < 300) {
+    const id = (c.req.param('id') ?? '').toLowerCase()
+    notifySpace(c.env, c.executionCtx, await spaces.spaceMemberIds(c.env.DB, id), id, [{ id: (c.req.param('item') ?? '').toLowerCase(), version: version(r.body) }])
+  }
+  return send(c, r)
+}
+
 api.get('/keys/me', sessionOnly, async (c) => send(c, await spaces.getMyKey(c.env.DB, c.get('user'))))
 api.put('/keys/me', sessionOnly, async (c) => send(c, await spaces.putMyKey(c.env.DB, c.get('user'), await jsonBody(c))))
 api.get('/keys/:email', sessionOnly, async (c) => send(c, await spaces.getUserKey(c.env.DB, decodeURIComponent(c.req.param('email') ?? ''))))
 
 api.get('/spaces', sessionOnly, async (c) => c.json(await spaces.listSpaces(c.env.DB, c.get('user'))))
 api.post('/spaces', sessionOnly, async (c) => send(c, await spaces.createSpace(c.env.DB, c.get('user'), await jsonBody(c))))
-api.patch('/spaces/:id', sessionOnly, async (c) => send(c, await spaces.updateSpaceMeta(c.env.DB, c.get('user'), c.req.param('id') ?? '', await jsonBody(c))))
-api.delete('/spaces/:id', sessionOnly, async (c) => send(c, await spaces.deleteSpace(c.env.DB, c.get('user'), c.req.param('id') ?? '')))
-api.post('/spaces/:id/members', sessionOnly, async (c) => send(c, await spaces.addMember(c.env.DB, c.get('user'), c.req.param('id') ?? '', await jsonBody(c))))
+api.patch('/spaces/:id', sessionOnly, async (c) => spaceChange(c, async () => spaces.updateSpaceMeta(c.env.DB, c.get('user'), c.req.param('id') ?? '', await jsonBody(c))))
+api.delete('/spaces/:id', sessionOnly, async (c) => spaceChange(c, () => spaces.deleteSpace(c.env.DB, c.get('user'), c.req.param('id') ?? '')))
+api.post('/spaces/:id/members', sessionOnly, async (c) => spaceChange(c, async () => spaces.addMember(c.env.DB, c.get('user'), c.req.param('id') ?? '', await jsonBody(c))))
 // Leaving is DELETE …/members/me; removing someone else is part of a key rotation.
-api.delete('/spaces/:id/members/me', sessionOnly, async (c) => send(c, await spaces.leaveSpace(c.env.DB, c.get('user'), c.req.param('id') ?? '')))
+api.delete('/spaces/:id/members/me', sessionOnly, async (c) => spaceChange(c, () => spaces.leaveSpace(c.env.DB, c.get('user'), c.req.param('id') ?? '')))
 api.patch('/spaces/:id/members/:email', sessionOnly, async (c) =>
-  send(c, await spaces.setMemberRole(c.env.DB, c.get('user'), c.req.param('id') ?? '', decodeURIComponent(c.req.param('email') ?? ''), await jsonBody(c))),
+  spaceChange(c, async () => spaces.setMemberRole(c.env.DB, c.get('user'), c.req.param('id') ?? '', decodeURIComponent(c.req.param('email') ?? ''), await jsonBody(c))),
 )
-api.post('/spaces/:id/rotate', sessionOnly, async (c) => send(c, await spaces.rotateSpace(c.env.DB, c.get('user'), c.req.param('id') ?? '', await jsonBody(c))))
+api.post('/spaces/:id/rotate', sessionOnly, async (c) => spaceChange(c, async () => spaces.rotateSpace(c.env.DB, c.get('user'), c.req.param('id') ?? '', await jsonBody(c))))
 api.get('/spaces/:id/keys', sessionOnly, async (c) => send(c, await spaces.keyChain(c.env.DB, c.get('user'), c.req.param('id') ?? '')))
 
 api.get('/spaces/:id/items', sessionOnly, async (c) => {
@@ -603,9 +621,9 @@ api.get('/spaces/:id/items', sessionOnly, async (c) => {
 api.get('/spaces/:id/items/index', sessionOnly, async (c) => send(c, await spaces.itemIndex(c.env.DB, c.get('user'), c.req.param('id') ?? '')))
 api.get('/spaces/:id/items/:item', sessionOnly, async (c) => send(c, await spaces.getItem(c.env.DB, c.get('user'), c.req.param('id') ?? '', c.req.param('item') ?? '')))
 api.put('/spaces/:id/items/:item', sessionOnly, async (c) =>
-  send(c, await spaces.putItem(c.env.DB, c.get('user'), c.req.param('id') ?? '', c.req.param('item') ?? '', await jsonBody(c))),
+  itemChange(c, await spaces.putItem(c.env.DB, c.get('user'), c.req.param('id') ?? '', c.req.param('item') ?? '', await jsonBody(c)), (b) => (b as { version: number }).version),
 )
-api.delete('/spaces/:id/items/:item', sessionOnly, async (c) => send(c, await spaces.deleteItem(c.env.DB, c.get('user'), c.req.param('id') ?? '', c.req.param('item') ?? '')))
+api.delete('/spaces/:id/items/:item', sessionOnly, async (c) => itemChange(c, await spaces.deleteItem(c.env.DB, c.get('user'), c.req.param('id') ?? '', c.req.param('item') ?? ''), () => 0))
 api.put('/spaces/:id/items/:item/flags', sessionOnly, async (c) =>
   send(c, await spaces.putFlags(c.env.DB, c.get('user'), c.req.param('id') ?? '', c.req.param('item') ?? '', await jsonBody(c))),
 )

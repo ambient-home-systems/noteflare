@@ -138,6 +138,14 @@ The web app is offline-first. The UI reads and writes IndexedDB; NoteSync moves 
 
 The SDK's `save()` uses the same merge, so a script and the web app can edit one note safely.
 
+**Shared notebooks** (`src/lib/sync/spaces.ts`) reuse the engine: one `NoteSync` per space. Each one has three pieces swapped in:
+
+- a `SpaceCipher`: the space key, plus older keys from the chain;
+- an adapter for `/api/spaces/:id/items`: a change to only pin, archive or order goes to the personal flags route;
+- its own IndexedDB database, `noteflare-space-<id>`.
+
+`SpacesManager` opens your spaces with your identity key. It creates spaces, adds members by wrapping the key for their public key, and moves a space to a new key to remove someone. After each write to a shared note, the Worker tells every member's Durable Object, `{ type: 'changed', space, notes: [{ id, version }] }`, and the app pulls that space. A change to the space itself (members, roles, keys) sends `{ type: 'spaces' }`, and the app fetches the list again.
+
 ## Attachments: two formats
 
 Every new upload uses **format v2**, linked as `/api/files/<id>` (`src/lib/files.ts`, `packages/client/src/fileCrypto.ts`). The browser makes a random key for the file and wraps it with the data key. It reads the file 4 MiB at a time and encrypts each chunk with AES-256-GCM under that key, with the chunk number as nonce and `file:<id>:<n>:<last>` as additional data. That stops chunks being changed, reordered, moved between files, cut short or extended. The name, type and sizes go in a small header, encrypted under the same key. The ciphertext goes up in parts of about 8 MB:
