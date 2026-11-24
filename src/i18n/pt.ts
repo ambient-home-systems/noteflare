@@ -233,6 +233,7 @@ export const pt: Record<MessageKey, string> = {
   'act.unarchive': 'Desarquivar',
   'act.trash': 'Mover para a lixeira',
   'act.color': 'Mudar cor',
+  'act.more': 'Mais ações',
   'act.labels': 'Rótulos',
 
   'color.default': 'Padrão',

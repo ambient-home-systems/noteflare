@@ -31,6 +31,7 @@ import { api, isQuotaError } from '@/lib/api'
 import { ResumeMismatchError, unfinishedHeader, UploadGate } from '@/lib/files'
 import { forgetUpload, rememberUpload, unfinishedFor, type UnfinishedUpload } from '@/lib/unfinishedUploads'
 import { cn } from '@/lib/utils'
+import { useMediaQuery } from '@/hooks/useMediaQuery'
 
 interface Props {
   note: Note | null
@@ -77,6 +78,8 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   }
   const bodyRef = useRef<HTMLTextAreaElement>(null)
   const titleRef = useRef<HTMLInputElement>(null)
+  // Phones: the toolbar keeps the everyday buttons and puts the rest in a ⋯ menu, so nothing is cut off.
+  const narrow = useMediaQuery('(max-width: 639px)')
   const fileInput = useRef<HTMLInputElement>(null)
   const attachments = useAttachments()
   const [uploads, setUploads] = useState<{ key: string; name: string; preview?: string; progress: number; controller: AbortController; gate: UploadGate; paused: boolean }[]>([])
@@ -393,7 +396,26 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           </Button>
         </div>
 
-        {status && <p className="-mt-1 px-5 text-xs text-muted-foreground sm:hidden">{status}</p>}
+        {/* When it was saved, and the switch between reading and editing, right above the text it switches. */}
+        {(status || !readOnly) && (
+          <div className="flex min-h-8 items-center gap-3 px-5 pb-1">
+            <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground" aria-live="polite">
+              {status}
+            </p>
+            {!readOnly && (
+              <Segmented
+                className="shrink-0"
+                label={t('ed.mode')}
+                value={preview ? 'preview' : 'edit'}
+                onChange={edit}
+                options={[
+                  { value: 'edit', label: t('ed.edit') },
+                  { value: 'preview', label: t('ed.preview') },
+                ]}
+              />
+            )}
+          </div>
+        )}
         {(live.status || live.others.length > 0) && <LivePresence status={live.status} others={live.others} self={live.self} typing={live.typing} />}
 
         <div
@@ -557,17 +579,17 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           </p>
         )}
 
-        <div className="flex flex-wrap items-center gap-0.5 px-3 pb-3 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none] max-sm:border-t max-sm:border-foreground/10 max-sm:pt-2 max-sm:pb-[calc(0.75rem+env(safe-area-inset-bottom))] [html[data-keyboard=open]_&]:pb-2">
-          {!draft.trashedAt && !readOnly && <LabelMenu value={draft.labels} allLabels={allLabels} onChange={(labels) => change({ labels })} />}
-          {!draft.trashedAt && !readOnly && (
-            <CategoryMenu value={draft.category} categories={categories} onChange={(category) => change({ category })} onCreate={onCreateCategory} />
+        <div
+          className={cn(
+            'flex flex-wrap items-center gap-0.5 px-3 pb-3 max-sm:border-t max-sm:border-foreground/10 max-sm:pt-2 max-sm:pb-[calc(0.75rem+env(safe-area-inset-bottom))] [html[data-keyboard=open]_&]:pb-2',
+            // Phones: the buttons spread across the bar, like the app bar they sit in.
+            narrow && !draft.trashedAt && 'justify-between',
           )}
-          <NoteActions
-            note={draft}
-            onChange={(p) => change(p, 'trashedAt' in p || 'archived' in p)}
-            onDeleteForever={() => onDeleteForever(draft.id)}
-            onCopy={() => onCopy(draft)}
-          />
+        >
+          {!draft.trashedAt && !readOnly && <LabelMenu value={draft.labels} allLabels={allLabels} onChange={(labels) => change({ labels })} text="wide" />}
+          {!draft.trashedAt && !readOnly && (
+            <CategoryMenu value={draft.category} categories={categories} onChange={(category) => change({ category })} onCreate={onCreateCategory} text="wide" />
+          )}
           {!draft.trashedAt && !readOnly && (
             <Tooltip label={t('ed.checklist')}>
               <Button variant="ghost" size="icon-sm" aria-label={t('ed.checklist')} aria-keyshortcuts="Control+Shift+L" onClick={checklist}>
@@ -595,20 +617,15 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               />
             </>
           )}
-          {!readOnly && <Segmented
-            className="ml-1 shrink-0 max-sm:ml-auto"
-            label={t('ed.mode')}
-            value={preview ? 'preview' : 'edit'}
-            onChange={edit}
-            options={[
-              { value: 'edit', label: t('ed.edit') },
-              { value: 'preview', label: t('ed.preview') },
-            ]}
-          />}
-          <span className="ml-auto px-2 text-xs text-muted-foreground max-sm:hidden" aria-live="polite">
-            {status}
-          </span>
-          <Button variant="ghost" size="sm" className="max-sm:hidden" onClick={() => onClose(draft)}>
+          <NoteActions
+            note={draft}
+            compact={narrow}
+            onChange={(p) => change(p, 'trashedAt' in p || 'archived' in p)}
+            onDeleteForever={() => onDeleteForever(draft.id)}
+            onCopy={() => onCopy(draft)}
+          />
+          {/* Phones close with Done, at the top. */}
+          <Button variant="ghost" size="sm" className="ml-auto max-sm:hidden" onClick={() => onClose(draft)}>
             {t('common.close')}
           </Button>
         </div>
@@ -663,3 +680,4 @@ function LivePresence({ status, others, self, typing }: { status: LiveStatus | n
     </div>
   )
 }
+

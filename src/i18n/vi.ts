@@ -427,6 +427,7 @@ export const vi: Record<MessageKey, string> = {
   'pr.restored': "Đã khôi phục ghi chú được bảo vệ: {n}",
   'pr.restoreLocked': "Ghi chú được bảo vệ trong bản sao lưu: {n}. Hãy mở mục Được bảo vệ rồi khôi phục lại để lấy chúng về.",
   'act.color': 'Đổi màu',
+  'act.more': 'Thao tác khác',
   'act.labels': 'Gắn nhãn',
 
   'color.default': 'Mặc định',

@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useI18n } from '@/i18n'
 import { isCoarsePointer } from '@/lib/viewport'
+import { cn } from '@/lib/utils'
 
 interface Props {
   value: string[]
@@ -14,9 +15,11 @@ interface Props {
   /** Called with the clicked label instead of `onChange` (for a selection that has no single value). */
   onToggle?: (label: string) => void
   disabled?: boolean
+  /** Show "Labels" beside the icon: always, or from 640px up ('wide'). */
+  text?: 'always' | 'wide'
 }
 
-export function LabelMenu({ value, allLabels, onChange, onToggle, disabled }: Props) {
+export function LabelMenu({ value, allLabels, onChange, onToggle, disabled, text }: Props) {
   const { t } = useI18n()
   const [query, setQuery] = useState('')
   const q = query.trim()
@@ -32,8 +35,15 @@ export function LabelMenu({ value, allLabels, onChange, onToggle, disabled }: Pr
     <DropdownMenu onOpenChange={(o) => !o && setQuery('')}>
       <Tooltip label={t('act.labels')}>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" aria-label={t('act.labels')} disabled={disabled}>
+          <Button
+            variant="ghost"
+            size={text ? 'sm' : 'icon-sm'}
+            aria-label={t('act.labels')}
+            disabled={disabled}
+            className={cn(text === 'wide' && 'max-sm:aspect-square max-sm:px-0')}
+          >
             <Tag />
+            {text && <span className={cn(text === 'wide' && 'max-sm:hidden')}>{t('act.labels')}</span>}
           </Button>
         </DropdownMenuTrigger>
       </Tooltip>

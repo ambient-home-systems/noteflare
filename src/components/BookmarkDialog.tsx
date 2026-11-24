@@ -14,6 +14,7 @@ import type { Note, NotePatch } from '@/lib/notes'
 import { CategoryMenu } from './CategoryMenu'
 import { CategoryIcon } from './CategoryIcon'
 import { LabelMenu } from './LabelMenu'
+import { cn } from '@/lib/utils'
 
 /** A new bookmark (maybe from the bookmarklet or a share), or editing one. Null when closed. */
 export type BookmarkDialogMode =
@@ -162,17 +163,32 @@ export function BookmarkDialog({ mode, items, byId, categories, allLabels, defau
   }
 
   const category = form.category ? categories.byId.get(form.category) : undefined
+  const status = error ? (
+    <span className="text-destructive">{error}</span>
+  ) : duplicate ? (
+    <span>
+      {t('bm.duplicate', { title: duplicate.title || hostOf(duplicate.bookmark!.url) })}{' '}
+      <button type="button" className="font-medium text-link underline" onClick={() => onEditExisting(duplicate.id)}>
+        {t('bm.openExisting')}
+      </button>
+    </span>
+  ) : fetching === 'loading' ? (
+    t('bm.fetching')
+  ) : fetching === 'failed' ? (
+    t('bm.fetchFailed')
+  ) : null
 
   return (
     <Dialog open={mode !== null} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-lg">
+      {/* Held near the top, not centred: a status under the link grows the dialog downwards, so the link field never moves. */}
+      <DialogContent className="max-sm:top-[calc(var(--vvt,0px)+0.75rem)] max-sm:translate-y-0 sm:top-[max(1.5rem,10vh)] sm:max-w-lg sm:translate-y-0">
         <DialogHeader>
           <DialogTitle>{editing ? t('bm.edit') : t('bm.add')}</DialogTitle>
           <DialogDescription className="sr-only">{t('bm.dialogHint')}</DialogDescription>
         </DialogHeader>
         <form onSubmit={(e) => void submit(e)} className="grid gap-4">
-          <div className="grid gap-1.5">
-            <label htmlFor={`${ids}-url`} className="text-sm font-medium">
+          <div className="grid">
+            <label htmlFor={`${ids}-url`} className="mb-1.5 text-sm font-medium">
               {t('bm.url')}
             </label>
             <div className="relative">
@@ -190,22 +206,12 @@ export function BookmarkDialog({ mode, items, byId, categories, allLabels, defau
               />
               {fetching === 'loading' && <Loader2 className="absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin text-muted-foreground" aria-label={t('bm.fetching')} />}
             </div>
-            <p role="status" className="min-h-4 text-xs text-muted-foreground">
-              {error ? (
-                <span className="text-destructive">{error}</span>
-              ) : duplicate ? (
-                <span>
-                  {t('bm.duplicate', { title: duplicate.title || hostOf(duplicate.bookmark!.url) })}{' '}
-                  <button type="button" className="font-medium text-link underline" onClick={() => onEditExisting(duplicate.id)}>
-                    {t('bm.openExisting')}
-                  </button>
-                </span>
-              ) : fetching === 'loading' ? (
-                t('bm.fetching')
-              ) : fetching === 'failed' ? (
-                t('bm.fetchFailed')
-              ) : null}
-            </p>
+            {/* No room is kept for it: it opens below the field when there's something to say. */}
+            <div className={cn('grid transition-[grid-template-rows] duration-200 ease-[var(--ease-out)]', status ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
+              <p role="status" className="min-h-0 overflow-hidden text-xs text-muted-foreground">
+                {status && <span className="block pt-1.5">{status}</span>}
+              </p>
+            </div>
           </div>
 
           <div className="grid gap-1.5">
@@ -242,8 +248,8 @@ export function BookmarkDialog({ mode, items, byId, categories, allLabels, defau
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <LabelMenu value={form.labels} allLabels={allLabels} onChange={(labels) => set({ labels })} />
-            <CategoryMenu value={form.category} categories={categories} onChange={(c) => set({ category: c })} onCreate={onCreateCategory} />
+            <LabelMenu value={form.labels} allLabels={allLabels} onChange={(labels) => set({ labels })} text="always" />
+            <CategoryMenu value={form.category} categories={categories} onChange={(c) => set({ category: c })} onCreate={onCreateCategory} text="always" />
             {category && (
               <button
                 type="button"

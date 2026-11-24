@@ -427,6 +427,7 @@ export const es: Record<MessageKey, string> = {
   'pr.restored': "Notas protegidas restauradas: {n}",
   'pr.restoreLocked': "Notas protegidas en esta copia: {n}. Abre Protegidas y vuelve a restaurarla para recuperarlas.",
   'act.color': 'Cambiar el color',
+  'act.more': 'Más acciones',
   'act.labels': 'Etiquetas',
 
   'color.default': 'Por defecto',

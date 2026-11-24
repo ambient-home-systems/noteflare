@@ -427,6 +427,7 @@ export const de: Record<MessageKey, string> = {
   'pr.restored': "Geschützte Notizen wiederhergestellt: {n}",
   'pr.restoreLocked': "Geschützte Notizen in dieser Sicherung: {n}. Öffne Geschützt und stelle die Sicherung erneut wieder her, um sie zurückzuholen.",
   'act.color': 'Farbe ändern',
+  'act.more': 'Weitere Aktionen',
   'act.labels': 'Labels',
 
   'color.default': 'Standard',

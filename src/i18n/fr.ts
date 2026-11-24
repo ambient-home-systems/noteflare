@@ -427,6 +427,7 @@ export const fr: Record<MessageKey, string> = {
   'pr.restored': "Notes protégées restaurées : {n}",
   'pr.restoreLocked': "Notes protégées dans cette sauvegarde : {n}. Ouvrez Protégées, puis restaurez-la à nouveau pour les récupérer.",
   'act.color': 'Changer la couleur',
+  'act.more': 'Plus d’actions',
   'act.labels': 'Libellés',
 
   'color.default': 'Par défaut',

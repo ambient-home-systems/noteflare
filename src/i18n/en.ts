@@ -425,6 +425,7 @@ export const en = {
   'pr.restored': "Protected notes restored: {n}",
   'pr.restoreLocked': "Protected notes in this backup: {n}. Open Protected, then restore it again to bring them back.",
   'act.color': 'Change color',
+  'act.more': 'More actions',
   'act.labels': 'Labels',
 
   'color.default': 'Default',

@@ -19,10 +19,12 @@ interface Props {
   /** Make a top-level category with this name and return its id. */
   onCreate: (name: string) => string
   disabled?: boolean
+  /** Show "Category" beside the icon: always, or from 640px up ('wide'). */
+  text?: 'always' | 'wide'
 }
 
 /** Choose a note's category, or type a new name to make one. */
-export function CategoryMenu({ value, categories, onChange, onCreate, disabled }: Props) {
+export function CategoryMenu({ value, categories, onChange, onCreate, disabled, text }: Props) {
   const { t } = useI18n()
   const [query, setQuery] = useState('')
   const q = query.trim()
@@ -47,8 +49,15 @@ export function CategoryMenu({ value, categories, onChange, onCreate, disabled }
     <DropdownMenu onOpenChange={(o) => !o && setQuery('')}>
       <Tooltip label={label}>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" aria-label={label} disabled={disabled} className={cn(current && 'text-link')}>
+          <Button
+            variant="ghost"
+            size={text ? 'sm' : 'icon-sm'}
+            aria-label={label}
+            disabled={disabled}
+            className={cn(current && 'text-link', text === 'wide' && 'max-sm:aspect-square max-sm:px-0')}
+          >
             <FolderInput />
+            {text && <span className={cn(text === 'wide' && 'max-sm:hidden')}>{t('cat.menu')}</span>}
           </Button>
         </DropdownMenuTrigger>
       </Tooltip>
