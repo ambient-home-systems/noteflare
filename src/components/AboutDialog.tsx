@@ -199,7 +199,7 @@ function ExtLink({ href, icon, children }: { href: string; icon: ReactNode; chil
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="inline-flex items-center gap-1.5 py-1 text-muted-foreground underline-offset-4 [@media(pointer:coarse)]:py-2.5 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      className="inline-flex items-center gap-1.5 py-1 text-muted-foreground underline-offset-4 [@media(pointer:coarse)]:py-2.5 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
     >
       {icon}
       {children}

@@ -106,7 +106,7 @@ export function SpaceDialog({ mode, onClose, onSave }: { mode: SpaceDialogMode; 
                   aria-label={t(`color.${c}`)}
                   aria-pressed={values.color === c}
                   onClick={() => setValues((v) => ({ ...v, color: c }))}
-                  className="grid size-8 place-items-center rounded-full border-2 border-transparent outline-none transition-transform duration-150 hover:scale-110 focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:border-foreground/60"
+                  className="grid size-8 place-items-center rounded-full border-2 border-transparent outline-none transition-transform duration-150 hover:scale-110 focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-foreground/60"
                   style={{ background: colorVar(c), boxShadow: 'inset 0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent)' }}
                 >
                   {values.color === c && <Check className="size-4" />}
@@ -322,7 +322,7 @@ export function SpaceMembersDialog({
                               aria-label={t('sp.roleOf', { who: m.email })}
                               value={m.role}
                               onChange={(e) => void run(() => manager!.setRole(space.id, m.email, e.target.value as MemberRole))}
-                              className="h-8 rounded-md border border-input bg-transparent px-2 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                              className="h-8 rounded-md border border-input bg-transparent px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               <option value="editor">{t('sp.roleEditor')}</option>
                               <option value="viewer">{t('sp.roleViewer')}</option>
@@ -391,7 +391,7 @@ export function SpaceMembersDialog({
                       aria-label={t('sp.role')}
                       value={role}
                       onChange={(e) => setRole(e.target.value as MemberRole)}
-                      className="h-9 rounded-md border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                      className="h-9 rounded-md border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <option value="editor">{t('sp.roleEditor')}</option>
                       <option value="viewer">{t('sp.roleViewer')}</option>

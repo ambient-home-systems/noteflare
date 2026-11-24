@@ -148,7 +148,7 @@ export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit
             type="button"
             onClick={() => setSite(undefined)}
             aria-label={t('bm.allSites')}
-            className="flex items-center gap-1 rounded-full bg-primary py-1 pr-1.5 pl-2.5 text-xs font-medium text-primary-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="flex items-center gap-1 rounded-full bg-primary py-1 pr-1.5 pl-2.5 text-xs font-medium text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {site} <X className="size-3.5" />
           </button>
@@ -164,7 +164,7 @@ export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit
                 aria-pressed={tag === l}
                 onClick={() => setTag(tag === l ? undefined : l)}
                 className={cn(
-                  'rounded-full px-2.5 py-1 text-xs outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                  'rounded-full px-2.5 py-1 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
                   tag === l ? 'bg-primary font-medium text-primary-foreground' : 'bg-foreground/[0.07] hover:bg-foreground/[0.12]',
                 )}
               >
@@ -419,7 +419,7 @@ function SelectLayer({ bookmark: b, selection }: { bookmark: Note; selection: No
       aria-label={b.title || hostOf(b.bookmark!.url)}
       onClick={() => selection.onSelect(b.id)}
       className={cn(
-        'absolute inset-0 z-10 rounded-[inherit] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+        'absolute inset-0 z-10 rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-ring',
         picked && 'ring-[3px] ring-primary',
       )}
     >

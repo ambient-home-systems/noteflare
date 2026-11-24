@@ -72,7 +72,7 @@ export function SaveIndicator({ status, onSignIn, onSync }: Props) {
         <button
           type="button"
           onClick={onSignIn}
-          className="flex h-9 items-center gap-2 rounded-full bg-flare/15 px-3 text-xs font-medium text-foreground outline-none hover:bg-flare/25 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="flex h-9 items-center gap-2 rounded-full bg-flare/15 px-3 text-xs font-medium text-foreground outline-none hover:bg-flare/25 focus-visible:ring-2 focus-visible:ring-ring"
         >
           <KeyRound className="size-4 text-flare" />
           <span className="max-md:sr-only">{t('save.signIn')}</span>
@@ -89,7 +89,7 @@ export function SaveIndicator({ status, onSignIn, onSync }: Props) {
           type="button"
           onClick={onSync}
           aria-live="polite"
-          className="flex h-9 items-center gap-2 rounded-full bg-muted px-3 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="flex h-9 items-center gap-2 rounded-full bg-muted px-3 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <CloudOff className="size-4" />
           <span className="max-md:sr-only">{label}</span>
@@ -105,7 +105,7 @@ export function SaveIndicator({ status, onSignIn, onSync }: Props) {
         type="button"
         onClick={onSync}
         aria-live="polite"
-        className="flex h-9 items-center gap-2 rounded-full px-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="flex h-9 items-center gap-2 rounded-full px-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="relative grid size-5 place-items-center">
           {rejected && !busy ? (

@@ -48,7 +48,7 @@ export function SideRow({
         onClick={onClick}
         aria-current={rowMarkAria(mark)}
         className={cn(
-          'relative flex h-9 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 [@media(pointer:coarse)]:h-11',
+          'relative flex h-9 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:h-11',
           rowMarkClass(mark),
           muted && !mark && 'text-muted-foreground',
         )}
@@ -121,7 +121,7 @@ export function NavDrawer({ open, onOpenChange, children }: { open: boolean; onO
             <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="size-8" />
             <DialogPrimitive.Title className="flex-1 text-lg font-semibold tracking-tight">NoteFlare</DialogPrimitive.Title>
             <DialogPrimitive.Description className="sr-only">{t('nav.drawer')}</DialogPrimitive.Description>
-            <DialogPrimitive.Close className="grid size-10 place-items-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
+            <DialogPrimitive.Close className="grid size-10 place-items-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
               <X className="size-5" />
               <span className="sr-only">{t('common.close')}</span>
             </DialogPrimitive.Close>

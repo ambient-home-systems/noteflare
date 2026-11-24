@@ -111,7 +111,7 @@ export function CategorySidebar({ categories, counts, allLabel, scope, scopeAppl
           onClick={() => onScope(target)}
           aria-current={rowMarkAria(mark)}
           className={cn(
-            'relative flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg pr-9 text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 [@media(pointer:coarse)]:h-11',
+            'relative flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg pr-9 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:h-11',
             indent ? 'pl-8' : 'pl-2',
             rowMarkClass(mark),
             dropOn === keyOf(target) && 'bg-primary/20 ring-2 ring-primary',
@@ -191,7 +191,7 @@ export function CategorySidebar({ categories, counts, allLabel, scope, scopeAppl
         <button
           type="button"
           onClick={() => onNew()}
-          className="mt-1 flex items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="mt-1 flex items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <FolderPlus className="size-4 shrink-0" />
           {emptyHint ?? t('cat.emptyHint')}

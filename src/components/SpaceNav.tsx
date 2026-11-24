@@ -75,7 +75,7 @@ export function NotebookSidebar({ spaces, active, onPick, protectedState, onNew,
         <button
           type="button"
           onClick={onNew}
-          className="mt-1 flex items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="mt-1 flex items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Users className="size-4 shrink-0" />
           {t('sp.emptyHint')}

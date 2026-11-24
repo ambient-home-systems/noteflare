@@ -1149,7 +1149,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           <a
             href={import.meta.env.BASE_URL}
             // Phones: the drawer shows the logo; the search box gets the room.
-            className="flex shrink-0 items-center gap-2.5 rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:hidden"
+            className="flex shrink-0 items-center gap-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:hidden"
             aria-label="NoteFlare"
             onClick={(e) => {
               // Home, without reloading: a reload would drop the key and lock the notebook.
@@ -1176,7 +1176,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => e.key === 'Escape' && (setQuery(''), e.currentTarget.blur())}
               placeholder={bookmarkView ? t('bm.searchPlaceholder') : t('nb.searchPlaceholder')}
-              className="h-10 w-full rounded-full bg-muted pr-9 pl-10 text-sm outline-none transition-[background-color,box-shadow] placeholder:text-muted-foreground focus:bg-surface focus:shadow-[0_0_0_1.5px_var(--ring)] [&::-webkit-search-cancel-button]:hidden"
+              className="h-10 w-full rounded-full bg-muted pr-9 pl-10 text-sm outline-none transition-[background-color,box-shadow] placeholder:text-muted-foreground focus:bg-surface focus:shadow-[0_0_0_2px_var(--ring)] [&::-webkit-search-cancel-button]:hidden"
             />
             {query ? (
               <button type="button" aria-label={t('nb.clearSearch')} className="absolute right-2.5 rounded-full p-1 text-muted-foreground hover:text-foreground" onClick={() => setQuery('')}>
@@ -1533,7 +1533,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             'group fixed right-[calc(1.25rem+env(safe-area-inset-right))] bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-30 flex h-14 items-center gap-2 rounded-2xl bg-primary pr-5 pl-4 font-medium text-primary-foreground outline-none sm:right-[calc(2rem+env(safe-area-inset-right))] sm:bottom-[calc(2rem+env(safe-area-inset-bottom))]',
             'shadow-[0_10px_30px_-10px_color-mix(in_oklab,var(--primary)_80%,transparent)] transition-[transform,box-shadow] duration-200 ease-[var(--ease-out)]',
             'hover:-translate-y-0.5 hover:shadow-[0_14px_34px_-10px_color-mix(in_oklab,var(--flare)_70%,transparent)] active:translate-y-0 active:scale-[0.97]',
-            'focus-visible:ring-[3px] focus-visible:ring-ring/50',
+            'focus-visible:ring-2 focus-visible:ring-ring',
             isNewDraft && 'opacity-0',
             // Out of the way while typing on a phone (search box, dialogs).
             '[html[data-keyboard=open]_&]:pointer-events-none [html[data-keyboard=open]_&]:opacity-0',
@@ -1686,7 +1686,7 @@ function Chip({ active, onClick, count, title, children, icon, label }: ChipProp
         aria-current={active ? 'true' : undefined}
         style={active ? { viewTransitionName: 'chip-active' } : undefined}
         className={cn(
-          'relative flex h-9 items-center gap-2 rounded-full px-4 text-sm outline-none max-sm:px-3 focus-visible:ring-[3px] focus-visible:ring-ring/50 [@media(pointer:coarse)]:h-10',
+          'relative flex h-9 items-center gap-2 rounded-full px-4 text-sm outline-none max-sm:px-3 focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:h-10',
           active ? 'font-medium text-primary-foreground' : 'text-foreground/75 hover:bg-accent hover:text-foreground',
         )}
       >
