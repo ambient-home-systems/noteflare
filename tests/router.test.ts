@@ -95,3 +95,25 @@ describe('helpers', () => {
     expect(withoutLaunchParams('?q=milk')).toBe('?q=milk')
   })
 })
+
+describe('other ways to write the same address (NAV-01)', () => {
+  it('reads /notes/<id>, /protected/notes, ?media=files and Settings aliases', () => {
+    expect(parseRoute('/notes/0f8e7d6c-5b4a-4321-9876-abcdef012345')).toEqual({ notebook: null, place: 'notes', note: '0f8e7d6c-5b4a-4321-9876-abcdef012345' })
+    expect(parseRoute('/nb/fam1/bookmarks/1234567890abcdef1234')).toEqual({ notebook: 'fam1', place: 'bookmarks', note: '1234567890abcdef1234' })
+    expect(parseRoute('/protected/notes')).toEqual({ notebook: 'protected', place: 'notes' })
+    expect(parseRoute('/media', '?media=files')).toEqual({ notebook: null, place: 'media', files: true })
+    expect(parseRoute('/settings/appearance')?.settings).toBe('general')
+    expect(parseRoute('/settings/sharing')?.settings).toBe('data')
+    expect(parseRoute('/settings/about')?.settings).toBe('advanced')
+    expect(parseRoute('/settings/nonsense')).toBeNull()
+    expect(parseRoute('/notes/abc/def')).toBeNull()
+  })
+  it('writes them the one canonical way, which reads back the same', () => {
+    for (const [p, q] of [['/notes/0f8e7d6c-5b4a-4321-9876-abcdef012345', ''], ['/protected/notes', ''], ['/media', '?media=files']] as const) {
+      const r = parseRoute(p, q)!
+      const written = routePath(r)
+      const [path, qs = ''] = written.split('?')
+      expect(parseRoute(path, qs ? `?${qs}` : '')).toEqual(r)
+    }
+  })
+})
