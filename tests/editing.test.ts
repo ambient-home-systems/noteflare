@@ -25,9 +25,23 @@ describe('continueList', () => {
   it('splits an item when the cursor is in the middle', () => {
     expect(run('- [ ] buy| milk', continueList)).toBe('- [ ] buy\n- [ ] | milk')
   })
-  it('ends the list on an empty item', () => {
-    expect(run('- a\n- [ ] |', continueList)).toBe('- a\n|')
-    expect(run('- a\n- |\nafter', continueList)).toBe('- a\n|\nafter')
+  it('ends the list on an empty item with a blank line, so the next line is its own paragraph', () => {
+    // Checklist: milk, eggs, Enter on the empty item, then a sentence.
+    expect(run('- [ ] milk\n- [ ] eggs\n- [ ] |', continueList)).toBe('- [ ] milk\n- [ ] eggs\n\n|')
+    expect(run('- a\n- |', continueList)).toBe('- a\n\n|')
+    expect(run('1. one\n2. |', continueList)).toBe('1. one\n\n|')
+    expect(run('- a\n- |\nafter', continueList)).toBe('- a\n\n|\nafter')
+    // An empty item on the first line, or after a blank line, has nothing to separate from.
+    expect(run('- |', continueList)).toBe('|')
+    expect(run('text\n\n- |', continueList)).toBe('text\n\n|')
+  })
+  it('moves an empty nested item out one level before ending the list', () => {
+    expect(run('- a\n  - b\n  - |', continueList)).toBe('- a\n  - b\n- |')
+    expect(run('- [ ] a\n  - [ ] b\n  - [ ] |', continueList)).toBe('- [ ] a\n  - [ ] b\n- [ ] |')
+    expect(run('1. a\n   1. b\n   2. |', continueList)).toBe('1. a\n   1. b\n 2. |')
+    expect(run('- a\n\t- |', continueList)).toBe('- a\n- |')
+    // Then, at the top level, it ends.
+    expect(run('- a\n  - b\n- |', continueList)).toBe('- a\n  - b\n\n|')
   })
   it('leaves plain lines and the marker itself alone', () => {
     expect(run('hello|', continueList)).toBeNull()
