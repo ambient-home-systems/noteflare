@@ -54,6 +54,24 @@ describe('SDK: fields from a newer app version', () => {
     expect((await read()).extra).toBeUndefined()
   }, 30_000)
 
+  it('keeps a reminder’s token when the note is edited, and drops it with the reminder', async () => {
+    const { client, write, read } = await setup()
+    const reminderToken = 'AbCdEfGhIjKlMnOpQrStUv'
+    await write({ title: 'Dentist', body: '', color: 'default', labels: [], reminder: 1_900_000_000_000, reminderToken, extra })
+    expect(await read()).toMatchObject({ reminderToken, extra })
+    expect((await read()).extra).not.toHaveProperty('reminderToken')
+    await client.update(ID, { title: 'Dentist at 9', reminder: 1_900_000_060_000 })
+    expect(await read()).toMatchObject({ title: 'Dentist at 9', reminder: 1_900_000_060_000, reminderToken, extra })
+    await client.update(ID, { reminder: null })
+    const cleared = await read()
+    expect(cleared.reminder).toBeUndefined()
+    expect(cleared.reminderToken).toBeUndefined()
+    expect(cleared.extra).toEqual(extra)
+    // A reminder set through the SDK gets a token of its own.
+    await client.update(ID, { reminder: 1_900_000_000_000 })
+    expect((await read()).reminderToken).toMatch(/^[A-Za-z0-9_-]{22}$/)
+  }, 30_000)
+
   it('keeps a change made elsewhere through a 409 retry', async () => {
     const { client, write, read } = await setup()
     await write({ title: 'Groceries', body: 'milk', color: 'default', labels: [], extra })

@@ -4,3 +4,7 @@ DEV_USER_EMAIL=you@example.com
 # wrangler.jsonc carries the production Access values. Empty them here so the local login works.
 ACCESS_TEAM_DOMAIN=
 ACCESS_AUD=
+# Optional: reminder notifications (Web Push). Make a key pair with `node scripts/vapid.mjs`.
+# VAPID_PUBLIC_KEY=
+# VAPID_PRIVATE_KEY=
+# VAPID_SUBJECT=mailto:you@example.com
