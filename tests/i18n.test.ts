@@ -39,3 +39,11 @@ describe('detectLang', () => {
     expect(detectLang([])).toBe('en')
   })
 })
+
+describe('plain words', () => {
+  it('never show deployment jargon to the people using the app', () => {
+    for (const [key, value] of Object.entries(en)) {
+      expect(value, key).not.toMatch(/UPDATE_CHECK_REPO|\bR2\b|included free/i)
+    }
+  })
+})

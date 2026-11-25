@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { useCardTabIndex } from '@/lib/cardFocus'
 import { Bell, BellPlus, BellRing, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -38,6 +39,7 @@ export interface ReminderChipProps extends Omit<React.HTMLAttributes<HTMLDivElem
 export const ReminderChip = React.forwardRef<HTMLDivElement, ReminderChipProps>(
   ({ note, onChange, onOpenMenu, className, ...props }, ref) => {
     const { t } = useI18n()
+    const tabIndex = useCardTabIndex()
     const reminder = note.reminder
     if (!reminder) return null
     const overdue = isOverdue(reminder)
@@ -56,7 +58,7 @@ export const ReminderChip = React.forwardRef<HTMLDivElement, ReminderChipProps>(
       >
         <span
           role="button"
-          tabIndex={0}
+          tabIndex={tabIndex ?? 0}
           className={cn(
             'inline-flex max-w-full items-center gap-1 truncate rounded-full bg-foreground/[0.07] px-2 py-0.5 text-xs transition-colors hover:bg-foreground/10 cursor-pointer',
             overdue && 'text-destructive',
@@ -69,6 +71,7 @@ export const ReminderChip = React.forwardRef<HTMLDivElement, ReminderChipProps>(
         <Tooltip label={t('rem.done')}>
           <button
             type="button"
+            tabIndex={tabIndex}
             aria-label={t('rem.done')}
             className="inline-flex size-5 items-center justify-center rounded-full text-muted-foreground hover:bg-foreground/10 hover:text-foreground cursor-pointer"
             onClick={(e) => {
@@ -93,6 +96,7 @@ interface ReminderMenuProps {
 
 export function ReminderMenu({ note, onChange, variant }: ReminderMenuProps) {
   const { t } = useI18n()
+  const tabIndex = useCardTabIndex()
   const [open, setOpen] = useState(false)
 
   if (variant === 'chip' && !note.reminder) return null
@@ -107,6 +111,7 @@ export function ReminderMenu({ note, onChange, variant }: ReminderMenuProps) {
             <Button
               variant="ghost"
               size="icon-sm"
+              tabIndex={tabIndex}
               aria-label={t('rem.set')}
               onClick={(e) => e.stopPropagation()}
             >

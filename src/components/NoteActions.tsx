@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from 'react'
-import { Archive, ArchiveRestore, Bell, BellPlus, BookUp, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, Lock, Pin, PinOff, RotateCcw, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
+import { useRef, useState, type ReactNode } from 'react'
+import { useCardTabIndex } from '@/lib/cardFocus'
+import { Archive, ArchiveRestore, Bell, BellPlus, BookUp, Palette, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, Lock, Pin, PinOff, RotateCcw, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip } from '@/components/ui/tooltip'
@@ -13,6 +14,11 @@ import { colorVar } from './noteColors'
 import { ReminderMenu, ReminderOptions } from './ReminderMenu'
 import { ShareDialog } from './ShareDialog'
 import { SpaceIcon } from './SpaceDialogs'
+import { CategoryOptions } from './CategoryMenu'
+import type { Categories } from '@/lib/categories'
+import { editorMoreActions, noteActions, type NoteActionId } from '@/lib/noteActions'
+import { FolderInput } from 'lucide-react'
+import { TableGrid } from './TableMenu'
 
 interface Props {
   note: Note
@@ -25,16 +31,21 @@ interface Props {
    * 'touch': a card on a touch screen: one ⋯ button with every action, so cards don't repeat a row of icons.
    */
   variant?: 'card' | 'editor' | 'touch'
-  /** The editor on a phone: "Insert table" sits in More, as the toolbar has no room for its button. */
-  onInsertTable?: () => void
+  /** The editor: "Insert table" sits in More, with its size grid. */
+  onInsertTable?: (cols: number, rows: number) => void
+  /** The editor: folders, for "Folder…" in More. */
+  categories?: Categories
+  onCreateCategory?: (name: string) => string
 }
 
 function Act({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  const tabIndex = useCardTabIndex()
   return (
     <Tooltip label={label}>
       <Button
         variant="ghost"
         size="icon-sm"
+        tabIndex={tabIndex}
         aria-label={label}
         onClick={(e) => {
           e.stopPropagation()
@@ -57,13 +68,23 @@ export function PinButton({ note, onChange }: Pick<Props, 'note' | 'onChange'>) 
   )
 }
 
-export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant = 'card', onInsertTable }: Props) {
+export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant = 'card', onInsertTable, categories, onCreateCategory }: Props) {
   const { t } = useI18n()
   const [sharing, setSharing] = useState(false)
   const inProtected = useInProtected()
   const readOnly = useReadOnly()
+  const move = useNoteMove()
+  // Which actions apply here: one definition for the card, the touch ⋯ and the editor (src/lib/noteActions.ts).
+  const acts = noteActions({
+    trashed: !!note.trashedAt,
+    readOnly,
+    inProtected,
+    demo: import.meta.env.VITE_DEMO === '1',
+    canMove: !!move?.targets.length && !note.bookmark,
+  })
+  const has = (a: NoteActionId) => acts.includes(a)
   if (note.trashedAt) {
-    if (readOnly) return null
+    if (!has('restore')) return null
     return (
       <>
         <Act label={t('act.restore')} onClick={() => onChange({ trashedAt: null })}>
@@ -76,9 +97,9 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
     )
   }
   // Shared links are served by the Worker: not in the demo. Protected notes are never public.
-  const canShare = import.meta.env.VITE_DEMO !== '1' && !inProtected
+  const canShare = has('share')
   // A reminder in a shared notebook rings for everyone in it; Protected ones would show while it's locked.
-  const canRemind = !inProtected && !readOnly
+  const canRemind = has('remind')
   const archive = () => onChange({ archived: !note.archived, pinned: false })
   const trash = () => onChange({ trashedAt: Date.now(), pinned: false })
   const share = canShare && <ShareDialog note={note} open={sharing} onOpenChange={setSharing} />
@@ -87,29 +108,20 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
     return (
       <>
         {!readOnly && <ColorPicker value={note.color} onChange={(color) => onChange({ color })} />}
-        {canRemind && <ReminderMenu note={note} onChange={onChange} variant="icon" />}
-        <DropdownMenu>
-          <Tooltip label={t('act.more')}>
-            <DropdownMenuTrigger asChild>
-              {/* Named "More" from 640px up; an icon with the same name on phones, where there's no room. */}
-              <Button variant="ghost" size="sm" aria-label={t('act.moreShort')} className="max-sm:aspect-square max-sm:px-0">
-                <Ellipsis />
-                <span className="max-sm:hidden">{t('act.moreShort')}</span>
-              </Button>
-            </DropdownMenuTrigger>
-          </Tooltip>
-          <DropdownMenuContent align="end" side="top" collisionPadding={8} className="w-56">
-            {onInsertTable && !readOnly && (
-              <>
-                <DropdownMenuItem onSelect={onInsertTable} className="sm:hidden">
-                  <Table /> {t('ed.table')}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator className="sm:hidden" />
-              </>
-            )}
-            <SecondaryItems note={note} readOnly={readOnly} canShare={canShare} onArchive={archive} onShare={() => setSharing(true)} onCopy={onCopy} onTrash={trash} />
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <EditorMore
+          note={note}
+          onChange={onChange}
+          readOnly={readOnly}
+          inProtected={inProtected}
+          canShare={canShare}
+          onInsertTable={onInsertTable}
+          categories={categories}
+          onCreateCategory={onCreateCategory}
+          onArchive={archive}
+          onShare={() => setSharing(true)}
+          onCopy={onCopy}
+          onTrash={trash}
+        />
         {share}
       </>
     )
@@ -126,7 +138,7 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
 
   return (
     <>
-      {!readOnly && <ColorPicker value={note.color} onChange={(color) => onChange({ color })} />}
+      {has('color') && <ColorPicker value={note.color} onChange={(color) => onChange({ color })} />}
       {canRemind && <ReminderMenu note={note} onChange={onChange} variant="icon" />}
       <Act label={note.archived ? t('act.unarchive') : t('act.archive')} onClick={archive}>
         {note.archived ? <ArchiveRestore /> : <Archive />}
@@ -139,8 +151,8 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
       <Act label={readOnly ? t('sp.copyToMine') : t('act.copy')} onClick={onCopy}>
         <Copy />
       </Act>
-      {!readOnly && <MoveMenu note={note} />}
-      {!readOnly && (
+      {has('move') && <MoveMenu note={note} />}
+      {has('trash') && (
         <Act label={t('act.trash')} onClick={trash}>
           <Trash2 />
         </Act>
@@ -195,6 +207,7 @@ function SecondaryItems({ note, readOnly, canShare, onArchive, onShare, onCopy, 
  */
 function TouchMenu({ note, onChange, canRemind, ...rest }: SecondaryProps & { onChange: (patch: NotePatch) => void; canRemind: boolean }) {
   const { t } = useI18n()
+  const tabIndex = useCardTabIndex()
   const [open, setOpen] = useState(false)
   const [panel, setPanel] = useState<'main' | 'remind'>('main')
   return (
@@ -206,7 +219,7 @@ function TouchMenu({ note, onChange, canRemind, ...rest }: SecondaryProps & { on
       }}
     >
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label={t('act.more')} onClick={(e) => e.stopPropagation()}>
+        <Button variant="ghost" size="icon-sm" tabIndex={tabIndex} aria-label={t('act.more')} onClick={(e) => e.stopPropagation()}>
           <Ellipsis />
         </Button>
       </DropdownMenuTrigger>
@@ -271,12 +284,13 @@ function TouchMenu({ note, onChange, canRemind, ...rest }: SecondaryProps & { on
 function MoveMenu({ note }: { note: Note }) {
   const { t } = useI18n()
   const move = useNoteMove()
+  const tabIndex = useCardTabIndex()
   if (!move?.targets.length || note.bookmark) return null
   return (
     <DropdownMenu>
       <Tooltip label={t('sp.moveTo')}>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" aria-label={t('sp.moveTo')} onClick={(e) => e.stopPropagation()}>
+          <Button variant="ghost" size="icon-sm" tabIndex={tabIndex} aria-label={t('sp.moveTo')} onClick={(e) => e.stopPropagation()}>
             <BookUp />
           </Button>
         </DropdownMenuTrigger>
@@ -309,6 +323,227 @@ function MoveItems({ note }: { note: Note }) {
           <span className="truncate">{target.name}</span>
         </DropdownMenuItem>
       ))}
+    </>
+  )
+}
+
+/**
+ * The editor's More: every action that isn't on its toolbar, each with its name (src/lib/noteActions.ts).
+ * Folder… and Remind me… show their choices in the menu's place, with Back, so they fit on a phone.
+ */
+function EditorMore({
+  note,
+  onChange,
+  readOnly,
+  inProtected,
+  canShare,
+  onInsertTable,
+  categories,
+  onCreateCategory,
+  onArchive,
+  onShare,
+  onCopy,
+  onTrash,
+}: Omit<SecondaryProps, 'readOnly'> & {
+  onChange: (patch: NotePatch) => void
+  readOnly: boolean
+  inProtected: boolean
+  onInsertTable?: (cols: number, rows: number) => void
+  categories?: Categories
+  onCreateCategory?: (name: string) => string
+}) {
+  const { t } = useI18n()
+  const move = useNoteMove()
+  const [open, setOpen] = useState(false)
+  const [panel, setPanel] = useState<'main' | 'folder' | 'remind' | 'move' | 'table'>('main')
+  // A table goes in once the menu has closed and let go of focus, so the cursor lands in it.
+  const pendingTable = useRef<{ cols: number; rows: number } | null>(null)
+  const go = (p: typeof panel) => (e: Event) => {
+    e.preventDefault()
+    setPanel(p)
+  }
+  const actions = editorMoreActions({
+    trashed: !!note.trashedAt,
+    readOnly,
+    inProtected,
+    demo: !canShare && !inProtected,
+    canMove: !!move?.targets.length && !note.bookmark,
+  })
+  const has = (a: Parameters<typeof actions.includes>[0]) => actions.includes(a)
+  const back = (
+    <>
+      <DropdownMenuItem
+        className="text-muted-foreground"
+        onSelect={(e) => {
+          e.preventDefault()
+          setPanel('main')
+        }}
+      >
+        <ChevronLeft /> {t('nb.back')}
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+    </>
+  )
+  const folder = note.category ? categories?.byId.get(note.category) : undefined
+  return (
+    <DropdownMenu
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o)
+        // Always open on the main list, however it was closed (a choice in a panel closes it too).
+        if (o) setPanel('main')
+      }}
+    >
+      <DropdownMenuTrigger asChild>
+        {/* Named "More" from 640px up; an icon with the same name on phones, where there's no room. */}
+        <Button variant="ghost" size="sm" aria-label={t('act.moreShort')} className="max-sm:aspect-square max-sm:px-0">
+          <Ellipsis />
+          <span className="max-sm:hidden">{t('act.moreShort')}</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        side="top"
+        collisionPadding={8}
+        className="max-h-[min(30rem,var(--radix-dropdown-menu-content-available-height))] w-64 overflow-y-auto"
+        onCloseAutoFocus={(e) => {
+          const chosen = pendingTable.current
+          if (!chosen || !onInsertTable) return
+          pendingTable.current = null
+          e.preventDefault()
+          onInsertTable(chosen.cols, chosen.rows)
+        }}
+      >
+        {panel === 'table' ? (
+          <>
+            {back}
+            <TableGrid
+              onChoose={(cols, rows) => {
+                pendingTable.current = { cols, rows }
+                setOpen(false)
+              }}
+            />
+          </>
+        ) : panel === 'move' && move ? (
+          <>
+            {back}
+            <DropdownMenuLabel>{t('sp.moveTo')}</DropdownMenuLabel>
+            {move.targets.map((target) => (
+              <DropdownMenuItem key={target.id ?? 'own'} onSelect={() => move.move(note, target.id)}>
+                {target.id === PROTECTED ? <Lock /> : target.id ? <SpaceIcon color={target.color} className="size-5 [&_svg]:size-3" /> : <StickyNote />}
+                <span className="truncate">{target.name}</span>
+              </DropdownMenuItem>
+            ))}
+          </>
+        ) : panel === 'folder' && categories && onCreateCategory ? (
+          <>
+            {back}
+            <CategoryOptions
+              value={note.category}
+              categories={categories}
+              onChange={(category) => {
+                onChange({ category })
+                setOpen(false)
+              }}
+              onCreate={onCreateCategory}
+            />
+          </>
+        ) : panel === 'remind' ? (
+          <>
+            {back}
+            <DropdownMenuLabel>{t('rem.set')}</DropdownMenuLabel>
+            <ReminderOptions note={note} onChange={onChange} onDone={() => setOpen(false)} />
+          </>
+        ) : (
+          <>
+            {onInsertTable && !readOnly && (
+              <>
+                <DropdownMenuItem onSelect={go('table')}>
+                  <Table /> <span className="flex-1">{t('ed.tableMenu')}</span>
+                  <ChevronRight className="text-muted-foreground" />
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            )}
+            {has('category') && categories && onCreateCategory && (
+              <DropdownMenuItem onSelect={go('folder')}>
+                <FolderInput /> <span className="flex-1">{t('act.folder')}</span>
+                {folder && <span className="max-w-24 truncate text-xs text-muted-foreground">{folder.title}</span>}
+                <ChevronRight className="text-muted-foreground" />
+              </DropdownMenuItem>
+            )}
+            {has('remind') && (
+              <DropdownMenuItem onSelect={go('remind')}>
+                {note.reminder ? <Bell /> : <BellPlus />} <span className="flex-1">{t('act.remind')}</span>
+                <ChevronRight className="text-muted-foreground" />
+              </DropdownMenuItem>
+            )}
+            {has('move') && (
+              <DropdownMenuItem onSelect={go('move')}>
+                <BookUp /> <span className="flex-1">{t('act.moveNotebook')}</span>
+                <ChevronRight className="text-muted-foreground" />
+              </DropdownMenuItem>
+            )}
+            {has('share') && (
+              <DropdownMenuItem onSelect={onShare}>
+                <Share2 /> {t('act.shareLink')}
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem onSelect={onCopy}>
+              <Copy /> {readOnly ? t('sp.copyToMine') : t('act.copy')}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onChange({ pinned: !note.pinned })}>
+              {note.pinned ? <PinOff /> : <Pin />} {note.pinned ? t('act.unpin') : t('act.pin')}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onArchive}>
+              {note.archived ? <ArchiveRestore /> : <Archive />} {note.archived ? t('act.unarchive') : t('act.archive')}
+            </DropdownMenuItem>
+            {has('trash') && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" onSelect={onTrash}>
+                  <Trash2 /> {t('act.trash')}
+                </DropdownMenuItem>
+              </>
+            )}
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/**
+ * A card's action row as it looks before you reach for it: the same icons in the same places, drawn
+ * without menus or tooltips. A board of hundreds of cards would otherwise build every card's menus
+ * up front; the card swaps in NoteActions as soon as the pointer enters it or focus reaches it.
+ */
+export function NoteActionsPreview({ note }: { note: Note }) {
+  const inProtected = useInProtected()
+  const readOnly = useReadOnly()
+  const move = useNoteMove()
+  const acts = noteActions({
+    trashed: !!note.trashedAt,
+    readOnly,
+    inProtected,
+    demo: import.meta.env.VITE_DEMO === '1',
+    canMove: !!move?.targets.length && !note.bookmark,
+  })
+  const icon = (key: string, svg: ReactNode) => (
+    <span key={key} aria-hidden className="grid size-8 place-items-center rounded-control [&_svg]:size-4 [@media(pointer:coarse)]:size-11">
+      {svg}
+    </span>
+  )
+  if (note.trashedAt) return acts.length ? <>{[icon('restore', <RotateCcw />), icon('delete', <Trash2 />)]}</> : null
+  return (
+    <>
+      {acts.includes('color') && icon('color', <Palette />)}
+      {acts.includes('remind') && icon('remind', note.reminder ? <Bell className="size-4" /> : <BellPlus className="size-4" />)}
+      {icon('archive', note.archived ? <ArchiveRestore /> : <Archive />)}
+      {acts.includes('share') && icon('share', <Share2 />)}
+      {icon('copy', <Copy />)}
+      {acts.includes('move') && icon('move', <BookUp />)}
+      {acts.includes('trash') && icon('trash', <Trash2 />)}
     </>
   )
 }

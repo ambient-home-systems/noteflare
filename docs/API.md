@@ -20,7 +20,7 @@ A client needs two separate secrets:
 
 | Secret | What it unlocks | Where it comes from |
 |---|---|---|
-| **API token** (`nf_…`) | Talking to the API: fetching and storing **encrypted** notes | NoteFlare → *Settings → Your data → API tokens* |
+| **API token** (`nf_…`) | Talking to the API: fetching and storing **encrypted** notes | NoteFlare → *Settings → Advanced → API tokens* |
 | **Passphrase** | Reading and writing note content (titles, bodies, labels, colors) | The user; it never leaves the client |
 
 A token on its own exposes nothing readable. The server stores only ciphertext,
@@ -28,7 +28,7 @@ and the key that decrypts it is wrapped with the user's passphrase.
 
 ### Tokens
 
-Create tokens in the web app under **Settings → Your data → API tokens**. The token is shown
+Create tokens in the web app under **Settings → Advanced → API tokens**. The token is shown
 once; NoteFlare stores only its SHA-256 hash.
 
 | Scope | Can | Can't |
@@ -219,6 +219,8 @@ A deleted attachment (either format) is kept, still encrypted and still readable
 | GET | `/backups/{date}` | read | One daily backup (`YYYY-MM-DD`): the encrypted JSON file the app exports. `501` without the R2 binding |
 
 Identity keys and shared notebooks (`/api/keys/…`, `/api/spaces/…`) are web-app only too: tokens get `403`. The format is in `packages/client/src/keys.ts`. Live editing adds `GET /api/spaces/{id}/live` (a WebSocket to the notebook's room) and `GET /api/spaces/{id}/items/{item}/live` (a note's encrypted live document); for your own notes, `GET /api/live/notes` and `GET /api/notes/{id}/live`, also web-app only. Snapshots go through the room. See `src/lib/live/` and `worker/spaceLive.ts`. A note's payload can carry `format: 'yjs'` with `yhash`, a fingerprint of the text its live document saved; a client that changes the text outside live editing should drop both.
+
+Settings → People (`GET /api/people`, `POST /api/people { email }`, `DELETE /api/people/{email}`) is web-app only and for administrators: tokens and everyone else get `403`. A token whose owner is no longer allowed (removed from People or from `ALLOWED_EMAILS`) gets `401 invalid_token`.
 
 Shared links are managed by the web app only (`/api/shares`, `/api/file-shares`, `/api/share-events`; Access session; tokens get `403`). Their public side is on the share host and needs no auth:
 

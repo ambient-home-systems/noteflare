@@ -1,6 +1,7 @@
 import { Hono, type Context, type Next } from 'hono'
 import { cors } from 'hono/cors'
-import { getAccessUser, isAccessMissing, isAllowedEmail, LOCAL_HOSTS, type AccessEnv } from './auth'
+import { adminList, getAccessUser, isAccessMissing, isAdmin, isAllowed, LOCAL_HOSTS, type AccessEnv } from './auth'
+import { addPerson, listPeople, removePerson } from './people'
 import { d1Settings, isUnset, needsSetup, resolveAccess, runSetup, SetupError, TOKEN_URL } from './setup'
 import { generateToken, hashToken, toApiToken, tokenPrefix, verifyToken, type TokenRow } from './tokens'
 import { openApiSpec } from './openapi'
@@ -86,7 +87,7 @@ interface Env extends AccessEnv, UpdateEnv {
 export { LiveSync } from './liveObject'
 export { SpaceRoom } from './roomObject'
 
-type Vars = { user: string; scope: TokenScope; via: 'session' | 'token' }
+type Vars = { user: string; scope: TokenScope; via: 'session' | 'token'; access: AccessEnv }
 type Ctx = Context<{ Bindings: Env; Variables: Vars }>
 
 const MAX_CIPHERTEXT = MAX_NOTE_CIPHERTEXT // ~384 KB plaintext / note
@@ -119,11 +120,12 @@ api.use('*', async (c, next) => {
     if (!m) return unauthorized(c, 'unauthorized', 'Send a NoteFlare API token: Authorization: Bearer nf_…')
     if (await isRateLimited(c.env.TOKEN_LIMITER, c.req.raw)) return tooMany(c)
     const t = await verifyToken(c.env.DB, m[1], c.executionCtx)
-    // A token stops working when its owner is removed from ALLOWED_EMAILS.
-    if (!t || !isAllowedEmail(t.user, access)) return unauthorized(c, 'invalid_token', 'This token is unknown, revoked or expired.')
+    // A token stops working when its owner is no longer allowed (ALLOWED_EMAILS, or Settings → People).
+    if (!t || !(await isAllowed(t.user, access, c.env.DB))) return unauthorized(c, 'invalid_token', 'This token is unknown, revoked or expired.')
     c.set('user', t.user)
     c.set('scope', t.scope)
     c.set('via', 'token')
+    c.set('access', access)
   } else {
     const user = await getAccessUser(c.req.raw, access)
     if (!user) {
@@ -134,9 +136,13 @@ api.use('*', async (c, next) => {
         : {}
       return c.json({ error: 'unauthorized', ...reason }, 401)
     }
+    // Who they are is settled (Access, or dev mode); whether they may use NoteFlare is checked here,
+    // in dev mode too. The answer names only their own address, never the list.
+    if (!(await isAllowed(user, access, c.env.DB))) return c.json({ error: 'not_allowed', email: user }, 403)
     c.set('user', user)
     c.set('scope', 'write')
     c.set('via', 'session')
+    c.set('access', access)
   }
 
   // A JSON body forces a CORS preflight for cross-site requests, which blocks
@@ -183,7 +189,7 @@ api.get('/me', async (c) => {
   const row = await c.env.DB.prepare('SELECT 1 FROM vaults WHERE user_id = ?')
     .bind(c.get('user'))
     .first()
-  return c.json<MeResponse>({
+  const me: MeResponse = {
     email: c.get('user'),
     hasVault: !!row,
     auth: c.get('via'),
@@ -191,7 +197,11 @@ api.get('/me', async (c) => {
     attachments: !!c.env.ATTACHMENTS,
     maxUploadBytes: maxUploadBytes(c.env.MAX_UPLOAD_MB),
     ...(c.env.SHARE_HOST && { shareOrigin: `https://${c.env.SHARE_HOST}` }),
-  })
+  }
+  if (c.get('via') !== 'session') return c.json(me)
+  // The web app only: whether Settings → People is yours to manage, and whether anyone manages it.
+  const access = c.get('access')
+  return c.json({ ...me, admin: isAdmin(c.get('user'), access), peopleManaged: adminList(access).length > 0 })
 })
 
 api.get('/vault', async (c) => {
@@ -710,7 +720,22 @@ async function itemChange(c: Ctx, r: { status: number; body: unknown }, version:
 
 api.get('/keys/me', sessionOnly, async (c) => send(c, await spaces.getMyKey(c.env.DB, c.get('user'))))
 api.put('/keys/me', sessionOnly, async (c) => send(c, await spaces.putMyKey(c.env.DB, c.get('user'), await jsonBody(c))))
-api.get('/keys/:email', sessionOnly, async (c) => send(c, await spaces.getUserKey(c.env.DB, decodeURIComponent(c.req.param('email') ?? ''))))
+api.get('/keys/:email', sessionOnly, async (c) => {
+  const who = decodeURIComponent(c.req.param('email') ?? '').trim().toLowerCase()
+  const found = await spaces.getUserKey(c.env.DB, who)
+  // No key yet: say whether that's because they may not use NoteFlare at all (only for that one
+  // address, never the list), so adding them to a notebook can say what to do.
+  if (found.status === 404 && who.includes('@') && !(await isAllowed(who, c.get('access'), c.env.DB))) return c.json({ error: 'not_allowed' }, 403)
+  return send(c, found)
+})
+
+// ---------- Settings → People (administrators only; the web app only) ----------
+
+api.get('/people', sessionOnly, async (c) => send(c, await listPeople(c.env.DB, c.get('access'), c.get('user'))))
+api.post('/people', sessionOnly, async (c) => send(c, await addPerson(c.env.DB, c.get('access'), c.get('user'), await jsonBody(c))))
+api.delete('/people/:email', sessionOnly, async (c) =>
+  send(c, await removePerson(c.env.DB, c.get('access'), c.get('user'), decodeURIComponent(c.req.param('email') ?? ''))),
+)
 
 api.get('/spaces', sessionOnly, async (c) => c.json(await spaces.listSpaces(c.env.DB, c.get('user'))))
 // Your shared notebooks for a downloaded backup, still encrypted (null when there are none).

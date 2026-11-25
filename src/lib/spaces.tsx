@@ -6,7 +6,7 @@
  * labels, categories, bookmarks, the editor and the trash work on it unchanged. For a viewer it
  * refuses changes other than their own pin, archive and order, which the server would refuse anyway.
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { api } from './api'
 import { deleteAttachments, itemBlobIds } from './attachments'
@@ -53,7 +53,10 @@ export function useSpaces(identity: IdentityState, email: string | null) {
   useEffect(() => (manager ? setOtherKeys(() => manager.allKeys()) : undefined), [manager])
   const spaces = useSyncExternalStore(manager?.subscribe ?? noSubscribe, manager?.getSnapshot ?? (() => NO_VIEWS))
 
+  // The list has been asked for once (or the asking failed): only then is a notebook that isn't in it gone.
+  const [loaded, setLoaded] = useState(false)
   useEffect(() => {
+    setLoaded(false)
     if (!manager) return
     // After the first load, a notebook that appears is one someone just added you to.
     let known: Set<string> | null = null
@@ -71,7 +74,10 @@ export function useSpaces(identity: IdentityState, email: string | null) {
     void manager
       .refresh()
       .catch(() => {})
-      .finally(() => (known = new Set(manager.getSnapshot().map((v) => v.id))))
+      .finally(() => {
+        known = new Set(manager.getSnapshot().map((v) => v.id))
+        setLoaded(true)
+      })
     const onVisible = () => {
       if (document.visibilityState === 'visible') void manager.refresh().then(() => manager.sync()).catch(() => {})
     }
@@ -95,7 +101,7 @@ export function useSpaces(identity: IdentityState, email: string | null) {
     },
     [manager],
   )
-  return { manager, spaces, onLive }
+  return { manager, spaces, onLive, loaded }
 }
 
 const FLAG_KEYS = new Set(['pinned', 'archived', 'position'])

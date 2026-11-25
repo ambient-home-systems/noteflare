@@ -5,6 +5,7 @@ import './index.css'
 import { setupPwa } from './lib/pwa'
 import { setupViewport } from './lib/viewport'
 import { setupLaunch } from './lib/launch'
+import { applyAnimationsClass } from './lib/motion'
 
 // Apply the theme before first render to avoid a flash.
 try {
@@ -15,6 +16,7 @@ try {
   /* ignore */
 }
 
+applyAnimationsClass()
 setupPwa()
 setupViewport()
 setupLaunch()

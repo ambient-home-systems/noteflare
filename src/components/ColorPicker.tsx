@@ -1,4 +1,5 @@
 import { Check, Palette } from 'lucide-react'
+import { useCardTabIndex } from '@/lib/cardFocus'
 import { NOTE_COLORS, type NoteColor } from '@/lib/crypto'
 import { useI18n } from '@/i18n'
 import { Button } from '@/components/ui/button'
@@ -6,13 +7,14 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/compon
 import { Tooltip } from '@/components/ui/tooltip'
 import { colorVar } from './noteColors'
 
-export function ColorPicker({ value, onChange }: { value: NoteColor; onChange: (c: NoteColor) => void }) {
+export function ColorPicker({ value, onChange, disabled }: { value: NoteColor; onChange: (c: NoteColor) => void; disabled?: boolean }) {
   const { t } = useI18n()
+  const tabIndex = useCardTabIndex()
   return (
     <DropdownMenu>
       <Tooltip label={t('act.color')}>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" aria-label={t('act.color')} onClick={(e) => e.stopPropagation()}>
+          <Button variant="ghost" size="icon-sm" tabIndex={tabIndex} aria-label={t('act.color')} disabled={disabled} onClick={(e) => e.stopPropagation()}>
             <Palette />
           </Button>
         </DropdownMenuTrigger>

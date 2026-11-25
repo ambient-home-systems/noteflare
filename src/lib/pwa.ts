@@ -40,8 +40,12 @@ export function setupPwa() {
       if (!reloading) (reloading = true), location.reload()
       return
     }
-    // The first install took control: the app shell is now saved on this device.
-    if (first && !localFlag('noteflare:offlineReady')) toast(t('pwa.offlineReady'), { duration: 6000 })
+    // The first install took control: the app shell is now saved on this device. Said once the
+    // notebook is open (announceOfflineReady), not over the passphrase screen before anything exists.
+    if (first) {
+      offlineReady = true
+      if (unlocked) announceOfflineReady()
+    }
   })
 
   window.addEventListener('load', async () => {
@@ -74,6 +78,19 @@ export function setupPwa() {
       console.warn('Service worker registration failed', err)
     }
   })
+}
+
+let offlineReady = false
+let unlocked = false
+
+/**
+ * The notebook is unlocked: if the app was just saved for offline use, say so now, once per device.
+ * Called on every unlock; it speaks at most once.
+ */
+export function announceOfflineReady() {
+  unlocked = true
+  if (!offlineReady || localFlag('noteflare:offlineReady')) return
+  toast(t('pwa.offlineReady'), { duration: 6000 })
 }
 
 /** True the first time it's called for a key on this device, false afterwards. */

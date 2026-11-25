@@ -18,11 +18,10 @@ import { NoteMarkdown } from './NoteMarkdown'
 import { NoteActions, PinButton } from './NoteActions'
 import { ReminderMenu } from './ReminderMenu'
 import { LabelMenu } from './LabelMenu'
-import { CategoryMenu } from './CategoryMenu'
-import { TableMenu } from './TableMenu'
 import { CategoryIcon } from './CategoryIcon'
 import type { Categories } from '@/lib/categories'
 import { ImagePlaceholder } from './ImagePlaceholder'
+import { AttachmentStrip } from './AttachmentStrip'
 import { caretPosition, LiveCarets, personColor } from './LiveCarets'
 import { useFollowNote } from '@/lib/followNote'
 import { useLiveNote, type LiveTarget } from '@/lib/live/useLiveNote'
@@ -55,6 +54,8 @@ interface Props {
   conflictCopy?: (title: string, body: string) => void
   /** Edited live with the other apps that have the note open: others in a shared notebook, or your other devices (see src/lib/live). */
   live?: Omit<LiveTarget, 'current'> | null
+  /** Always holds the newest draft, so the notebook can keep it if the editor fails (EditorBoundary). */
+  draftSink?: { current: Note | null }
 }
 
 /**
@@ -64,7 +65,7 @@ interface Props {
  */
 const opensInPreview = (note: Note | null) => !!note?.body && note.version > 0
 
-export function NoteEditor({ note, transitionName, allLabels, categories, onCreateCategory, saveState, onSave, onClose, onDeleteForever, onCopy, current, conflictCopy, live: liveTarget }: Props) {
+export function NoteEditor({ note, transitionName, allLabels, categories, onCreateCategory, saveState, onSave, onClose, onDeleteForever, onCopy, current, conflictCopy, live: liveTarget, draftSink }: Props) {
   const { t } = useI18n()
   const [draft, setDraft] = useState<Note | null>(note)
   const [previewState, setPreview] = useState(() => opensInPreview(note))
@@ -72,7 +73,9 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   const space = useSpaceBoard()
   const inProtected = useInProtected()
   const readOnly = !!space?.readOnly
-  const preview = previewState || readOnly
+  // In the trash a note only reads, like a viewer's: Restore it to edit (UX-25).
+  const locked = readOnly || !!draft?.trashedAt
+  const preview = previewState || locked
   // Take the opened note during render, not in an effect: the dialog must be in the
   // DOM when the view transition captures the new state, or the backdrop isn't its
   // own layer and the header and cards show through it while the editor opens.
@@ -87,6 +90,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   const scrollRef = useRef<HTMLDivElement>(null)
   // Phones: the toolbar keeps the everyday buttons and puts the rest in a ⋯ menu, so nothing is cut off.
   const narrow = useMediaQuery('(max-width: 639px)')
+  const coarse = useMediaQuery('(pointer: coarse)')
   const fileInput = useRef<HTMLInputElement>(null)
   const attachments = useAttachments()
   const [uploads, setUploads] = useState<{ key: string; name: string; preview?: string; progress: number; controller: AbortController; gate: UploadGate; paused: boolean }[]>([])
@@ -109,6 +113,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   // The newest draft, for work that finishes after an await (uploads).
   const draftRef = useRef<Note | null>(note)
   draftRef.current = draft
+  if (draftSink) draftSink.current = draft
 
   const live = useLiveNote({
     target: liveTarget ? { ...liveTarget, current } : null,
@@ -169,8 +174,36 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
       if (atEnd) el.setSelectionRange(el.value.length, el.value.length)
     })
 
+  /**
+   * A key typed while the note is open to read starts editing with it: the character goes at the end of
+   * the text, and typing carries on there. Keys meant for a field, a button, a menu or another dialog
+   * keep theirs.
+   */
+  const typeRef = useRef<(e: globalThis.KeyboardEvent) => void>(() => {})
+  typeRef.current = (e) => {
+    if (!draft || !preview || locked) return
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.key.length !== 1) return
+    const el = e.target as HTMLElement
+    if (el.closest('input, textarea, select, button, a, summary, [contenteditable], [role=menu], [role=listbox], [role=radio], [role=tab], [role=alertdialog]')) return
+    if (el.closest('[role=dialog]') && !el.closest('[data-note-editor]')) return
+    e.preventDefault()
+    const body = (draftRef.current ?? draft).body + e.key
+    flushSync(() => setPreview(false))
+    change({ body })
+    const ta = bodyRef.current
+    if (!ta) return
+    ta.focus()
+    requestAnimationFrame(() => ta.setSelectionRange(ta.value.length, ta.value.length))
+  }
+  useEffect(() => {
+    if (!preview || locked || !draftId) return
+    const onKey = (e: globalThis.KeyboardEvent) => typeRef.current(e)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [preview, locked, draftId])
+
   const edit = (mode: 'edit' | 'preview') => {
-    if (readOnly) return
+    if (locked) return
     setPreview(mode === 'preview')
     if (mode === 'edit') focusBody()
   }
@@ -182,7 +215,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
    * within the click, so phones open the keyboard.
    */
   const editAt = (e: MouseEvent<HTMLDivElement>) => {
-    if (readOnly || e.button !== 0) return
+    if (locked || e.button !== 0) return
     if ((e.target as HTMLElement).closest('a, input, button, label, summary, img, video, audio, [data-media]')) return
     if (!window.getSelection()?.isCollapsed) return
     const scroller = scrollRef.current
@@ -284,6 +317,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
     const next = { ...prev, ...patch, updatedAt: Date.now() }
     if (contentChanged(prev, next)) delete next.importedUpdatedAt
     draftRef.current = next
+    if (draftSink) draftSink.current = next
     setDraft(next)
     // Live: the text goes through the note's live document; what's saved depends on who saves the text back.
     if (patch.title !== undefined) live.edit('title', next.title)
@@ -295,7 +329,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   const selected = (field: 'title' | 'body', el: HTMLInputElement | HTMLTextAreaElement) =>
     live.active && live.select({ field, anchor: el.selectionStart ?? 0, head: el.selectionEnd ?? 0 })
 
-  const canAttach = !!attachments?.enabled && !draft.trashedAt && !readOnly
+  const canAttach = !!attachments?.enabled && !locked
 
   /** Encrypt and upload files, then put their Markdown at the cursor (or at the end, in reading mode). */
   /** Upload files into the note; `resume` finishes an upload a reload cut off, from the same file. */
@@ -420,6 +454,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               }
             : null),
         }}
+        data-note-editor=""
         onOpenAutoFocus={(e) => {
           // A new note starts at its title; an existing one opens to read, with nothing focused.
           e.preventDefault()
@@ -434,7 +469,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           <input
             ref={titleRef}
             value={draft.title}
-            readOnly={readOnly}
+            readOnly={locked}
             onChange={(e) => change({ title: e.target.value })}
             onSelect={(e) => selected('title', e.currentTarget)}
             onKeyDown={(e) => {
@@ -455,13 +490,18 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           </Button>
         </div>
 
+        {draft.trashedAt && (
+          <p role="status" className="mx-5 mb-2 rounded-lg bg-muted px-3 py-2 text-sm">
+            {t('ed.inTrash')}
+          </p>
+        )}
         {/* When it was saved, and the switch between reading and editing, right above the text it switches. */}
-        {(status || !readOnly) && (
+        {(status || !locked) && (
           <div className="flex min-h-8 items-center gap-3 px-5 pb-1">
             <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground" aria-live="polite">
               {status}
             </p>
-            {!readOnly && (
+            {!locked && (
               <Segmented
                 className="shrink-0"
                 label={t('ed.mode')}
@@ -494,12 +534,11 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           {preview ? (
             <div
               key="preview"
-              className={cn('min-h-36 animate-in fade-in-0 duration-200', !readOnly && 'cursor-text')}
+              className={cn('min-h-36 animate-in fade-in-0 duration-200', !locked && 'cursor-text')}
               onClick={editAt}
-              title={readOnly ? undefined : t('ed.clickToEdit')}
             >
               {draft.body ? (
-                <NoteMarkdown source={draft.body} onToggleTask={readOnly ? undefined : (i) => change({ body: toggleTask(draft.body, i) })} />
+                <NoteMarkdown source={draft.body} onToggleTask={locked ? undefined : (i) => change({ body: toggleTask(draft.body, i) })} />
               ) : (
                 <p className="text-muted-foreground">{t('ed.noContent')}</p>
               )}
@@ -524,6 +563,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               className="field-sizing-content min-h-36 w-full resize-none bg-transparent font-mono text-[0.875rem] leading-[1.7] outline-none placeholder:font-sans placeholder:text-muted-foreground animate-in fade-in-0 duration-200"
             />
             {live.active && <LiveCarets textarea={bodyRef} cursors={live.cursors} self={live.self} />}
+            <AttachmentStrip body={draft.body} onChange={(body) => change({ body })} readOnly={locked} />
             </div>
           )}
         </div>
@@ -542,9 +582,9 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
                 <li className="max-w-full">
                   <button
                     type="button"
-                    disabled={readOnly}
+                    disabled={locked}
                     className="flex max-w-full items-center gap-1 rounded-full bg-foreground/[0.07] py-0.5 pr-2 pl-0.5 text-xs font-medium enabled:hover:line-through"
-                    title={readOnly ? c.title : t('cat.removeFrom', { name: c.title })}
+                    title={locked ? c.title : t('cat.removeFrom', { name: c.title })}
                     onClick={() => change({ category: undefined })}
                   >
                     <CategoryIcon icon={c.icon} color={c.color} className="size-4 rounded-full [&_svg]:size-2.5" />
@@ -557,9 +597,9 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               <li key={l} className="max-w-full">
                 <button
                   type="button"
-                  disabled={readOnly}
+                  disabled={locked}
                   className="block max-w-full truncate rounded-full bg-foreground/[0.07] px-2 py-0.5 text-xs enabled:hover:line-through"
-                  title={readOnly ? l : t('ed.removeLabel', { l })}
+                  title={locked ? l : t('ed.removeLabel', { l })}
                   onClick={() => change({ labels: draft.labels.filter((x) => x !== l) })}
                 >
                   {l}
@@ -586,7 +626,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           </div>
         )}
 
-        {unfinished.length > 0 && !readOnly && (
+        {unfinished.length > 0 && !locked && (
           <ul className="grid gap-2 px-5 pb-2">
             {unfinished.map(({ record, name, sent }) => (
               <li key={record.progress.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-dashed px-3 py-2 text-sm">
@@ -642,19 +682,14 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
             narrow && !draft.trashedAt && 'justify-between',
           )}
         >
-          {!draft.trashedAt && !readOnly && <LabelMenu value={draft.labels} allLabels={allLabels} onChange={(labels) => change({ labels })} text="wide" />}
-          {!draft.trashedAt && !readOnly && (
-            <CategoryMenu value={draft.category} categories={categories} onChange={(category) => change({ category })} onCreate={onCreateCategory} text="wide" />
-          )}
-          {!draft.trashedAt && !readOnly && (
+          {/* The everyday actions: Checklist, Attach, Labels, Color; everything else is in More (src/lib/noteActions.ts). */}
+          {!locked && (
             <Tooltip label={t('ed.checklist')}>
               <Button variant="ghost" size="icon-sm" aria-label={t('ed.checklist')} aria-keyshortcuts="Control+Shift+L" onClick={checklist}>
                 <ListChecks />
               </Button>
             </Tooltip>
           )}
-          {/* Phones have no room for it on the toolbar: "Insert table" is in More there. */}
-          {!draft.trashedAt && !readOnly && <TableMenu className="max-sm:hidden" onInsert={addTable} />}
           {canAttach && (
             <>
               <Tooltip label={t('ed.attach')}>
@@ -675,16 +710,23 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               />
             </>
           )}
+          {!locked && <LabelMenu value={draft.labels} allLabels={allLabels} onChange={(labels) => change({ labels })} text="wide" />}
           <NoteActions
             note={draft}
             variant="editor"
-            onInsertTable={() => addTable(3, 3)}
+            categories={categories}
+            onCreateCategory={onCreateCategory}
+            onInsertTable={addTable}
             onChange={(p) => change(p, 'trashedAt' in p || 'archived' in p)}
             onDeleteForever={() => onDeleteForever(draft.id)}
             onCopy={() => onCopy(draft)}
           />
+          {/* How to start editing, said where you look for the buttons (not in a tooltip). Phones have no room. */}
+          {preview && !locked && (
+            <span className="ml-auto truncate pl-2 text-xs text-muted-foreground max-sm:hidden">{coarse ? t('ed.tapHint') : t('ed.clickHint')}</span>
+          )}
           {/* Phones close with Done, at the top. */}
-          <Button variant="ghost" size="sm" className="ml-auto shrink-0 max-sm:hidden" onClick={() => onClose(draft)}>
+          <Button variant="ghost" size="sm" className={cn('shrink-0 max-sm:hidden', !(preview && !locked) && 'ml-auto')} onClick={() => onClose(draft)}>
             {t('common.close')}
           </Button>
         </div>

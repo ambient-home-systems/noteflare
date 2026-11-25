@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { renderMarkdown, safeHref, type MiniDocument, type MiniNode } from '../src/share/renderMarkdown'
+import { ALLOWED_TAGS, renderMarkdown, safeHref, type MiniDocument, type MiniNode } from '../src/share/renderMarkdown'
 
 /** A document that records what the renderer builds and prints it as HTML, escaping all text. */
 class FakeNode implements MiniNode {
@@ -43,26 +43,27 @@ const doc: MiniDocument = {
 const render = (md: string) => renderMarkdown(md, doc) as FakeNode
 const html = (md: string) => render(md).html()
 
-const ALLOWED = new Set(['p', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'del', 'code', 'pre', 'a', 'span', 'br', 'hr', 'ul', 'ol', 'li', 'input', 'blockquote', 'div', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'sup', 'section'])
+const ALLOWED = new Set<string>(ALLOWED_TAGS)
 
 describe('a shared note shows its Markdown', () => {
   it('as a table, with its alignment and inline formatting', () => {
     expect(html('| Item | Qty | Price |\n|:--|:-:|--:|\n| **Tea** | 2 | `£3` |\n| Milk | 1 | £1 |')).toBe(
-      '<div class="table"><table><thead><tr><th class="align-left">Item</th><th class="align-center">Qty</th><th class="align-right">Price</th></tr></thead>' +
-        '<tbody><tr><td class="align-left"><strong>Tea</strong></td><td class="align-center">2</td><td class="align-right"><code>£3</code></td></tr>' +
-        '<tr><td class="align-left">Milk</td><td class="align-center">1</td><td class="align-right">£1</td></tr></tbody></table></div>',
+      '<div class="table"><table><thead><tr><th>Item</th><th class="align-center">Qty</th><th class="align-right">Price</th></tr></thead>' +
+        '<tbody><tr><td><strong>Tea</strong></td><td class="align-center">2</td><td class="align-right"><code>£3</code></td></tr>' +
+        '<tr><td>Milk</td><td class="align-center">1</td><td class="align-right">£1</td></tr></tbody></table></div>',
     )
   })
 
-  it('with headings one level under the note title, paragraphs and emphasis', () => {
-    expect(html('# Trip\n\nPack *light*, ~~twice~~ **once**.')).toBe('<h2>Trip</h2><p>Pack <em>light</em>, <del>twice</del> <strong>once</strong>.</p>')
-    expect(html('###### Deep')).toBe('<h6>Deep</h6>')
+  it('with headings 1–3 one level under the note title, paragraphs, line breaks and emphasis', () => {
+    expect(html('# Trip\n\nPack *light*, ~~twice~~ **once**.\nThen _go_.')).toBe('<h2>Trip</h2><p>Pack <em>light</em>, <del>twice</del> <strong>once</strong>.<br>Then <em>go</em>.</p>')
+    expect(html('## Two\n### Three')).toBe('<h3>Two</h3><h4>Three</h4>')
+    // Deeper headings aren't in the subset: plain text.
+    expect(html('#### Deep')).toBe('<p>#### Deep</p>')
+    expect(html('snake_case_name stays')).toBe('<p>snake_case_name stays</p>')
   })
 
-  it('with checklists as ticked or unticked boxes that can’t be changed', () => {
-    expect(html('- [x] Coffee\n- [ ] Milk')).toBe(
-      '<ul><li class="task"><input type="checkbox" disabled checked> Coffee</li><li class="task"><input type="checkbox" disabled> Milk</li></ul>',
-    )
+  it('with checklists as ☐ and ☑, which nothing can tick', () => {
+    expect(html('- [x] Coffee\n- [ ] Milk')).toBe('<ul><li class="task">☑ Coffee</li><li class="task">☐ Milk</li></ul>')
   })
 
   it('with nested and numbered lists, quotes, rules and code', () => {
@@ -75,12 +76,36 @@ describe('a shared note shows its Markdown', () => {
       '<p><a href="https://example.com/a?b=1" target="_blank" rel="noopener noreferrer nofollow">site</a> and ' +
         '<a href="mailto:me@example.com" target="_blank" rel="noopener noreferrer nofollow">mail</a></p>',
     )
-    // Attachments (relative) are plain text; the parser itself already drops javascript: and data: links.
-    expect(html('[file](/api/files/abc) [x](javascript:alert(1)) [d](data:text/html,hi)')).toBe('<p><span>file</span> x d</p>')
+    expect(html('[file](/api/files/abc) [x](javascript:alert(1)) [d](data:text/html,hi)')).toBe('<p><span>file</span> <span>x</span> <span>d</span></p>')
   })
 
-  it('with pictures as their description, never loaded', () => {
-    expect(html('![A red door](https://tracker.example/pixel.png)')).toBe('<p><span class="img">[A red door]</span></p>')
+  it('without pictures: each says "Image not shared", and the end says how many were left out', () => {
+    expect(html('![A red door](https://tracker.example/pixel.png)')).toBe('<p><span class="img">Image not shared</span></p><p class="img">1 image not included in this link.</p>')
+  })
+
+  it('a note with bold, a checklist, a table and an image', () => {
+    const note = [
+      'Shopping for **Saturday**',
+      '',
+      '- [ ] eggs',
+      '- [x] bread',
+      '',
+      '| Shop | When |',
+      '|---|---|',
+      '| Market | 9:00 |',
+      '',
+      '![receipt](/api/files/11111111-2222-4333-8444-555555555555#w=1440&h=900&t=22222222-3333-4444-8555-666666666666)',
+      '![](/api/files/33333333-2222-4333-8444-555555555555)',
+    ].join('\n')
+    const out = render(note)
+    const page = out.html()
+    expect(page).toContain('<strong>Saturday</strong>')
+    expect(page).toContain('☐ eggs')
+    expect(page).toContain('☑ bread')
+    expect(page).toContain('<table>')
+    expect(page).toContain('Image not shared')
+    expect(page).toContain('2 images not included in this link.')
+    for (const leak of ['![', '](', '/api/files/']) expect(out.textContent).not.toContain(leak)
   })
 })
 
@@ -90,27 +115,34 @@ describe('a shared note can’t put its own markup on the page', () => {
     '<img src=x onerror=alert(1)>',
     'text <iframe src="https://evil.example"></iframe> more',
     '<a href="javascript:alert(1)">click</a>',
-    '[x](javascript:alert(1)) [y](JAVASCRIPT:alert(1)) [z](  javascript:alert(1))',
+    '[x](javascript:alert(1)) [y](JAVASCRIPT:alert(1)) [z](  javascript:alert(1)) <javascript:alert(1)>',
     '<style>body{display:none}</style>',
     '| <b>h</b> |\n|---|\n| <svg onload=alert(1)> |',
     '- [ ] <form action="https://evil.example"><input name=p></form>',
+    '&lt;script&gt; &amp; &#60;img&#62; &quot;',
+    '[**nested [link](javascript:x)**](https://ok.example)',
+    '> > > > > > > > > > deep',
+    '*'.repeat(500) + 'x' + '*'.repeat(500),
   ].join('\n\n')
 
-  it('raw HTML shows as the text it is', () => {
+  it('raw HTML and entities show as the text they are', () => {
     const out = render(hostile)
     expect(out.textContent).toContain('<script>alert(1)</script>')
     expect(out.textContent).toContain('<img src=x onerror=alert(1)>')
+    expect(out.textContent).toContain('&lt;script&gt; &amp; &#60;img&#62; &quot;')
   })
 
   it('only elements from the allowlist are made, and links only to http(s) or mailto', () => {
     const out = render(hostile)
     expect(out.tags().filter((t) => !ALLOWED.has(t))).toEqual([])
     const hrefs = (n: FakeNode): string[] => [...n.attrs.filter(([k]) => k === 'href').map(([, v]) => v), ...n.children.flatMap(hrefs)]
-    expect(hrefs(out)).toEqual([])
-    // The only attributes ever set are these.
+    expect(hrefs(out).every((h) => /^(https?:|mailto:)/.test(h))).toBe(true)
+    // On hostile input, the only attributes ever set are a link's.
     const names = (n: FakeNode): string[] => [...n.attrs.map(([k]) => k), ...n.children.flatMap(names)]
-    const all = names(render(`${hostile}\n\n[ok](https://example.com "t")\n\nThen:\n\n5. c\n6. d\n\n- [x] done`))
-    expect([...new Set(all)].sort()).toEqual(['checked', 'disabled', 'href', 'rel', 'start', 'target', 'title', 'type'])
+    expect([...new Set(names(out))].filter((a) => !['href', 'rel', 'target'].includes(a))).toEqual([])
+    // And with an ordered list starting elsewhere, `start` too; nothing else, ever.
+    const all = names(render(`${hostile}\n\n[ok](https://example.com "t")\n\n5. c\n6. d\n\n- [x] done`))
+    expect([...new Set(all)].sort()).toEqual(['href', 'rel', 'start', 'target'])
   })
 })
 

@@ -21,8 +21,11 @@ interface Props {
   onCheck: () => void
 }
 
-export function AboutDialog({ open, onOpenChange, tab, onTabChange, updates, onCheck }: Props) {
+export function AboutDialog({ open, onOpenChange, tab: chosen, onTabChange, updates, onCheck }: Props) {
   const { t } = useI18n()
+  // Update checks turned off on the server: nothing about them shows, only what's new.
+  const checksOff = updates.status === 'done' && !updates.info.checkEnabled
+  const tab = checksOff ? 'changelog' : chosen
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="h-[min(42rem,calc(var(--vvh,100dvh)-2rem))] max-w-xl grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-5 overflow-hidden">
@@ -37,7 +40,7 @@ export function AboutDialog({ open, onOpenChange, tab, onTabChange, updates, onC
           </div>
         </div>
 
-        <Segmented
+        {!checksOff && <Segmented
           label={t('about.title')}
           value={tab}
           onChange={onTabChange}
@@ -45,7 +48,7 @@ export function AboutDialog({ open, onOpenChange, tab, onTabChange, updates, onC
             { value: 'updates', label: t('about.tabUpdates') },
             { value: 'changelog', label: t('about.tabChangelog') },
           ]}
-        />
+        />}
 
         <div key={tab} className="-mx-6 min-h-0 overflow-y-auto px-6 animate-in fade-in-0 slide-in-from-bottom-1 duration-200">
           {tab === 'updates' ? <UpdateStatus state={updates} onCheck={onCheck} /> : <Changelog />}
@@ -76,10 +79,6 @@ function UpdateStatus({ state, onCheck }: { state: UpdateState; onCheck: () => v
     icon = <CircleAlert className="size-5 text-muted-foreground" />
     title = t('up.errorTitle')
     body = t('up.error')
-  } else if (info && !info.checkEnabled) {
-    icon = <CircleAlert className="size-5 text-muted-foreground" />
-    title = t('up.disabledTitle')
-    body = t('up.disabled')
   } else if (info?.updateAvailable && info.latest) {
     icon = <Sparkles className="size-5 text-primary" />
     title = t('up.available', { v: info.latest.version })

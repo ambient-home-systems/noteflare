@@ -185,6 +185,11 @@
   break-inside: avoid;
   margin-bottom: 1rem;
 }
+/* "Pinned" and "Others" inside one masonry: kept with the card that follows. */
+.masonry > .board-label {
+  margin-bottom: 0.5rem;
+  break-after: avoid;
+}
 /* Phones: cards' text a step smaller (14px), so two or three cards fit on a screen. */
 @media (max-width: 639px) {
   [data-note] .md {
@@ -359,13 +364,20 @@
   border-radius: 6px;
 }
 
+/* Reduced motion: the system's setting (unless Settings → General → Animations is On), or Animations Off. */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  html:not(.force-motion) *,
+  html:not(.force-motion) *::before,
+  html:not(.force-motion) *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+html.reduce-motion *,
+html.reduce-motion *::before,
+html.reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
 }
 
 /* ===================================================================
@@ -591,13 +603,18 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .reveal-cipher,
-  .reveal-scan {
+  html:not(.force-motion) :is(.reveal-cipher, .reveal-scan) {
     display: none;
   }
-  .reveal-content {
+  html:not(.force-motion) .reveal-content {
     animation: none;
   }
+}
+html.reduce-motion :is(.reveal-cipher, .reveal-scan) {
+  display: none;
+}
+html.reduce-motion .reveal-content {
+  animation: none;
 }
 
 /* Import drop target: the folder icon bobs while files hover over the page */
@@ -611,8 +628,9 @@
   box-shadow: 0 0 0 8px color-mix(in oklab, var(--flare) 12%, transparent), 0 25px 50px -12px rgb(0 0 0 / 0.25);
 }
 @media (prefers-reduced-motion: reduce) {
-  .dropzone-icon { animation: none; }
+  html:not(.force-motion) .dropzone-icon { animation: none; }
 }
+html.reduce-motion .dropzone-icon { animation: none; }
 
 /*
  * View-transition layering. Each named element is its own group and groups paint

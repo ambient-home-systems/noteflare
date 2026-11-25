@@ -24,8 +24,10 @@ const lineEnd = (v: string, i: number) => {
 
 /**
  * Enter inside a list item: start the next item ("- ", "- [ ] ", "3. ").
- * Enter on an empty item: end the list instead. Returns null when the cursor
- * isn't in a list item, so the editor inserts a plain newline.
+ * Enter on an empty item: an indented one moves out one level, as in most editors; one at the
+ * top level ends the list, leaving a blank line, so what's typed next is a paragraph of its own
+ * and not part of the last item. Returns null when the cursor isn't in a list item, so the
+ * editor inserts a plain newline.
  */
 export function continueList(value: string, start: number, end: number): Edit | null {
   if (start !== end) return null
@@ -36,8 +38,18 @@ export function continueList(value: string, start: number, end: number): Edit | 
 
   const [prefix, indent, , num, delim, gap, task] = m
   if (line.slice(prefix.length).trim() === '') {
-    // Empty item: remove its marker and end the list.
-    return { from: ls, to: ls + line.length, text: '', selStart: ls, selEnd: ls }
+    if (indent) {
+      // Nested: out one level (a tab, or up to two spaces), keeping the marker.
+      const out = indent.startsWith('\t') ? indent.slice(1) : indent.slice(Math.min(2, indent.length))
+      const text = out + line.slice(indent.length)
+      const caret = ls + text.length
+      return { from: ls, to: ls + line.length, text, selStart: caret, selEnd: caret }
+    }
+    // Top level: the marker goes, and a blank line separates the list from what comes next.
+    const afterList = ls > 0 && value[ls - 2] !== undefined && value[ls - 2] !== '\n'
+    const text = afterList ? '\n' : ''
+    const caret = ls + text.length
+    return { from: ls, to: ls + line.length, text, selStart: caret, selEnd: caret }
   }
   const marker = num ? `${Number(num) + 1}${delim}` : m[2]
   const next = `\n${indent}${marker}${gap}${task ? '[ ] ' : ''}`

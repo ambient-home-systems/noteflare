@@ -106,6 +106,8 @@ export function useStoreShape(snap: Snapshot, engine: EngineActions) {
     /** Any item by id. */
     byId: snap.notes,
     loading: snap.loading,
+    /** The notes on this device still being decrypted after the first ones: how many of how many, or null. */
+    decrypting: snap.decrypting ?? null,
     status: snap.status,
     upsert: engine.upsert,
     update: engine.update,

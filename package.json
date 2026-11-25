@@ -48,7 +48,7 @@
         "description": "Keep todo. On first open, NoteFlare sets up the Cloudflare Access login for you. Only for a manual setup: your Zero Trust team domain, e.g. https://myteam.cloudflareaccess.com."
       },
       "ALLOWED_EMAILS": {
-        "description": "Your email address. Only these emails (or @domain, comma-separated) may use NoteFlare; the first-run setup also allows them in the Cloudflare login."
+        "description": "Your email address: the administrators (emails or @domain, comma-separated). They may always use NoteFlare and can let others in from Settings → People; the first-run setup also allows them in the Cloudflare login."
       },
       "UPDATE_CHECK_REPO": {
         "description": "Public GitHub repository checked for new releases (owner/repo). Unset or off: the check is off."

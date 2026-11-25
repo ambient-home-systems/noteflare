@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Check, Tag } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useI18n } from '@/i18n'
-import { isCoarsePointer } from '@/lib/viewport'
+import { focusMenuSearch, menuSearchKey, stillPointer } from '@/lib/viewport'
 import { cn } from '@/lib/utils'
 
 interface Props {
@@ -22,6 +22,12 @@ interface Props {
 export function LabelMenu({ value, allLabels, onChange, onToggle, disabled, text }: Props) {
   const { t } = useI18n()
   const [query, setQuery] = useState('')
+  const [open, setOpen] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  // The menu focuses itself as it opens; the search box takes focus after, so typing goes there.
+  useEffect(() => {
+    if (open) focusMenuSearch(input)
+  }, [open])
   const q = query.trim()
   const options = [...new Set([...allLabels, ...value])]
     .filter((l) => l.toLowerCase().includes(q.toLowerCase()))
@@ -32,7 +38,13 @@ export function LabelMenu({ value, allLabels, onChange, onToggle, disabled, text
     onToggle ? onToggle(label) : onChange?.(value.includes(label) ? value.filter((l) => l !== label) : [...value, label])
 
   return (
-    <DropdownMenu onOpenChange={(o) => !o && setQuery('')}>
+    <DropdownMenu
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o)
+        if (!o) setQuery('')
+      }}
+    >
       <Tooltip label={t('act.labels')}>
         <DropdownMenuTrigger asChild>
           <Button
@@ -52,8 +64,7 @@ export function LabelMenu({ value, allLabels, onChange, onToggle, disabled, text
         <p className="px-2 pb-2 text-xs text-pretty text-muted-foreground">{t('labels.hint')}</p>
         <div className="px-1 pb-1">
           <Input
-            // On phones, don't pop the keyboard just for picking an existing label.
-            autoFocus={!isCoarsePointer()}
+            ref={input}
             enterKeyHint="done"
             value={query}
             placeholder={t('labels.search')}
@@ -61,7 +72,7 @@ export function LabelMenu({ value, allLabels, onChange, onToggle, disabled, text
             maxLength={40}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              e.stopPropagation() // keep the menu's typeahead from swallowing keystrokes
+              menuSearchKey(e) // typing goes here, not to the menu's typeahead; arrows still move through it
               if (e.key === 'Enter' && canCreate) {
                 toggle(q)
                 setQuery('')
@@ -71,7 +82,7 @@ export function LabelMenu({ value, allLabels, onChange, onToggle, disabled, text
         </div>
         <div className="max-h-[min(14rem,calc(var(--vvh,100dvh)-10rem))] overflow-y-auto overscroll-contain">
           {options.map((l) => (
-            <DropdownMenuItem key={l} onSelect={(e) => (e.preventDefault(), toggle(l))}>
+            <DropdownMenuItem key={l} {...stillPointer} onSelect={(e) => (e.preventDefault(), toggle(l))}>
               <span className="grid size-4 shrink-0 place-items-center">{value.includes(l) && <Check />}</span>
               <span className="truncate" title={l}>
                 {l}
@@ -79,7 +90,7 @@ export function LabelMenu({ value, allLabels, onChange, onToggle, disabled, text
             </DropdownMenuItem>
           ))}
           {canCreate && (
-            <DropdownMenuItem onSelect={(e) => (e.preventDefault(), toggle(q), setQuery(''))}>
+            <DropdownMenuItem {...stillPointer} onSelect={(e) => (e.preventDefault(), toggle(q), setQuery(''))}>
               <span className="size-4" />
               {t('labels.create', { q })}
             </DropdownMenuItem>

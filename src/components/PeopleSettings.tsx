@@ -1,0 +1,172 @@
+import { useCallback, useEffect, useId, useState, type FormEvent } from 'react'
+import { ExternalLink, ShieldCheck, UserPlus, UserRound } from 'lucide-react'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { useI18n } from '@/i18n'
+import { api, ApiError, type PeopleList } from '@/lib/api'
+import { confirm } from '@/lib/confirm'
+import { shortDate } from '@/lib/time'
+
+const ZERO_TRUST_URL = 'https://one.dash.cloudflare.com/'
+
+/** The same check the server makes (worker/people.ts normalizeEntry), so mistakes show before sending. */
+export function plausibleEntry(input: string): string | null {
+  const s = input.trim().toLowerCase()
+  if (!s || s.length > 254) return null
+  return /^([^\s@,;<>"]+)?@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(s) ? s : null
+}
+
+/**
+ * Settings → People: who may use this NoteFlare. Administrators (ALLOWED_EMAILS) are listed first and
+ * can't be removed; the people they added can. With no administrators the list is read-only and says
+ * how to start managing it.
+ */
+export function PeopleSettings({ managed }: { managed: boolean }) {
+  const { t } = useI18n()
+  const inputId = useId()
+  const errorId = useId()
+  const [list, setList] = useState<PeopleList | null>(null)
+  const [loadError, setLoadError] = useState(false)
+  const [email, setEmail] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [added, setAdded] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const load = useCallback(async () => {
+    setLoadError(false)
+    try {
+      setList(await api.listPeople())
+    } catch {
+      setLoadError(true)
+    }
+  }, [])
+  useEffect(() => {
+    if (managed) void load()
+  }, [managed, load])
+
+  if (!managed) return <p className="rounded-xl border bg-muted/40 p-4 text-sm text-pretty">{t('people.readOnly')}</p>
+
+  const add = async (e: FormEvent) => {
+    e.preventDefault()
+    if (busy) return
+    const entry = plausibleEntry(email)
+    if (!entry) return setError(t('people.invalid'))
+    setBusy(true)
+    setError(null)
+    try {
+      await api.addPerson(entry)
+      setEmail('')
+      setAdded(entry)
+      await load()
+    } catch (err) {
+      const code = err instanceof ApiError ? (err.body as { error?: string } | null)?.error : undefined
+      setError(
+        code === 'already_added'
+          ? t('people.already', { email: entry })
+          : code === 'is_admin'
+            ? t('people.isAdmin', { email: entry })
+            : code === 'invalid_email'
+              ? t('people.invalid')
+              : t('people.failed'),
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const remove = async (who: string) => {
+    if (!(await confirm({ title: t('people.removeTitle', { email: who }), message: t('people.removeBody'), confirmLabel: t('people.remove'), destructive: true }))) return
+    try {
+      await api.removePerson(who)
+      setAdded((a) => (a === who ? null : a))
+      toast(t('people.removed', { email: who }))
+      await load()
+    } catch {
+      toast.error(t('people.failed'))
+    }
+  }
+
+  return (
+    <div className="grid gap-4">
+      <p className="text-sm text-pretty text-muted-foreground">{t('people.lead')}</p>
+
+      <form onSubmit={add} className="grid gap-1.5" noValidate>
+        <label htmlFor={inputId} className="text-sm font-medium">
+          {t('people.addLabel')}
+        </label>
+        <div className="flex gap-2">
+          <Input
+            id={inputId}
+            type="email"
+            inputMode="email"
+            autoComplete="off"
+            value={email}
+            onChange={(e) => (setEmail(e.target.value), setError(null))}
+            placeholder="name@example.com"
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? errorId : `${errorId}-hint`}
+          />
+          <Button type="submit" aria-busy={busy || undefined} disabled={!email.trim()}>
+            <UserPlus /> {t('people.add')}
+          </Button>
+        </div>
+        {error ? (
+          <p id={errorId} role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        ) : (
+          <p id={`${errorId}-hint`} className="text-xs text-muted-foreground">
+            {t('people.addHint')}
+          </p>
+        )}
+        {added && (
+          <p role="status" className="rounded-lg bg-primary/10 px-3 py-2 text-sm text-pretty">
+            {t('people.added', { email: added, host: location.host })}
+          </p>
+        )}
+      </form>
+
+      {loadError && (
+        <p role="alert" className="text-sm text-destructive">
+          {t('people.loadFailed')}{' '}
+          <button type="button" className="text-link underline" onClick={() => void load()}>
+            {t('common.retry')}
+          </button>
+        </p>
+      )}
+      {list && (
+        <ul className="grid gap-1" aria-label={t('people.title')}>
+          {list.admins.map((a) => (
+            <li key={a} className="flex min-w-0 items-center gap-3 rounded-xl px-3 py-2.5">
+              <ShieldCheck aria-hidden className="size-4.5 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate text-sm font-medium">{a}</span>
+              <span className="shrink-0 rounded-full bg-foreground/[0.07] px-2 py-0.5 text-xs">{t('people.admin')}</span>
+            </li>
+          ))}
+          {list.people.map((p) => (
+            <li key={p.email} className="flex min-w-0 items-center gap-3 rounded-xl px-3 py-2.5">
+              <UserRound aria-hidden className="size-4.5 shrink-0 text-muted-foreground" />
+              <span className="grid min-w-0 flex-1">
+                <span className="truncate text-sm font-medium">{p.email}</span>
+                <span className="truncate text-xs text-muted-foreground">{t('people.addedBy', { who: p.addedBy, date: shortDate(p.addedAt) })}</span>
+              </span>
+              <Button variant="outline" size="sm" aria-label={t('people.removeNamed', { email: p.email })} onClick={() => void remove(p.email)}>
+                {t('people.remove')}
+              </Button>
+            </li>
+          ))}
+          {!list.people.length && <li className="px-3 py-1 text-sm text-muted-foreground">{t('people.none')}</li>}
+        </ul>
+      )}
+      {list && <p className="text-xs text-muted-foreground">{t('people.adminsHint')}</p>}
+
+      <div className="rounded-xl border bg-muted/40 p-4 text-sm text-pretty">
+        <p>{t('people.explain')}</p>
+        <a href={ZERO_TRUST_URL} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1.5 text-link underline">
+          {t('people.openZeroTrust')} <ExternalLink aria-hidden className="size-3.5" />
+        </a>
+      </div>
+    </div>
+  )
+}

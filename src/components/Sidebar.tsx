@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
-import { Archive, Bell, Bookmark, Images, StickyNote, Trash2, X } from 'lucide-react'
+import { Archive, Bell, Bookmark, ChevronRight, Hash, Images, StickyNote, Trash2, X } from 'lucide-react'
 import { useI18n } from '@/i18n'
 import { cn } from '@/lib/utils'
 
@@ -95,6 +95,55 @@ export function PlacesNav({ active, counts, show, onPlace }: PlacesProps) {
         {(show.reminders || active === 'reminders') && row('reminders', <Bell />, t('rem.view'))}
         {(show.images || active === 'images') && row('images', <Images />, t('nb.images'))}
       </ul>
+    </nav>
+  )
+}
+
+const LABELS_OPEN_KEY = 'noteflare:labelsOpen'
+const readLabelsOpen = () => {
+  try {
+    return localStorage.getItem(LABELS_OPEN_KEY) !== 'closed'
+  } catch {
+    return true
+  }
+}
+
+/**
+ * Labels, in the sidebar, folded or not (remembered on this device). One is a filter on Notes:
+ * choosing it shows its notes, choosing it again shows all of them.
+ */
+export function LabelsNav({ labels, active, onLabel }: { labels: string[]; active: string | null; onLabel: (label: string | null) => void }) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(readLabelsOpen)
+  const toggle = () => {
+    setOpen(!open)
+    try {
+      localStorage.setItem(LABELS_OPEN_KEY, open ? 'closed' : 'open')
+    } catch {
+      /* per-device preference only */
+    }
+  }
+  if (!labels.length) return null
+  return (
+    <nav aria-label={t('nav.labels')} className="mt-5 grid gap-1">
+      <h2 className="mb-1 flex h-7 items-center">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={toggle}
+          className="flex h-7 flex-1 items-center gap-1 rounded-md pl-2 text-left text-xs font-semibold tracking-wide text-muted-foreground uppercase outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span className="flex-1">{t('nav.labels')}</span>
+          <ChevronRight aria-hidden className={cn('mr-1.5 size-4 transition-transform duration-200', open && 'rotate-90')} />
+        </button>
+      </h2>
+      {open && (
+        <ul className="grid gap-0.5">
+          {labels.map((l) => (
+            <SideRow key={l} mark={active === l ? 'chosen' : undefined} icon={<Hash />} label={l} onClick={() => onLabel(active === l ? null : l)} />
+          ))}
+        </ul>
+      )}
     </nav>
   )
 }

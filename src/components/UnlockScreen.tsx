@@ -48,7 +48,7 @@ function Frame({ children }: { children: ReactNode }) {
 }
 
 /** A labelled field; `reveal` makes it a passphrase field with a Show button. */
-function Field({ label, hint, reveal, repeatOf, type, ...props }: { label: string; hint?: string; reveal?: boolean; repeatOf?: string } & React.ComponentProps<typeof Input>) {
+function Field({ label, hint, note, reveal, repeatOf, type, ...props }: { label: string; hint?: string; note?: ReactNode; reveal?: boolean; repeatOf?: string } & React.ComponentProps<typeof Input>) {
   const id = useId()
   const describedBy = hint ? `${id}-hint` : undefined
   return (
@@ -66,6 +66,7 @@ function Field({ label, hint, reveal, repeatOf, type, ...props }: { label: strin
           {hint}
         </p>
       )}
+      {note}
     </div>
   )
 }
@@ -250,6 +251,14 @@ function SetupFlow() {
           value={pass}
           onChange={(e) => setPass(e.target.value)}
           hint={t('unlock.passphraseHint', { n: MIN_PASSPHRASE })}
+          // How far there is to go, as it's typed, until it's long enough.
+          note={
+            pass.length < MIN_PASSPHRASE ? (
+              <p aria-live="polite" className="text-sm tabular-nums text-muted-foreground">
+                {t('unlock.counter', { n: pass.length, min: MIN_PASSPHRASE })}
+              </p>
+            ) : null
+          }
         />
         <Field
           label={t('unlock.confirmPassphrase')}
@@ -307,6 +316,7 @@ function LockedFlow() {
     }
   }
 
+  const passkeyFirst = mode === 'pass' && passkeySupport && passkeys.length > 0
   const withPasskey = async () => {
     setBusy(true)
     setError(null)
@@ -329,6 +339,18 @@ function LockedFlow() {
         </p>
       )}
       <form onSubmit={submit} className="mt-8 grid gap-5">
+        {/* A passkey on this device is the quicker way in: it comes first, the passphrase after it. */}
+        {passkeyFirst && (
+          <>
+            <Button size="lg" type="button" disabled={busy} onClick={() => void withPasskey()}>
+              <Fingerprint />
+              {t('unlock.usePasskey')}
+            </Button>
+            <p aria-hidden className="flex items-center gap-3 text-xs text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
+              {t('unlock.or')}
+            </p>
+          </>
+        )}
         {mode === 'pass' ? (
           <Field
             label={t('unlock.passphrase')}
@@ -368,16 +390,10 @@ function LockedFlow() {
           </>
         )}
         {error && <ErrorText>{error}</ErrorText>}
-        <Button aria-busy={busy || undefined} size="lg" type="submit" disabled={busy}>
+        <Button aria-busy={busy || undefined} size="lg" type="submit" variant={passkeyFirst ? 'outline' : 'default'} disabled={busy}>
           <LockKeyhole />
           {busy ? t('unlock.decrypting') : mode === 'pass' ? t('unlock.unlock') : t('unlock.resetAndUnlock')}
         </Button>
-        {mode === 'pass' && passkeySupport && passkeys.length > 0 && (
-          <Button size="lg" type="button" variant="outline" disabled={busy} onClick={() => void withPasskey()}>
-            <Fingerprint />
-            {t('unlock.usePasskey')}
-          </Button>
-        )}
       </form>
       <div className="mt-6 flex items-center justify-between gap-4 text-sm">
         <span className="truncate text-muted-foreground">{email ? maskEmail(email) : null}</span>

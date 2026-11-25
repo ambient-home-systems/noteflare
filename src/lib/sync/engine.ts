@@ -79,6 +79,11 @@ export interface Snapshot {
   notes: Map<string, Note>
   loading: boolean
   status: SyncStatus
+  /**
+   * While the notes kept on this device are still being decrypted after the first ones were shown:
+   * how many of how many. Absent (or null) once all are in `notes`.
+   */
+  decrypting?: { done: number; total: number } | null
 }
 
 export interface SyncHooks {
@@ -111,6 +116,24 @@ const MAX_FLUSH_ROUNDS = 8
 export const PULL_PAGE = 500
 /** Repairing more notes than this one by one costs more than pulling everything once. */
 const REPAIR_ONE_BY_ONE = 40
+/** Notes decrypted before the board first shows: more than a first screen holds. */
+export const FIRST_BATCH = 60
+/** Then the rest, this many at a time, giving the page a turn between batches. */
+const BATCH = 150
+
+/** The order the first screen needs notes in: in the trash or archive last, then pinned, then by position. */
+export function firstScreenOrder(a: Pick<EncryptedNote, 'pinned' | 'archived' | 'trashedAt' | 'position'>, b: typeof a): number {
+  const away = (r: typeof a) => (r.trashedAt ? 2 : r.archived ? 1 : 0)
+  return away(a) - away(b) || Number(b.pinned) - Number(a.pinned) || b.position - a.position
+}
+
+/** Give the page a turn: after the next frame is painted where there are frames, else after other tasks. */
+const nextTask = () =>
+  new Promise<void>((resolve) =>
+    typeof requestAnimationFrame === 'function' && typeof document !== 'undefined' && document.visibilityState === 'visible'
+      ? requestAnimationFrame(() => setTimeout(resolve, 0))
+      : setTimeout(resolve, 0),
+  )
 
 export class NoteSync {
   private snap: Snapshot = {
@@ -217,19 +240,44 @@ export class NoteSync {
     for (const e of entries) this.outbox.set(e.id, e)
     this.seq = entries.reduce((max, e) => Math.max(max, e.seq), 0)
 
-    const notes = new Map<string, Note>()
+    const queue: EncryptedNote[] = []
     for (const row of rows) {
       const entry = this.outbox.get(row.id)
       if (entry?.kind === 'delete') continue
       if (!entry) this.synced.set(row.id, row) // no local edits: the cached row is the server copy
-      const n = await this.decryptRow(row)
-      if (!n) continue
-      // A queued push carries the version it builds on (it may have been rebased).
-      if (entry?.kind === 'put') n.version = entry.body.baseVersion
-      notes.set(n.id, n)
+      queue.push(row)
     }
-    this.emit({ notes, loading: notes.size === 0 })
+    // What the first screen shows comes first (pinned, then the highest places, in the open notes), and
+    // is shown as soon as it's decrypted; the rest follow in batches, each shown as it's done. The first
+    // sync waits for all of them (start), so it never takes a note still decrypting for a missing one.
+    queue.sort(firstScreenOrder)
+    const open = async (batch: EncryptedNote[]) => {
+      const out = await Promise.all(batch.map((row) => this.decryptRow(row)))
+      return out.flatMap((n) => {
+        if (!n) return []
+        // A queued push carries the version it builds on (it may have been rebased).
+        const entry = this.outbox.get(n.id)
+        if (entry?.kind === 'put') n.version = entry.body.baseVersion
+        return [n]
+      })
+    }
+    // Notes that arrived meanwhile (an edit, a pull) are newer than the cached copy: they stay.
+    const add = (found: Note[]) => this.setNotes((m) => {
+      const next = new Map(m)
+      for (const n of found) if (!next.has(n.id)) next.set(n.id, n)
+      return next
+    })
+    const first = await open(queue.slice(0, FIRST_BATCH))
+    const notes = new Map(first.map((n) => [n.id, n] as const))
+    const rest = queue.length - Math.min(queue.length, FIRST_BATCH)
+    this.emit({ notes, loading: queue.length === 0, decrypting: rest ? { done: notes.size, total: queue.length } : null })
     this.refreshPending()
+    for (let at = FIRST_BATCH; at < queue.length; at += BATCH) {
+      await nextTask()
+      add(await open(queue.slice(at, at + BATCH)))
+      const done = Math.min(queue.length, at + BATCH)
+      this.emit({ decrypting: done < queue.length ? { done, total: queue.length } : null })
+    }
   }
 
   /** Push queued changes, then pull what changed elsewhere. */
@@ -305,15 +353,31 @@ export class NoteSync {
       )
       if (stale.length) newer.push(...(await this.fetchRows(stale.map((x) => x.id))))
     }
-    const decoded = (
-      await Promise.all(
-        newer.map(async (r) => {
-          const n = await this.decryptRow(r)
-          if (!n) this.unreadable.add(`${r.id}@${r.version}`)
-          return { r, n }
-        }),
-      )
-    ).filter((d): d is { r: EncryptedNote; n: Note } => !!d.n)
+    const decode = async (list: EncryptedNote[]) =>
+      (
+        await Promise.all(
+          list.map(async (r) => {
+            const n = await this.decryptRow(r)
+            if (!n) this.unreadable.add(`${r.id}@${r.version}`)
+            return { r, n }
+          }),
+        )
+      ).filter((d): d is { r: EncryptedNote; n: Note } => !!d.n)
+    let early: { r: EncryptedNote; n: Note }[] = []
+    // A first sync on a new device: what the first screen shows goes up at once, before the rest is decrypted.
+    if (this.snap.loading && this.snap.notes.size === 0 && newer.length > FIRST_BATCH) {
+      newer.sort(firstScreenOrder)
+      early = await decode(newer.slice(0, FIRST_BATCH))
+      this.setNotes((m) => {
+        const next = new Map(m)
+        for (const { n } of early) if (!next.has(n.id)) next.set(n.id, n)
+        return next
+      })
+      this.emit({ loading: false, decrypting: { done: early.length, total: newer.length } })
+      await nextTask()
+    }
+    const decoded = [...early, ...(await decode(early.length ? newer.slice(FIRST_BATCH) : newer))]
+    if (early.length) this.emit({ decrypting: null })
 
     // Deleted forever on another device, or purged from the trash by the server.
     let removed: string[] = []

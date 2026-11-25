@@ -1,12 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { DEFAULT_MAX_UPLOAD_BYTES, type PasskeyRecord, type VaultRecord } from '../../shared/types'
-import { api, ApiError } from './api'
+import { api, ApiError, NOT_ALLOWED_EVENT, notAllowedEmail } from './api'
 import { createLocalStore, localStore } from './sync/localStore'
 import { blobCache } from './blobCache'
-import { keepOfflineCopy } from './pwa'
-import { transition } from './motion'
+import { announceOfflineReady, keepOfflineCopy } from './pwa'
 import { watchIdle } from './idleLock'
-import { startOnboarding } from './onboarding'
+import { offerPasskey, startOnboarding } from './onboarding'
 import { AUTO_LOCK_KEY, autoLockMs, readAutoLock, saveAutoLock, type AutoLockMinutes } from './autoLock'
 import { createVault, newPasskeySalt, newRecoveryCode as wrapForNewCode, rewrapVault, unlockWithPasskey as unwrapWithPasskey, unlockWithPassphrase, unlockWithRecovery, wrapDekForPasskey, WrongSecretError } from './crypto'
 import { createPasskey, getPasskeySecret, passkeysSupported } from './passkeys'
@@ -49,11 +48,15 @@ async function wipeDevice() {
   await Promise.allSettled(steps)
 }
 
-type Status = 'loading' | 'unauthorized' | 'access-missing' | 'access-setup' | 'error' | 'offline-empty' | 'setup' | 'locked' | 'unlocked'
+type Status = 'loading' | 'unauthorized' | 'not-allowed' | 'access-missing' | 'access-setup' | 'error' | 'offline-empty' | 'setup' | 'locked' | 'unlocked'
 
 interface VaultState {
   status: Status
   email: string | null
+  /** An administrator of this deployment (ALLOWED_EMAILS): manages Settings → People. */
+  admin: boolean
+  /** Someone manages who may use NoteFlare (ALLOWED_EMAILS is set); without, everyone Access lets in may. */
+  peopleManaged: boolean
   /** Started without reaching the server; running from the copy on this device. */
   offline: boolean
   /** This deployment can store encrypted attachments. Unknown (false) while offline. */
@@ -100,6 +103,8 @@ const VaultContext = createContext<VaultState | null>(null)
 export function VaultProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>('loading')
   const [email, setEmail] = useState<string | null>(null)
+  const [admin, setAdmin] = useState(false)
+  const [peopleManaged, setPeopleManaged] = useState(false)
   const [offline, setOffline] = useState(false)
   const [attachments, setAttachments] = useState(false)
   const [maxUploadBytes, setMaxUploadBytes] = useState(DEFAULT_MAX_UPLOAD_BYTES)
@@ -129,6 +134,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
         if (cached?.email && cached.email !== me.email) await Promise.all([localStore.clear(), blobCache.clear()])
         await localStore.setMeta({ email: me.email, hasVault: me.hasVault })
         setEmail(me.email)
+        setAdmin(!!me.admin)
+        setPeopleManaged(!!me.peopleManaged)
         setAttachments(!!me.attachments)
         if (Number.isSafeInteger(me.maxUploadBytes) && me.maxUploadBytes > 0) setMaxUploadBytes(me.maxUploadBytes)
         setShareOrigin(me.shareOrigin)
@@ -143,6 +150,12 @@ export function VaultProvider({ children }: { children: ReactNode }) {
         setStatus('locked')
       } catch (e) {
         if (e instanceof ApiError) {
+          // Signed in, but not on this NoteFlare's list: a calm screen, not a "sign in again" loop.
+          const refused = e.status === 403 ? notAllowedEmail(e.body) : null
+          if (refused) {
+            setEmail(refused)
+            return setStatus('not-allowed')
+          }
           if (e.status !== 401) return setStatus('error')
           const { reason, setup } = (e.body as { reason?: string; setup?: boolean } | null) ?? {}
           if (reason !== 'access_not_set_up') return setStatus('unauthorized')
@@ -163,6 +176,18 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     })()
   }, [keepRecord])
 
+  // Removed from the list while the app is open: every request now says so. Drop the key and say why.
+  useEffect(() => {
+    const onRefused = (e: Event) => {
+      setDek(null)
+      pendingDek.current = null
+      setEmail((e as CustomEvent<string>).detail)
+      setStatus('not-allowed')
+    }
+    window.addEventListener(NOT_ALLOWED_EVENT, onRefused)
+    return () => window.removeEventListener(NOT_ALLOWED_EVENT, onRefused)
+  }, [])
+
   const lock = useCallback(() => {
     setDek(null)
     pendingDek.current = null
@@ -181,6 +206,10 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     if (status !== 'unlocked') return
     return watchIdle(autoLockMs(autoLock), lock)
   }, [status, lock, autoLock])
+  // "Now opens offline" waits for the first unlock instead of showing over the passphrase screen.
+  useEffect(() => {
+    if (status === 'unlocked') announceOfflineReady()
+  }, [status])
 
   const setup = useCallback(async (passphrase: string) => {
     const created = await createVault(passphrase)
@@ -189,6 +218,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     await localStore.setVault(record.current)
     await localStore.setMeta({ hasVault: true })
     startOnboarding() // a new setup: the board offers a short "Get started" list
+    offerPasskey() // and, where passkeys work, a card to set one up
     keepOfflineCopy()
     pendingDek.current = created.dek
     return created.recoveryCode
@@ -198,20 +228,20 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     if (!pendingDek.current) return
     const key = pendingDek.current
     pendingDek.current = null
-    transition(() => {
-      setDek(key)
-      setStatus('unlocked')
-    })
+    // No View Transition here: with a board of notes it crashed Chromium's tab (UX-01). The cards'
+    // own CSS reveal plays instead.
+    setDek(key)
+    setStatus('unlocked')
   }, [])
 
   const unlock = useCallback(async (passphrase: string) => {
     if (!record.current) record.current = await api.getVault()
     const key = await unlockWithPassphrase(record.current, passphrase)
     keepOfflineCopy()
-    transition(() => {
-      setDek(key)
-      setStatus('unlocked')
-    })
+    // No View Transition here: with a board of notes it crashed Chromium's tab (UX-01). The cards'
+    // own CSS reveal plays instead.
+    setDek(key)
+    setStatus('unlocked')
   }, [])
 
   const unlockWithPasskey = useCallback(async () => {
@@ -221,10 +251,10 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     if (!pk) throw new WrongSecretError()
     const key = await unwrapWithPasskey(pk.wrappedDek, prf, id)
     keepOfflineCopy()
-    transition(() => {
-      setDek(key)
-      setStatus('unlocked')
-    })
+    // No View Transition here: with a board of notes it crashed Chromium's tab (UX-01). The cards'
+    // own CSS reveal plays instead.
+    setDek(key)
+    setStatus('unlocked')
   }, [])
 
   const verify = useCallback(async (passphrase?: string) => {
@@ -285,10 +315,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       if (!record.current) record.current = await api.getVault()
       await unlockWithRecovery(record.current, code) // check the code first
       const key = await saveRewrap({ recoveryCode: code }, newPassphrase)
-      transition(() => {
-        setDek(key)
-        setStatus('unlocked')
-      })
+      setDek(key)
+      setStatus('unlocked')
     },
     [saveRewrap],
   )
@@ -336,7 +364,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
 
   return (
     <VaultContext.Provider
-      value={{ status, email, offline, attachments, maxUploadBytes, dek, setup, finishSetup, unlock, passkeySupport, passkeys, unlockWithPasskey, addPasskey, removePasskey, recover, changePassphrase, newRecoveryCode, verify, lock, autoLock, setAutoLock, signOut }}
+      value={{ status, email, admin, peopleManaged, offline, attachments, maxUploadBytes, dek, setup, finishSetup, unlock, passkeySupport, passkeys, unlockWithPasskey, addPasskey, removePasskey, recover, changePassphrase, newRecoveryCode, verify, lock, autoLock, setAutoLock, signOut }}
     >
       {children}
     </VaultContext.Provider>

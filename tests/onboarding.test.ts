@@ -64,3 +64,22 @@ describe('the getting-started checklist', () => {
     expect(readOnboarding(store)).toEqual({ done: ['import'], finished: false })
   })
 })
+
+describe('the passkey card', () => {
+  const memory = () => {
+    const data = new Map<string, string>()
+    return { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) }
+  }
+  it('is offered once after setup and never again after Not now', async () => {
+    const { offerPasskey, closePasskeyPrompt, passkeyPromptPending } = await import('../src/lib/onboarding')
+    const store = memory()
+    expect(passkeyPromptPending(store)).toBe(false)
+    offerPasskey(store)
+    expect(passkeyPromptPending(store)).toBe(true)
+    closePasskeyPrompt(store)
+    expect(passkeyPromptPending(store)).toBe(false)
+    // A second setup on this device (after signing out, storage is cleared; without, it isn't offered again).
+    offerPasskey(store)
+    expect(passkeyPromptPending(store)).toBe(false)
+  })
+})

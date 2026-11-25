@@ -7,3 +7,7 @@ so the pull request can show them; this folder can be deleted once it's merged.
 `second/` holds the before/after pairs for the second audit's pull request, from production demo builds
 (`build:demo`) of `main` and the branch, in Chromium at 2×: 1440×900, and 390×844 with touch. It can be
 deleted once that's merged too.
+
+`third/` holds before/after pairs for the UX review pull request (UX-01 to UX-27): `main` at 75b5585 and the
+branch, served by `wrangler dev` with ~620 notes, in Chromium at 1440×900 (2×) and 390×844 (touch, 3×). It can be
+deleted once that's merged too.

@@ -55,8 +55,9 @@ Details: [SECURITY.md](SECURITY.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE
 ## Deploy
 
 1. In Zero Trust, go to **Access → Applications** and create a self-hosted app for the hostname. Give it an Allow policy that lists only your email. Don't cover the share hostname with it (no wildcard): shared links must open without a login.
-2. In `wrangler.jsonc`, set `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and `ALLOWED_EMAILS`, both custom domains under `routes` (the app's and the share host's) with `"workers_dev": false`, and `SHARE_HOST`. Because these are set by hand, the in-app setup screen never turns on.
+2. In `wrangler.jsonc`, set `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and `ALLOWED_EMAILS` (your own email: it makes you the administrator), both custom domains under `routes` (the app's and the share host's) with `"workers_dev": false`, and `SHARE_HOST`. Because these are set by hand, the in-app setup screen never turns on.
 3. Run `bun install`, then `bunx wrangler login`, then `bun run deploy` (build → deploy the Worker → apply D1 migrations). The first deploy writes the D1 `database_id` into `wrangler.jsonc`; commit it.
+4. To let family in, add each person twice: in NoteFlare under **Settings → People** (as the administrator), and in the Access application's policy in Zero Trust (**Access → Applications → NoteFlare → Policies**). Then ask them to open the app and set their own passphrase. Each person's notes are their own; nobody, you included, can read anyone else's.
 
 To update, merge into `main`: GitHub Actions deploys it (below). Read what you merge: the app's JavaScript sees your passphrase, so whoever writes that code can read your notes.
 
@@ -99,6 +100,15 @@ Add a line here for each feature or change, so it's clear what differs from the 
 - `dev.vars.sample` empties the Access values, so local login works even though `wrangler.jsonc` sets them.
 - A new logo (the card stack, see [branding/](branding/)) replaces the note-with-a-cloud, in every icon and screenshot.
 - `.github/workflows/deploy.yml` checks pull requests and deploys `main` with GitHub Actions, applying migrations before the new code goes live.
+- Addresses and history (`src/lib/router.ts`, no router library): every place, notebook, folder, label, open note and Settings tab has a URL; Back closes the note, drawer and Settings first.
+- Settings is a page of its own (`/settings/<tab>`: General, Security, People, Your data, Advanced), and the account menu has five entries.
+- The sidebar has a notebook switcher, folders without an "All" row, and a Labels section; the page title is a breadcrumb.
+- Search ignores accents, looks in folder names, and lists matches from Bookmarks and the Archive after the place's own.
+- The note editor's toolbar is Checklist, Attach, Labels, Color and a named More menu; actions are defined once (`src/lib/noteActions.ts`) for the editor, cards and the touch menu.
+- Shared note links use a small Markdown renderer of their own (`src/share/renderMarkdown.ts`), with no library and no pictures.
+- Settings → General → Animations (Follow system, On, Off) is the kill switch for page transitions; no transition runs on unlock.
+- Cards build their menus only when reached, and the first screen of notes is decrypted and shown first, so the board appears in a fraction of a second.
+- `ALLOWED_EMAILS` names the administrators. They let other people in from **Settings → People** (D1 table `allowed_people`, migration `0015`), without a redeploy. Someone signed in to Cloudflare but not on the list sees "This NoteFlare is private" instead of a sign-in loop.
 
 ## Documentation
 

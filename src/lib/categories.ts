@@ -106,10 +106,16 @@ export const validScope = (scope: Scope, cats: Categories): Scope =>
  * counts its subcategories' too; `none` counts uncategorized ones.
  */
 export function categoryCounts(notes: Iterable<Note>, cats: Categories): { byId: Map<string, number>; none: number } {
+  const live: Note[] = []
+  for (const n of notes) if (isFiled(n) && !n.trashedAt && !n.archived) live.push(n)
+  return countByCategory(live, cats)
+}
+
+/** How many of these items are in each category (a parent counts its subcategories'), and in none. Counts every item given. */
+export function countByCategory(items: Iterable<Note>, cats: Categories): { byId: Map<string, number>; none: number } {
   const byId = new Map<string, number>()
   let none = 0
-  for (const n of notes) {
-    if (!isFiled(n) || n.trashedAt || n.archived) continue
+  for (const n of items) {
     const c = n.category ? cats.byId.get(n.category) : undefined
     if (!c) {
       none++

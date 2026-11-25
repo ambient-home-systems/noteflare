@@ -64,23 +64,10 @@ export function StorageDialog({ open, onOpenChange, maxUploadBytes }: { open: bo
           </div>
         ) : (
           <div className="grid gap-3" aria-busy={state === 'loading'}>
-            <div className="flex items-baseline justify-between gap-2 text-sm">
-              <span className="font-medium tabular-nums">{info ? formatStorage(info.bucket) : '…'}</span>
-              <span className="text-muted-foreground tabular-nums">{t('st.ofFree', { total: formatStorage(info?.freeTier ?? 10e9) })}</span>
-            </div>
-            <div
-              className="h-2.5 overflow-hidden rounded-full bg-foreground/10"
-              role="meter"
-              aria-label={t('st.title')}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(share * 100)}
-            >
-              <div
-                className={cn('h-full rounded-full transition-[width] duration-500', warn ? 'bg-destructive' : 'bg-primary', state === 'loading' && 'skeleton')}
-                style={{ width: `${Math.max(share * 100, info ? 1 : 0)}%` }}
-              />
-            </div>
+            {/* How much is stored, in all. A bar only against a limit this deployment sets for each person (below). */}
+            <p className={cn('text-sm font-medium tabular-nums', state === 'loading' && 'skeleton rounded text-transparent')}>
+              {t('st.used', { used: info ? formatStorage(info.bucket) : '…' })}
+            </p>
             {info && (
               <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
                 <dt className="text-muted-foreground">{t('st.yours')}</dt>

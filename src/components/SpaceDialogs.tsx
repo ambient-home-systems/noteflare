@@ -10,6 +10,7 @@ import { t as translate, useI18n } from '@/i18n'
 import { api, ApiError } from '@/lib/api'
 import { fingerprint, NOTE_COLORS, type NoteColor, type SpaceMeta } from '@/lib/crypto'
 import { useIdentity } from '@/lib/identity'
+import { useVault } from '@/lib/vault'
 import { spaceName } from '@/lib/spaces'
 import type { SpacesManager, SpaceView } from '@/lib/sync/spaces'
 import { cn } from '@/lib/utils'
@@ -48,7 +49,7 @@ export async function exitSpace(space: SpaceView, manager: SpacesManager, onDepa
   const owner = space.info.role === 'owner'
   const ok = await confirm(
     owner
-      ? { title: translate('sp.deleteTitle'), message: translate('sp.deleteConfirm', { name }), confirmLabel: translate('sp.delete'), destructive: true }
+      ? { title: translate('sp.deleteTitle'), message: translate('sp.deleteConfirm', { name }), confirmLabel: translate('sp.deleteForEveryone'), destructive: true }
       : { title: translate('sp.leaveTitle'), message: translate('sp.leaveConfirm', { name }), confirmLabel: translate('sp.leave'), destructive: true },
   )
   if (!ok) return false
@@ -228,6 +229,7 @@ export function SpaceMembersDialog({
   onClose,
   onRename,
   onDeparting,
+  onOpenPeople,
 }: {
   space: SpaceView | null
   manager: SpacesManager | null
@@ -236,8 +238,13 @@ export function SpaceMembersDialog({
   onRename: (space: SpaceView) => void
   /** You're about to leave or delete it: the board shouldn't announce it as gone. */
   onDeparting: (id: string) => void
+  /** Administrators: open Settings → People, to let someone use NoteFlare before adding them here. */
+  onOpenPeople?: () => void
 }) {
   const { t } = useI18n()
+  const { admin } = useVault()
+  // Why the address can't be added, under the address box (not a toast behind the dialog).
+  const [addError, setAddError] = useState<{ text: string; people?: boolean } | null>(null)
   const ids = useId()
   const identity = useIdentity()
   const [email, setEmail] = useState('')
@@ -253,15 +260,29 @@ export function SpaceMembersDialog({
     setEmail('')
     setFound(null)
     setKeys({})
+    setAddError(null)
   }, [open])
 
   const info = space?.info
   const owner = info?.role === 'owner'
   const canRename = !!space?.meta && info?.role !== 'viewer'
 
-  /** Do one change; on failure, say why. `missing` names a 404 (no key for that address). */
+  /** Why a change failed, in words. `who` is the address being added, for the messages that name it. */
+  const failure = (err: unknown, who?: string): { text: string; people?: boolean } => {
+    const code = errorOf(err)
+    if (who && code === 'not_allowed') return admin ? { text: t('sp.notAllowedAdmin', { email: who }), people: true } : { text: t('sp.notAllowed', { email: who }) }
+    if (who && (code === 'no_key' || (err instanceof ApiError && err.status === 404))) return { text: t('sp.notSetUp', { email: who, host: location.host }) }
+    if (code === 'already_member') return { text: t('sp.alreadyMember') }
+    if (code === 'too_many_members') return { text: t('sp.tooMany') }
+    return { text: navigator.onLine ? t('sp.failed') : t('sp.offline') }
+  }
+
+  /**
+   * Do one change; on failure, say why: under the address box when adding someone (`adding` is their
+   * address), else in a toast.
+   */
   // Controls stay enabled while a change saves (a disabled one would drop keyboard focus); a second click waits.
-  const run = async (work: () => Promise<unknown>, done?: string, missing?: string) => {
+  const run = async (work: () => Promise<unknown>, done?: string, adding?: string) => {
     if (busy) return false
     setBusy(true)
     try {
@@ -269,18 +290,9 @@ export function SpaceMembersDialog({
       if (done) toast(done)
       return true
     } catch (err) {
-      const code = errorOf(err)
-      toast.error(
-        code === 'no_key' || (missing && err instanceof ApiError && err.status === 404)
-          ? (missing ?? t('sp.noKey'))
-          : code === 'already_member'
-            ? t('sp.alreadyMember')
-            : code === 'too_many_members'
-              ? t('sp.tooMany')
-              : navigator.onLine
-                ? t('sp.failed')
-                : t('sp.offline'),
-      )
+      const why = failure(err, adding)
+      if (adding) setAddError(why)
+      else toast.error(why.text)
       return false
     } finally {
       setBusy(false)
@@ -291,17 +303,18 @@ export function SpaceMembersDialog({
     e.preventDefault()
     const who = email.trim().toLowerCase()
     if (!who || busy || !space) return
-    if (who === me) return toast(t('sp.notYourself'))
-    if (space.info.members.some((m) => m.email === who)) return toast(t('sp.alreadyMember'))
+    if (who === me) return setAddError({ text: t('sp.notYourself') })
+    if (space.info.members.some((m) => m.email === who)) return setAddError({ text: t('sp.alreadyMember') })
+    setAddError(null)
     void run(async () => {
       const key = await api.getUserKey(who)
       setFound({ email: key.email, publicKey: key.publicKey, fingerprint: await fingerprint(key.publicKey) })
-    }, undefined, t('sp.noKey'))
+    }, undefined, who)
   }
 
   const add = () => {
     if (!found || !space || !manager) return
-    void run(() => manager.addMember(space.id, found.email, role, found.publicKey), t('sp.addedToast', { who: found.email })).then((ok) => {
+    void run(() => manager.addMember(space.id, found.email, role, found.publicKey), t('sp.addedToast', { who: found.email }), found.email).then((ok) => {
       if (!ok) return
       setFound(null)
       setEmail('')
@@ -320,7 +333,7 @@ export function SpaceMembersDialog({
 
   const remove = async (who: string) => {
     if (!space || !manager) return
-    if (!(await confirm({ title: t('sp.removeTitle'), message: t('sp.removeConfirm', { who }), confirmLabel: t('sp.remove'), destructive: true }))) return
+    if (!(await confirm({ title: t('sp.removeTitle'), message: t('sp.removeConfirm', { who }), confirmLabel: t('sp.removeFromNotebook'), destructive: true }))) return
     void run(() => manager.removeMember(space.id, who), t('sp.removed', { who }))
   }
   /** Leave it, or delete it if it's yours (the same as from its ⋯ menu). */
@@ -455,7 +468,9 @@ export function SpaceMembersDialog({
                       enterKeyHint="next"
                       placeholder={t('sp.emailPlaceholder')}
                       value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      onChange={(e) => (setEmail(e.target.value), setAddError(null))}
+                      aria-invalid={addError ? true : undefined}
+                      aria-describedby={addError ? `${ids}-error` : undefined}
                       className="min-w-48 flex-1"
                     />
                     <select
@@ -471,6 +486,16 @@ export function SpaceMembersDialog({
                       {t('sp.next')}
                     </Button>
                   </form>
+                )}
+                {addError && (
+                  <div id={`${ids}-error`} role="alert" className="grid justify-items-start gap-1 text-sm text-destructive">
+                    <p className="text-pretty">{addError.text}</p>
+                    {addError.people && onOpenPeople && (
+                      <button type="button" className="text-link underline" onClick={onOpenPeople}>
+                        {t('sp.openPeople')}
+                      </button>
+                    )}
+                  </div>
                 )}
               </section>
             )}

@@ -26,7 +26,8 @@ flowchart LR
 | Path | What it is |
 | --- | --- |
 | `worker/index.ts` | The Worker: API routes, auth middleware, static assets, daily trash purge |
-| `worker/auth.ts` | Verifies the Cloudflare Access JWT (signature, issuer, audience) |
+| `worker/auth.ts` | Verifies the Cloudflare Access JWT (signature, issuer, audience): who it is. `isAllowed` decides whether they may use NoteFlare |
+| `worker/people.ts` | Settings → People: the administrators (`ALLOWED_EMAILS`) and the people they let in (`/api/people`, administrators only) |
 | `worker/setup.ts` | First-run setup: creates the Access login with the owner's API token and keeps its settings in D1 |
 | `worker/tokens.ts` | Personal access tokens: generate, hash, verify |
 | `worker/openapi.ts` | OpenAPI 3.1 description served at `/api/v1/openapi.json` |
@@ -57,7 +58,7 @@ flowchart LR
 | `src/lib/protected.tsx`, `src/components/ProtectedDialogs.tsx` | Protected notes: their cipher (`protected:<id>`), sync API and engine, opened after `vault.verify` and locked on leaving, idle or a minute in the background; moving notes in and out; backups |
 | `src/components/Sidebar.tsx` | The sidebar's places (Notes, Bookmarks, Reminders, Images and files; Archive and Trash), and the drawer that holds the same list on phones |
 | `worker/fileShares.ts`, `worker/fileSharePage.ts` | Public file links: the owner routes, counted downloads with tickets, and the self-contained page that decrypts the file |
-| `worker/shares.ts`, `src/share/` | Note links: the Worker's routes and the public page (`/s/<id>`), and the Markdown renderer for that page (`renderMarkdown.ts`, built on its own into `dist/share/markdown.js` and served as `/s/markdown.js`). It builds the page from the app's Markdown parser with a fixed set of elements and never parses the note as HTML |
+| `worker/shares.ts`, `src/share/` | Note links: the Worker's routes and the public page (`/s/<id>`), and the Markdown renderer for that page (`renderMarkdown.ts`, built on its own into `dist/share/markdown.js` and served as `/s/markdown.js`). A small parser of its own (no Markdown library) for the subset notes use: headings 1–3, lists, ☐/☑ checklists, emphasis, code, quotes, rules, pipe tables and http(s)/mailto links. It builds the page with a fixed set of elements and textContent, never parses the note as HTML, and shows each picture as "Image not shared" |
 | `src/lib/fileShare.ts`, `src/components/FileShareDialog.tsx`, `SharedLinksDialog.tsx` | Making file links in the browser (the link key wraps the file key), and the screens to share and manage links |
 | `worker/files.ts` | The files API: uploads in parts (R2 multipart past one part), downloads with Range, the storage meter, clearing abandoned uploads |
 | `src/lib/blobCache.ts` | Attachment ciphertext kept on the device (IndexedDB): thumbnails always, full images up to 200 MB, least recently used out first. Files over 20 MB are never kept |
@@ -85,6 +86,7 @@ D1 holds the data in these tables (plus `settings` for the app's own setup).
   - `space_items` holds shared notes, encrypted under the space key, with `updated_by` and `key_version`. `space_item_flags` holds each person's own pin, archive and order.
   - Every route checks membership. Every write checks the role and the current key version in the statement that writes.
 - **`protected_notes`** (`0009_protected.sql`): protected notes, the same columns as `notes`. Their content is encrypted with the data key under the additional data `protected:<id>`. Served only to the web app (`/api/protected`), never to API tokens.
+- **`allowed_people`** (`0015_allowed_people.sql`): the emails (or `@domain`s) an administrator let in from Settings → People, who added each and when.
 - **`files`**: one row per attachment in format v2: its encrypted size, the file key wrapped by the data key, the encrypted header, and whether its upload finished (with the R2 multipart upload id while it runs). The bytes are in R2.
 
 Inside a note's ciphertext is JSON: `{ title, body, color, labels, reminder?, category? }`, plus `importedCreatedAt` / `importedUpdatedAt` for imported notes (their original dates; the row's `updated_at` stays the server's clock, because it is the sync cursor). Any other top-level key is kept as it is when a note is edited, copied, merged or backed up (`extra` on `NotePayload`, never shown), so a field added by a newer version survives edits from this one. See [SECURITY.md](../SECURITY.md) for exactly what is and isn't visible to the server.
@@ -114,6 +116,8 @@ The same API is mounted twice:
 
 - **`/api`** is for the web app. The caller must have a Cloudflare Access session. It can do everything, including changing the vault and managing tokens.
 - **`/api/v1`** is for everything else. It accepts only `Authorization: Bearer nf_…` tokens, never cookies, and allows any origin (CORS `*`). Tokens can't change the vault or manage tokens.
+
+Who someone is and whether they may come in are two steps. `getAccessUser` verifies the Access JWT (or, in local development, `DEV_USER_EMAIL`) and returns the email. `isAllowed` then checks it, for sessions, tokens and dev mode alike: the administrators (`ALLOWED_EMAILS`, or the emails the in-app setup saved) are always allowed, and so are the people they added in Settings → People (`allowed_people`, read through a per-isolate cache of 30 seconds that a write in the same isolate clears). With neither, everyone Access lets in may use NoteFlare. A session that isn't allowed gets `403 { error: 'not_allowed', email }` with only its own address, and the app shows "This NoteFlare is private"; a token gets `401 invalid_token`. `GET/POST /api/people` and `DELETE /api/people/:email` are for administrators only (session only; others get `403`), and can't add or remove an administrator. Removing someone stops their sign-in and tokens; their data stays.
 
 POST requests must be `application/json`, which blocks simple cross-site form posts. Every API response is `Cache-Control: no-store`.
 
@@ -196,6 +200,10 @@ A thumbnail lives and dies with its image. Deleting a note forever, or emptying 
 Sharing an older one-piece attachment by link first saves it again as a v2 file (`upgradeAttachment`), points your notes at the copy and retires the original: only a v2 file has a key of its own for a link to wrap.
 
 Every blob the app downloads or uploads is also kept on the device (files in format v2 only up to 20 MB, with their wrapped key and header), as the same ciphertext the server holds, in the `noteflare-blobs` IndexedDB database (`src/lib/blobCache.ts`); nothing decrypted is written. A blob is cached only after it decrypted. An image seen once therefore shows offline and is not downloaded again, and "Offline, not on this device" means exactly that. Thumbnails are always kept; full images share a 200 MB cap and the least recently used go first. Deleting an attachment removes it from the cache, and signing out deletes the cache. Locking leaves it: it is ciphertext. The service worker has no part in this and never touches `/api`; it only relays the large saves described above.
+
+## Addresses
+
+`src/lib/router.ts` maps the board to an address and back, on the History API: `/notes`, `/bookmarks`, `/media`, `/reminders`, `/archive`, `/trash`; `/nb/<id>/<place>` for a shared notebook and `/nb/protected/<place>` for Protected; `…/note/<id>` for an open note; `/settings/<tab>`; and `?c=` (folder), `?l=` (label), `?q=` (search), `?tab=files`, `?f=` (bookmarks filter). Places, notebooks, folders, labels, an open note and Settings add a history entry; typing a search replaces the current one. Each entry remembers the address below it, so closing what it opened (the editor, Settings, the phone drawer, which is an entry of its own) goes back instead of adding one, and Back closes them in turn before it leaves a place. The key stays in memory only, so a reload locks; unlocking shows the address you loaded. An address naming something that's gone (a deleted note, a folder, a notebook you left) shows the nearest place with a toast. One in Protected asks for your passphrase before anything shows. The Worker answers every non-API path with the app (`not_found_handling: single-page-application`), and the service worker answers navigations to any of them from the saved shell when offline. Launch parameters (`src/lib/launch.ts`) are read once and removed; the app's own stay.
 
 ## Offline app shell
 

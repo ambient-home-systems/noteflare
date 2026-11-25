@@ -73,8 +73,35 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   if (res.type === 'opaqueredirect') throw new ApiError(401, null)
   if (res.status === 204) return undefined as T
   const body = await res.json().catch(() => null)
-  if (!res.ok) throw new ApiError(res.status, body)
+  if (!res.ok) {
+    if (res.status === 403) reportNotAllowed(body)
+    throw new ApiError(res.status, body)
+  }
   return body as T
+}
+
+/** Fired when the server says this account may not use NoteFlare (removed in Settings → People, or never added). */
+export const NOT_ALLOWED_EVENT = 'noteflare:not-allowed'
+
+/** The 403 `{ error: 'not_allowed', email }` every session request gets once you're off the list. */
+export function notAllowedEmail(body: unknown): string | null {
+  const b = body as { error?: unknown; email?: unknown } | null
+  return b?.error === 'not_allowed' && typeof b.email === 'string' ? b.email : null
+}
+
+function reportNotAllowed(body: unknown) {
+  const email = notAllowedEmail(body)
+  if (email && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(NOT_ALLOWED_EVENT, { detail: email }))
+}
+
+/** What /api/me adds for the web app: whether Settings → People is yours to manage, and whether anyone manages it. */
+export type AppMe = MeResponse & { admin?: boolean; peopleManaged?: boolean }
+
+/** Settings → People (administrators only). */
+export interface PeopleList {
+  admins: string[]
+  people: { email: string; addedBy: string; addedAt: number }[]
+  editable: boolean
 }
 
 /** Binary requests (attachments). The server marks them no-store; the app keeps its own encrypted copy (blobCache). */
@@ -82,7 +109,11 @@ async function raw(path: string, init?: RequestInit): Promise<Response> {
   if (import.meta.env.VITE_DEMO === '1') throw new ApiError(404, { error: 'not_in_demo' }) // no attachment storage or server backups
   const res = await fetch(`/api${path}`, { credentials: 'same-origin', redirect: 'manual', ...init })
   if (res.type === 'opaqueredirect') throw new ApiError(401, null)
-  if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => null))
+  if (!res.ok) {
+    const body = await res.json().catch(() => null)
+    if (res.status === 403) reportNotAllowed(body)
+    throw new ApiError(res.status, body)
+  }
   return res
 }
 
@@ -136,7 +167,10 @@ export const api = {
   setupInfo: () => req<SetupInfo>('/setup'),
   setup: (token: string, emails: string) =>
     req<{ ok: true; teamDomain: string }>('/setup', { method: 'POST', body: JSON.stringify({ token, emails }) }),
-  me: () => req<MeResponse>('/me'),
+  me: () => req<AppMe>('/me'),
+  listPeople: () => req<PeopleList>('/people'),
+  addPerson: (email: string) => req<PeopleList['people'][number]>('/people', { method: 'POST', body: JSON.stringify({ email }) }),
+  removePerson: (email: string) => req<void>(`/people/${encodeURIComponent(email)}`, { method: 'DELETE' }),
   version: (refresh = false) => req<VersionInfo>(refresh ? '/version?refresh=1' : '/version'),
   getVault: () => req<VaultRecord>('/vault'),
   putVault: (v: VaultRecord) => req<{ version: number }>('/vault', { method: 'PUT', body: JSON.stringify(v) }),

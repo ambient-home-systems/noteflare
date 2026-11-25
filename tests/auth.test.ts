@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { exportJWK, generateKeyPair, SignJWT } from 'jose'
-import { getAccessUser, isAccessMissing, isAllowedEmail } from '../worker/auth'
+import { getAccessUser, isAccessMissing, isAdmin, listMatches } from '../worker/auth'
 
 const TEAM = 'https://demo.cloudflareaccess.com'
 const AUD = 'aud-tag-123'
@@ -61,21 +61,20 @@ describe('getAccessUser', () => {
     expect(await getAccessUser(reqWith(), dev)).toBeNull()
     expect(await getAccessUser(new Request('https://noteflare.me.workers.dev/api/me'), dev)).toBeNull()
   })
-  it('applies ALLOWED_EMAILS on top of a valid Access JWT', async () => {
+  it('returns the verified email whatever ALLOWED_EMAILS says: who it is, not whether they may come in (isAllowed)', async () => {
     const t = await sign({ email: 'Minh@Example.com' })
-    expect(await getAccessUser(reqWith(t), { ...env, ALLOWED_EMAILS: 'someone@else.com' })).toBeNull()
-    expect(await getAccessUser(reqWith(t), { ...env, ALLOWED_EMAILS: 'someone@else.com, minh@example.com' })).toBe('minh@example.com')
-    expect(await getAccessUser(reqWith(t), { ...env, ALLOWED_EMAILS: '@example.com' })).toBe('minh@example.com')
+    expect(await getAccessUser(reqWith(t), { ...env, ALLOWED_EMAILS: 'someone@else.com' })).toBe('minh@example.com')
   })
 })
 
-describe('isAllowedEmail', () => {
-  it('allows everyone when empty and matches emails or @domains otherwise', () => {
-    expect(isAllowedEmail('a@b.c', {})).toBe(true)
-    expect(isAllowedEmail('a@b.c', { ALLOWED_EMAILS: ' ' })).toBe(true)
-    expect(isAllowedEmail('A@B.C', { ALLOWED_EMAILS: 'a@b.c' })).toBe(true)
-    expect(isAllowedEmail('x@b.c', { ALLOWED_EMAILS: '@b.c x@y.z' })).toBe(true)
-    expect(isAllowedEmail('x@evilb.c', { ALLOWED_EMAILS: '@b.c' })).toBe(false)
-    expect(isAllowedEmail('b.c@evil.com', { ALLOWED_EMAILS: '@b.c' })).toBe(false)
+describe('isAdmin and listMatches', () => {
+  it('match emails or @domains, and with an empty list nobody is an administrator', () => {
+    expect(isAdmin('a@b.c', {})).toBe(false)
+    expect(isAdmin('a@b.c', { ALLOWED_EMAILS: ' ' })).toBe(false)
+    expect(isAdmin('A@B.C', { ALLOWED_EMAILS: 'a@b.c' })).toBe(true)
+    expect(isAdmin('x@b.c', { ALLOWED_EMAILS: '@b.c x@y.z' })).toBe(true)
+    expect(isAdmin('x@evilb.c', { ALLOWED_EMAILS: '@b.c' })).toBe(false)
+    expect(listMatches(['@b.c'], 'b.c@evil.com')).toBe(false)
+    expect(listMatches(['a@b.c'], 'A@B.C')).toBe(true)
   })
 })
