@@ -956,4 +956,8 @@ export const es: Record<MessageKey, string> = {
   'sp.switchLabel': "Cuaderno: {name}. Cambiar de cuaderno",
   'sp.peopleIn': "Personas en {name}",
   'sp.renameNamed': "Renombrar {name}",
+  'cat.countBookmarks': "marcadores",
+  'cat.countArchived': "archivadas",
+  'cat.countMedia': "imágenes y archivos",
+  'cat.countReminders': "recordatorios",
 }

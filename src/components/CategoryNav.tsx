@@ -20,7 +20,9 @@ import { rowMarkAria, rowMarkClass } from './Sidebar'
 export interface CategoryNavProps {
   categories: Categories
   /** What the view lists in each category (a parent counts its subcategories'), and in none. */
-  counts: { byId: Map<string, number>; none: number; all: number }
+  counts: { byId: Map<string, number>; none: number }
+  /** What the counts count, when it isn't notes ("bookmarks"): said in the heading. */
+  counting?: string
   scope: Scope
   /** Whether the category narrows the place you're in; where it doesn't (Archive, Trash, Images) no row is marked. */
   scopeApplies?: boolean
@@ -43,7 +45,7 @@ const CATEGORY_DRAG_TYPE = 'application/x-noteflare-category'
 const sameScope = (a: Scope, b: Scope) => a.kind === b.kind && (a.kind !== 'category' || a.id === (b as { id: string }).id)
 
 /** The categories of the notebook that's open, in the sidebar (and the drawer on phones). */
-export function CategorySidebar({ categories, counts, scope, scopeApplies = true, onScope, onNew, onEdit, onDelete, readOnly, onDropNote, onReorder, onMove }: CategoryNavProps) {
+export function CategorySidebar({ categories, counts, counting, scope, scopeApplies = true, onScope, onNew, onEdit, onDelete, readOnly, onDropNote, onReorder, onMove }: CategoryNavProps) {
   const { t } = useI18n()
   /** The row a card (or a category) is being dragged over. */
   const [dropOn, setDropOn] = useState<string | null>(null)
@@ -116,7 +118,8 @@ export function CategorySidebar({ categories, counts, scope, scopeApplies = true
           )}
         >
           {content}
-          {count > 0 && <span className="ml-auto text-xs tabular-nums text-muted-foreground group-hover/row:invisible group-focus-within/row:invisible">{count}</span>}
+          {/* The count stays, the chosen folder's too; the ⋯ menu shows beside it on hover or focus. */}
+          {count > 0 && <span className="ml-auto text-xs tabular-nums text-muted-foreground">{count}</span>}
         </button>
         {menu && !readOnly && (
           <div className="absolute right-1 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100 has-[[aria-expanded=true]]:opacity-100 [@media(pointer:coarse)]:opacity-100">
@@ -130,7 +133,10 @@ export function CategorySidebar({ categories, counts, scope, scopeApplies = true
   return (
     <nav aria-label={t('cat.title')} className="grid gap-1">
       <div className="mb-1 flex h-7 items-center gap-1 pl-2">
-        <h2 className="flex-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">{t('cat.title')}</h2>
+        <h2 className="flex-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+          {t('cat.title')}
+          {counting && <span className="font-normal normal-case tracking-normal"> · {counting}</span>}
+        </h2>
         {!readOnly && (
           <Tooltip label={t('cat.new')}>
             <Button variant="ghost" size="icon-sm" aria-label={t('cat.new')} onClick={() => onNew()}>
@@ -167,7 +173,7 @@ export function CategorySidebar({ categories, counts, scope, scopeApplies = true
             ))}
           </Fragment>
         ))}
-        {(categories.tree.length > 0 || counts.none !== counts.all) &&
+        {categories.tree.length > 0 &&
           row(
             { kind: 'none' },
             <>

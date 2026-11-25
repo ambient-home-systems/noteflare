@@ -956,4 +956,8 @@ export const vi: Record<MessageKey, string> = {
   'sp.switchLabel': "Sổ: {name}. Đổi sổ",
   'sp.peopleIn': "Người trong {name}",
   'sp.renameNamed': "Đổi tên {name}",
+  'cat.countBookmarks': "dấu trang",
+  'cat.countArchived': "đã lưu trữ",
+  'cat.countMedia': "hình ảnh và tệp",
+  'cat.countReminders': "lời nhắc",
 }

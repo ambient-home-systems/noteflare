@@ -954,6 +954,10 @@ export const en = {
   'sp.switchLabel': "Notebook: {name}. Switch notebook",
   'sp.peopleIn': "People in {name}",
   'sp.renameNamed': "Rename {name}",
+  'cat.countBookmarks': "bookmarks",
+  'cat.countArchived': "archived",
+  'cat.countMedia': "images and files",
+  'cat.countReminders': "reminders",
 } as const
 
 export type MessageKey = keyof typeof en

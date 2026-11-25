@@ -56,7 +56,7 @@ import { themeTransition } from '@/lib/motion'
 import { ImportDropzone, type ImportHandle } from './ImportDropzone'
 import { ImageLibrary } from './ImageLibrary'
 import { scanLibrary } from '@/lib/library'
-import { categoryCounts, deleteCategoryChanges, moveCategory, newCategory, reorderCategories, scopeFilter, validScope, type Scope } from '@/lib/categories'
+import { countByCategory, deleteCategoryChanges, moveCategory, newCategory, reorderCategories, scopeFilter, validScope, type Scope } from '@/lib/categories'
 import { CategorySidebar } from './CategoryNav'
 import { CategoryDialog, type CategoryDialogMode, type CategoryValues } from './CategoryDialog'
 import { CategoryMenu } from './CategoryMenu'
@@ -283,12 +283,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     () => (activeScope.kind === 'all' ? labels : [...new Set(scoped.filter((n) => !n.trashedAt).flatMap((n) => n.labels))].sort((a, b) => a.localeCompare(b))),
     [activeScope, labels, scoped],
   )
-  // The sidebar counts what the view lists: bookmarks on Bookmarks, notes everywhere else.
   const bookmarkView = view.kind === 'bookmarks'
-  const catCounts = useMemo(() => {
-    const listed = bookmarkView ? store.bookmarks : store.notes
-    return { ...categoryCounts(listed, cats), all: listed.filter((n) => !n.trashedAt && !n.archived).length }
-  }, [bookmarkView, store.bookmarks, store.notes, cats])
 
   const counts = useMemo(() => {
     const live = scoped.filter((n) => !n.trashedAt)
@@ -305,7 +300,41 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const reminderCount = useMemo(() => withReminders(scoped).length, [scoped])
 
   const ownLibrary = useMemo(() => scanLibrary(own.notes), [own.notes])
-  const library = useMemo(() => (isOwn ? ownLibrary : scanLibrary(store.notes)), [isOwn ? null : store.notes, ownLibrary]) // eslint-disable-line react-hooks/exhaustive-deps
+  const fullLibrary = useMemo(() => (isOwn ? ownLibrary : scanLibrary(store.notes)), [isOwn ? null : store.notes, ownLibrary]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Images and files narrow to a folder too: the ones in a note in it.
+  const library = useMemo(() => {
+    if (activeScope.kind === 'all') return fullLibrary
+    const narrow = (items: typeof fullLibrary.images) => items.map((i) => ({ ...i, notes: i.notes.filter(inScope) })).filter((i) => i.notes.length)
+    return { images: narrow(fullLibrary.images), files: narrow(fullLibrary.files) }
+  }, [fullLibrary, activeScope, inScope])
+
+  /**
+   * What each place lists, before any folder: the sidebar's folder counts count these, so a count
+   * always means the place you're in (bookmarks on Bookmarks, archived notes in the Archive…).
+   */
+  const placeItems = useCallback(
+    (kind: View['kind']): Note[] => {
+      const live = store.notes.filter((n) => !n.trashedAt)
+      switch (kind) {
+        case 'bookmarks':
+          return store.bookmarks.filter((b) => !b.trashedAt && (bmFilter === 'archived' ? b.archived : !b.archived))
+        case 'archive':
+          return live.filter((n) => n.archived)
+        case 'reminders':
+          return withReminders(live)
+        case 'images': {
+          const ids = new Set([...fullLibrary.images, ...fullLibrary.files].flatMap((i) => i.notes.map((n) => n.id)))
+          return live.filter((n) => ids.has(n.id))
+        }
+        case 'trash':
+          return []
+        default:
+          return live.filter((n) => !n.archived)
+      }
+    },
+    [store.notes, store.bookmarks, bmFilter, fullLibrary],
+  )
+  const catCounts = useMemo(() => countByCategory(placeItems(view.kind), cats), [placeItems, view.kind, cats])
   // Names of files in the chunked format, for the Shared links screen; only those can be shared.
   const fileNames = useMemo(
     () => new Map([...ownLibrary.images, ...ownLibrary.files].filter((i) => i.src.startsWith('/api/files/')).map((i) => [i.id, i.name] as const)),
@@ -894,7 +923,12 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
   const setScope = (s: Scope) => {
     setSelected(null)
-    transition(() => setScopeState(s))
+    // A folder with nothing in Images and files or Bookmarks shows its notes instead: one step, one history entry.
+    const empty = (view.kind === 'images' || view.kind === 'bookmarks') && s.kind !== 'all' && !(s.kind === 'none' ? catCounts.none : (catCounts.byId.get(s.id) ?? 0))
+    transition(() => {
+      setScopeState(s)
+      if (empty) setView({ kind: 'notes' })
+    })
     if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
   }
   const setSidebar = (on: boolean) => {
@@ -1032,8 +1066,10 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     categories: cats,
     counts: catCounts,
     scope: activeScope,
-    // The trash and the images are one place for every category; Archive is a bin, like Trash.
-    scopeApplies: view.kind !== 'archive' && view.kind !== 'trash' && view.kind !== 'images',
+    // The trash is one place for every folder; everywhere else a folder narrows the place you're in.
+    scopeApplies: view.kind !== 'trash',
+    // What the counts count, when it isn't notes.
+    counting: { bookmarks: t('cat.countBookmarks'), archive: t('cat.countArchived'), images: t('cat.countMedia'), reminders: t('cat.countReminders') }[view.kind as string],
     onScope: (sc: Scope) => {
       setDrawerOpen(false)
       setScope(sc)
