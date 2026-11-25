@@ -3,7 +3,7 @@ import { DEFAULT_MAX_UPLOAD_BYTES, type PasskeyRecord, type VaultRecord } from '
 import { api, ApiError, NOT_ALLOWED_EVENT, notAllowedEmail } from './api'
 import { createLocalStore, localStore } from './sync/localStore'
 import { blobCache } from './blobCache'
-import { keepOfflineCopy } from './pwa'
+import { announceOfflineReady, keepOfflineCopy } from './pwa'
 import { watchIdle } from './idleLock'
 import { offerPasskey, startOnboarding } from './onboarding'
 import { AUTO_LOCK_KEY, autoLockMs, readAutoLock, saveAutoLock, type AutoLockMinutes } from './autoLock'
@@ -206,6 +206,10 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     if (status !== 'unlocked') return
     return watchIdle(autoLockMs(autoLock), lock)
   }, [status, lock, autoLock])
+  // "Now opens offline" waits for the first unlock instead of showing over the passphrase screen.
+  useEffect(() => {
+    if (status === 'unlocked') announceOfflineReady()
+  }, [status])
 
   const setup = useCallback(async (passphrase: string) => {
     const created = await createVault(passphrase)
