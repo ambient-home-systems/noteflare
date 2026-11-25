@@ -1048,4 +1048,9 @@ export const de: Record<MessageKey, string> = {
   'set.lockOnClose': "Nur wenn ich die App schließe",
   'set.protectedLock': "Geschützt sperren nach",
   'set.protectedLockBody': "Ohne Aktivität, auf diesem Gerät. Es sperrt auch, wenn du es verlässt.",
+  'save.waiting': "{n} Änderung(en) warten aufs Speichern",
+  'nb.takeNote': "Notiz schreiben …",
+  'nb.newChecklist': "Neue Checkliste",
+  'nb.newWithImage': "Neue Notiz mit Bild oder Datei",
+  'bm.addLinkBar': "Link hinzufügen …",
 }

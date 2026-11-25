@@ -48,6 +48,8 @@ interface Props {
   onSave: (note: Note) => void
   onClose: (note: Note) => void
   onDeleteForever: (id: string) => void
+  /** A new note from the "Take a note…" bar: start a checklist, or open the file picker. */
+  startWith?: 'checklist' | 'attach'
   onCopy: (note: Note) => void
   /** The note as the notebook has it now: a change made elsewhere while it's open shows up here (src/lib/followNote.ts). */
   current?: Note
@@ -66,7 +68,7 @@ interface Props {
  */
 const opensInPreview = (note: Note | null) => !!note?.body && note.version > 0
 
-export function NoteEditor({ note, transitionName, allLabels, categories, onCreateCategory, saveState, onSave, onClose, onDeleteForever, onCopy, current, conflictCopy, live: liveTarget, draftSink }: Props) {
+export function NoteEditor({ note, transitionName, allLabels, categories, onCreateCategory, saveState, onSave, onClose, onDeleteForever, onCopy, startWith, current, conflictCopy, live: liveTarget, draftSink }: Props) {
   const { t } = useI18n()
   const [draft, setDraft] = useState<Note | null>(note)
   const [previewState, setPreview] = useState(() => opensInPreview(note))
@@ -253,6 +255,16 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
     }
     applyTo(el, toggleChecklist(el.value, el.selectionStart, el.selectionEnd))
   }
+
+  // The "Take a note…" bar's New checklist and Attach, once, when the new note opens.
+  const started = useRef<string | null>(null)
+  useEffect(() => {
+    if (!startWith || !draftId || started.current === draftId || note?.version !== 0) return
+    started.current = draftId
+    const timer = window.setTimeout(() => (startWith === 'attach' ? fileInput.current?.click() : checklist()), 50)
+    return () => window.clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per new note
+  }, [draftId, startWith])
 
   /** A format bar button: Markdown around the selection, as one native edit (Ctrl+Z undoes it). */
   const format = (action: FormatAction) => {

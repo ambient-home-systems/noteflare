@@ -1048,4 +1048,9 @@ export const vi: Record<MessageKey, string> = {
   'set.lockOnClose': "Chỉ khi tôi đóng ứng dụng",
   'set.protectedLock': "Khóa Được bảo vệ sau",
   'set.protectedLockBody': "Khi không hoạt động, trên thiết bị này. Cũng khóa khi bạn rời đi.",
+  'save.waiting': "{n} thay đổi đang chờ lưu",
+  'nb.takeNote': "Viết ghi chú…",
+  'nb.newChecklist': "Danh sách việc mới",
+  'nb.newWithImage': "Ghi chú mới có ảnh hoặc tệp",
+  'bm.addLinkBar': "Thêm liên kết…",
 }

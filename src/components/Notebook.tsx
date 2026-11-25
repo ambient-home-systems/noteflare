@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Archive, ArchiveRestore, Bell, BookCopy, Circle, CircleCheck, FileInput, FileUp, FolderTree, FolderUp, LayoutGrid, Lock, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Plus, RefreshCw, Rows3, Search, SearchX, Settings, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, BookCopy, Circle, CircleCheck, FileInput, FileUp, FolderTree, FolderUp, ImagePlus, Keyboard, LayoutGrid, Lock, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Plus, RefreshCw, Rows3, Search, SearchX, Settings, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -54,7 +54,6 @@ import { InstallHelpDialog } from './InstallHelpDialog'
 import { RejectedChanges } from './RejectedChanges'
 import { takeNewReleases, useUpdates } from '@/lib/updates'
 import { onLaunch, type LaunchAction } from '@/lib/launch'
-import { themeTransition } from '@/lib/motion'
 import { ImportDropzone, type ImportHandle } from './ImportDropzone'
 import { ImageLibrary } from './ImageLibrary'
 import { scanLibrary } from '@/lib/library'
@@ -463,9 +462,12 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const canReorder = view.kind !== 'trash' && !selecting
 
   /** A new note where you are: in the folder, label or archive the board shows, and with a title when one is given (from a search). */
-  const newNote = (title?: string) => {
+  /** What a new note starts with, from the "Take a note…" bar: a checklist, or the file picker. */
+  const [startWith, setStartWith] = useState<'checklist' | 'attach' | undefined>()
+  const newNote = (title?: string, start?: 'checklist' | 'attach') => {
     if (readOnly) return
     if (view.kind === 'bookmarks') return setBmDialog({ kind: 'new' })
+    setStartWith(start)
     const n = emptyNote()
     if (title) n.title = title
     if (activeScope.kind === 'category') n.category = activeScope.id
@@ -905,7 +907,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
   const toggleSelected = useCallback((id: string) => {
     setSelected((cur) => {
-      if (!cur) return cur
+      // Not selecting yet: a long press on a card (touch) starts select mode with it picked (CARD-01).
+      if (!cur) return new Set([id])
       const next = new Set(cur)
       if (!next.delete(id)) next.add(id)
       return next
@@ -1003,6 +1006,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     selected: selecting ? selected : null,
     reorder: canReorder ? reorder : undefined,
     revealing,
+    compact: layout === 'list',
     // No chip for the category the board is showing: every card would carry it.
     categoryOf: (n) => {
       const c = n.category ? cats.byId.get(n.category) : undefined
@@ -1688,33 +1692,6 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
           <div className="flex items-center gap-0.5">
             <SaveIndicator status={status} onSignIn={signInAgain} onSync={syncNow} />
-            <Tooltip label={layout === 'grid' ? t('nb.layoutList') : t('nb.layoutGrid')}>
-              <Button
-                variant="ghost"
-                size="icon"
-                // Bookmarks have their own switch, above the list.
-                className={cn('max-md:hidden', view.kind === 'bookmarks' && 'hidden')}
-                aria-label={layout === 'grid' ? t('nb.layoutList') : t('nb.layoutGrid')}
-                onClick={() => setLayout(layout === 'grid' ? 'list' : 'grid')}
-              >
-                <span key={layout} className="animate-in zoom-in-75 spin-in-45 fade-in-0 duration-300 ease-[var(--ease-spring)]">
-                  {layout === 'grid' ? <Rows3 /> : <LayoutGrid />}
-                </span>
-              </Button>
-            </Tooltip>
-            <Tooltip label={theme === 'dark' ? t('nb.lightTheme') : t('nb.darkTheme')}>
-              <Button
-                variant="ghost"
-                size="icon"
-                // Phones keep the header for search; the theme is in Settings → App.
-                className="max-sm:hidden"
-                aria-label={t('nb.toggleTheme')}
-                onClick={(e) => themeTransition(e.currentTarget, () => setTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark'))}
-              >
-                <Sun className="hidden dark:block" />
-                <Moon className="dark:hidden" />
-              </Button>
-            </Tooltip>
             <Tooltip label={t('nb.lockNow')}>
               <Button variant="ghost" size="icon" aria-label={t('nb.lockNow')} className="max-sm:hidden" onClick={() => transition(lock)}>
                 <Lock />
@@ -1742,6 +1719,14 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => openSettings(updates.updateAvailable ? 'advanced' : 'general')}>
                   <Settings /> {t('set.title')}
+                </DropdownMenuItem>
+                {/* The theme's quick switch lives here, not in the header (HDR-01); Settings → General has all three. */}
+                <DropdownMenuItem onSelect={() => setTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark')}>
+                  <Sun className="hidden dark:block" />
+                  <Moon className="dark:hidden" /> {theme === 'dark' || (theme === 'system' && document.documentElement.classList.contains('dark')) ? t('nb.lightTheme') : t('nb.darkTheme')}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setKeysOpen(true)}>
+                  <Keyboard /> {t('kb.title')}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => transition(lock)}>
@@ -1772,7 +1757,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         {sidebarContent(false)}
       </NavDrawer>
       {/* Room at the bottom so the last card scrolls clear of the New note button, and of the selection bar (two rows on phones). */}
-      <main id="main" tabIndex={-1} className="min-w-0 flex-1 pt-6 pb-[calc(8.5rem+env(safe-area-inset-bottom))] outline-none">
+      <main id="main" tabIndex={-1} className="min-w-0 flex-1 pt-6 pb-[calc(8.5rem+env(safe-area-inset-bottom))] outline-none lg:pb-16">
         {/* The rows above the notes line up with them: centred like the list, or the bookmarks, on wide screens. */}
         <div className={cn(view.kind === 'bookmarks' ? 'mx-auto max-w-3xl' : layout === 'list' && view.kind !== 'images' && 'mx-auto max-w-2xl')}>
         {activeSpace && (
@@ -1794,9 +1779,14 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         />
         <div className="mb-4 flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1">
           <PageTitle as={activeSpace || inProtected ? 'h2' : 'h1'} crumbs={crumbs} />
-          {!selecting && !readOnly && view.kind !== 'trash' && view.kind !== 'images' && !store.loading && (view.kind === 'bookmarks' ? bookmarksShown.length > 0 : visible.length > 0) && (
+          {(() => {
+            const canSelect = !selecting && !readOnly && view.kind !== 'trash' && view.kind !== 'images' && !store.loading && (view.kind === 'bookmarks' ? bookmarksShown.length > 0 : visible.length > 0)
+            // The notes layout switch sits with what it changes (HDR-01): Notes, labels, Reminders, Archive and Trash.
+            const canLayout = !selecting && view.kind !== 'bookmarks' && view.kind !== 'images' && !store.loading && visible.length > 0
+            if (!canSelect && !canLayout) return null
+            return (
             <div className="ml-auto flex gap-1">
-              {view.kind === 'label' && (
+              {canSelect && view.kind === 'label' && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant="ghost" size="sm" className="text-muted-foreground">
@@ -1813,12 +1803,48 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                   </DropdownMenuContent>
                 </DropdownMenu>
               )}
-              <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setSelected(new Set())}>
-                <SquareCheckBig /> {t('nb.select')}
-              </Button>
+              {canLayout && (
+                <Tooltip label={layout === 'grid' ? t('nb.layoutList') : t('nb.layoutGrid')}>
+                  <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={layout === 'grid' ? t('nb.layoutList') : t('nb.layoutGrid')} onClick={() => setLayout(layout === 'grid' ? 'list' : 'grid')}>
+                    {layout === 'grid' ? <Rows3 /> : <LayoutGrid />}
+                  </Button>
+                </Tooltip>
+              )}
+              {canSelect && (
+                <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setSelected(new Set())}>
+                  <SquareCheckBig /> {t('nb.select')}
+                </Button>
+              )}
             </div>
-          )}
+            )
+          })()}
         </div>
+        {/* Wide screens: write from here, not from a floating button over the notes (FAB-01, BM-01). */}
+        {!readOnly && !selecting && !store.loading && (view.kind === 'notes' || view.kind === 'label' || view.kind === 'bookmarks') && (
+          <div className="mb-6 hidden lg:block">
+            <div className={cn('mx-auto flex max-w-2xl items-center gap-1 rounded-surface border bg-surface p-1.5 shadow-card', view.kind === 'bookmarks' && 'max-w-3xl')}>
+              <button type="button" aria-keyshortcuts="c" className="min-w-0 flex-1 rounded-lg px-3 py-2 text-left text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" onClick={() => newNote()}>
+                {view.kind === 'bookmarks' ? t('bm.addLinkBar') : t('nb.takeNote')}
+              </button>
+              {view.kind !== 'bookmarks' && (
+                <>
+                  <Tooltip label={t('nb.newChecklist')}>
+                    <Button variant="ghost" size="icon" aria-label={t('nb.newChecklist')} onClick={() => newNote(undefined, 'checklist')}>
+                      <SquareCheckBig />
+                    </Button>
+                  </Tooltip>
+                  {attachments && (
+                    <Tooltip label={t('nb.newWithImage')}>
+                      <Button variant="ghost" size="icon" aria-label={t('nb.newWithImage')} onClick={() => newNote(undefined, 'attach')}>
+                        <ImagePlus />
+                      </Button>
+                    </Tooltip>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        )}
         {/* Labels filter Notes, under the page title; they scroll sideways. Places, notebooks and folders are in the sidebar. */}
         {showLabelRow && !wide && (
           <nav aria-label={t('nb.filters')} className="mb-5 flex">
@@ -1986,7 +2012,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                   ))}
                 </ul>
               ) : (
-                <div className={layout === 'list' ? 'grid gap-3' : 'masonry'}>
+                <div className={layout === 'list' ? 'grid gap-1.5' : 'masonry'}>
                   {g.items.slice(0, GROUP_MAX).map((n, i) => (
                     <NoteCard key={n.id} {...cardProps(n, MAX_REVEAL + i, board, cardHandlers)} />
                   ))}
@@ -2098,6 +2124,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             'focus-visible:ring-2 focus-visible:ring-ring',
             isNewDraft && 'opacity-0',
             fabCompact && 'max-sm:w-14 max-sm:justify-center max-sm:px-0',
+            // Wide screens write from the "Take a note…" bar at the top instead (FAB-01).
+            'lg:hidden',
             // Out of the way while typing on a phone (search box, dialogs).
             '[html[data-keyboard=open]_&]:pointer-events-none [html[data-keyboard=open]_&]:opacity-0',
           )}
@@ -2135,6 +2163,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         onClose={closeEditor}
         onDeleteForever={deleteForever}
         onCopy={copy}
+        startWith={startWith}
         current={editing ? store.byId.get(editing.id) : undefined}
         conflictCopy={(title, body) => editing && upsert({ ...copyNote(store.byId.get(editing.id) ?? editing), title: t('store.conflictCopy', { title }), body })}
         live={
@@ -2299,7 +2328,7 @@ function Section({ label, layout, count, children }: { label?: string; layout: L
     <section className={cn('mb-8', layout === 'list' && 'mx-auto max-w-2xl')}>
       {label && <h2 className="mb-3 px-1 text-sm font-medium text-muted-foreground">{label}</h2>}
       {/* At most one column per card: two pinned notes share the row instead of leaving half of it empty. */}
-      <div className={layout === 'list' ? 'grid gap-3' : 'masonry'} style={layout === 'list' ? undefined : { columnCount: count }}>
+      <div className={layout === 'list' ? 'grid gap-1.5' : 'masonry'} style={layout === 'list' ? undefined : { columnCount: count }}>
         {children}
       </div>
     </section>

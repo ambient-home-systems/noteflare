@@ -1048,4 +1048,9 @@ export const fr: Record<MessageKey, string> = {
   'set.lockOnClose': "Seulement quand je ferme l'app",
   'set.protectedLock': "Verrouiller Protégé après",
   'set.protectedLockBody': "Sans activité, sur cet appareil. Il se verrouille aussi quand vous le quittez.",
+  'save.waiting': "{n} modification(s) en attente d'enregistrement",
+  'nb.takeNote': "Créer une note…",
+  'nb.newChecklist': "Nouvelle liste de tâches",
+  'nb.newWithImage': "Nouvelle note avec une image ou un fichier",
+  'bm.addLinkBar': "Ajouter un lien…",
 }

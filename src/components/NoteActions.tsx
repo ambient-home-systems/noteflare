@@ -138,27 +138,14 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
     )
   }
 
+  // A card on a pointer screen (CARD-01): Color and Archive, and ⋯ for the rest (Pin is in the corner).
   return (
     <>
       {has('color') && <ColorPicker value={note.color} onChange={(color) => onChange({ color })} />}
-      {canRemind && <ReminderMenu note={note} onChange={onChange} variant="icon" />}
       <Act label={note.archived ? t('act.unarchive') : t('act.archive')} onClick={archive}>
         {note.archived ? <ArchiveRestore /> : <Archive />}
       </Act>
-      {canShare && (
-        <Act label={t('act.share')} onClick={() => setSharing(true)}>
-          <Share2 />
-        </Act>
-      )}
-      <Act label={readOnly ? t('sp.copyToMine') : t('act.copy')} onClick={onCopy}>
-        <Copy />
-      </Act>
-      {has('move') && <MoveMenu note={note} />}
-      {has('trash') && (
-        <Act label={t('act.trash')} onClick={trash}>
-          <Trash2 />
-        </Act>
-      )}
+      <TouchMenu note={note} onChange={onChange} readOnly={readOnly} canShare={canShare} canRemind={canRemind} onArchive={archive} onShare={() => setSharing(true)} onCopy={onCopy} onTrash={trash} />
       {share}
     </>
   )
@@ -282,33 +269,6 @@ function TouchMenu({ note, onChange, canRemind, ...rest }: SecondaryProps & { on
   )
 }
 
-/** Move a note to another notebook: into a shared one, or back to your own. */
-function MoveMenu({ note }: { note: Note }) {
-  const { t } = useI18n()
-  const move = useNoteMove()
-  const tabIndex = useCardTabIndex()
-  if (!move?.targets.length || note.bookmark) return null
-  return (
-    <DropdownMenu>
-      <Tooltip label={t('sp.moveTo')}>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" tabIndex={tabIndex} aria-label={t('sp.moveTo')} onClick={(e) => e.stopPropagation()}>
-            <BookCopy />
-          </Button>
-        </DropdownMenuTrigger>
-      </Tooltip>
-      <DropdownMenuContent align="start" className="w-56" onClick={(e) => e.stopPropagation()}>
-        <DropdownMenuLabel>{t('sp.moveTo')}</DropdownMenuLabel>
-        {move.targets.map((target) => (
-          <DropdownMenuItem key={target.id ?? 'own'} onSelect={() => move.move(note, target.id)}>
-            {target.id === PROTECTED ? <Lock /> : target.id ? <SpaceIcon color={target.color} className="size-5 [&_svg]:size-3" /> : <StickyNote />}
-            <span className="truncate">{target.name}</span>
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
-}
 
 /** In a menu: the notebooks a note can move to, listed under "Move to" (no submenu: phones have no room beside it). */
 function MoveItems({ note }: { note: Note }) {
@@ -534,12 +494,8 @@ export function NoteActionsPreview({ note }: { note: Note }) {
   return (
     <>
       {acts.includes('color') && icon('color', <Palette />)}
-      {acts.includes('remind') && icon('remind', note.reminder ? <Bell className="size-4" /> : <BellPlus className="size-4" />)}
       {icon('archive', note.archived ? <ArchiveRestore /> : <Archive />)}
-      {acts.includes('share') && icon('share', <Share2 />)}
-      {icon('copy', <Copy />)}
-      {acts.includes('move') && icon('move', <BookCopy />)}
-      {acts.includes('trash') && icon('trash', <Trash2 />)}
+      {icon('more', <Ellipsis />)}
     </>
   )
 }

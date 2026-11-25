@@ -1046,6 +1046,11 @@ export const en = {
   'set.lockOnClose': "Only when I close the app",
   'set.protectedLock': "Lock Protected after",
   'set.protectedLockBody': "Without activity, on this device. It also locks when you leave it.",
+  'save.waiting': "{n} change(s) waiting to be saved",
+  'nb.takeNote': "Take a note…",
+  'nb.newChecklist': "New checklist",
+  'nb.newWithImage': "New note with a picture or file",
+  'bm.addLinkBar': "Add a link…",
 } as const
 
 export type MessageKey = keyof typeof en

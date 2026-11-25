@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
-import { Check, Pin } from 'lucide-react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { Bell, Check, Pin } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { Note, NotePatch } from '@/lib/notes'
 import { toggleTask } from '@/lib/notes'
@@ -15,6 +15,7 @@ import { useI18n } from '@/i18n'
 import { personName, useSpaceBoard } from '@/lib/spaces'
 import { useInProtected } from '@/lib/protected'
 import { CardTabContext } from '@/lib/cardFocus'
+import { shortDate } from '@/lib/time'
 
 export interface NoteCardProps {
   note: Note
@@ -41,6 +42,8 @@ export interface NoteCardProps {
   onSelect?: (id: string) => void
   /** The note's category, shown as a chip; left out where the board shows that category already. */
   category?: Note
+  /** List view: a compact row (title, one line of text, chips, reminder, date, ⋯) instead of a card. */
+  compact?: boolean
 }
 
 export interface ReorderHandlers {
@@ -83,13 +86,24 @@ const reveal =
 const dim =
   'opacity-60 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100'
 
-export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focused, onOpen, onChange, onDeleteForever, onCopy, reorder, dragging, dropTarget, selecting, selected, onSelect, category }: NoteCardProps) {
+export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focused, onOpen, onChange, onDeleteForever, onCopy, reorder, dragging, dropTarget, selecting, selected, onSelect, category, compact }: NoteCardProps) {
   const { t } = useI18n()
   const space = useSpaceBoard()
   // On touch screens one ⋯ in the corner holds every action; a trashed note keeps its two (Restore, Delete forever).
   const touchActions = !selecting && !note.trashedAt
   const inProtected = useInProtected()
-  const activate = () => (selecting ? onSelect?.(note.id) : onOpen(note.id))
+  // Touch: a long press picks the card and starts select mode; the click that ends it doesn't open it.
+  const press = useRef<{ timer: number; x: number; y: number } | null>(null)
+  const pressed = useRef(false)
+  const cancelPress = () => {
+    if (press.current) window.clearTimeout(press.current.timer)
+    press.current = null
+  }
+  const activate = () => {
+    if (pressed.current) return void (pressed.current = false)
+    if (selecting) onSelect?.(note.id)
+    else onOpen(note.id)
+  }
   // In a shared notebook, a note someone else changed last says who.
   const editedBy = space && note.updatedBy && note.updatedBy !== space.me ? note.updatedBy : null
   const change = (patch: NotePatch) => onChange(note.id, patch, true)
@@ -159,6 +173,24 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
       onClick={(e) => e.target === e.currentTarget && activate()}
       onFocus={() => setActive(true)}
       onPointerEnter={(e) => e.pointerType === 'mouse' && setReached(true)}
+      onPointerDown={(e) => {
+        if (e.pointerType !== 'touch' || selecting || !onSelect || space?.readOnly || (e.target as HTMLElement).closest('input, a, [role=menu]')) return
+        pressed.current = false
+        const timer = window.setTimeout(() => {
+          press.current = null
+          pressed.current = true
+          navigator.vibrate?.(10)
+          onSelect(note.id)
+        }, 500)
+        press.current = { timer, x: e.clientX, y: e.clientY }
+      }}
+      onPointerMove={(e) => {
+        const p = press.current
+        if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) cancelPress()
+      }}
+      onPointerUp={cancelPress}
+      onPointerCancel={cancelPress}
+      onContextMenu={(e) => pressed.current && e.preventDefault()}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setActive(false)
       }}
@@ -191,8 +223,9 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
       onDragEnd={reorder && (() => reorder.onDragEnd())}
       className={cn(
         'paper group relative cursor-pointer overflow-hidden rounded-surface border shadow-card outline-none',
+        compact && 'rounded-lg shadow-none',
         'transition-[box-shadow,opacity,translate,scale] duration-200 ease-[var(--ease-out)]',
-        'hover:-translate-y-0.5 hover:shadow-raised active:scale-[0.985]',
+        compact ? 'hover:shadow-card' : 'hover:-translate-y-0.5 hover:shadow-raised active:scale-[0.985]',
         note.color === 'default' ? 'border-border' : 'border-transparent',
         lifted && 'opacity-0',
         dragging && 'opacity-40',
@@ -214,6 +247,27 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
       />
       <CardTabContext.Provider value={active}>
       {/* Phones get tighter padding and type, so two or three cards fit on a screen. */}
+      {compact ? (
+        <CompactRow
+          note={note}
+          name={name}
+          category={category}
+          selecting={selecting}
+          selected={selected}
+          onClick={clickCard}
+          actions={
+            touchActions || note.trashedAt ? (
+              note.trashedAt ? (
+                <NoteActions note={note} onChange={change} onDeleteForever={() => onDeleteForever(note.id)} onCopy={() => onCopy(note)} />
+              ) : (
+                <NoteActions note={note} variant="touch" onChange={change} onDeleteForever={() => onDeleteForever(note.id)} onCopy={() => onCopy(note)} />
+              )
+            ) : null
+          }
+          live={live}
+          inProtected={inProtected}
+        />
+      ) : (
       <div onClick={clickCard} className={cn('relative z-[1] p-4 pb-2 max-sm:p-3', touchActions && '[@media(hover:none)]:pb-3.5 max-sm:[@media(hover:none)]:pb-3', revealing && 'reveal-content')}>
         {selecting ? (
           <span
@@ -320,6 +374,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
           </div>
         )}
       </div>
+      )}
       </CardTabContext.Provider>
 
       {revealing && (
@@ -333,3 +388,61 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
     </article>
   )
 })
+
+/**
+ * A note as one row of the list view (LIST-01): a stripe of its color, its title (or first line) and
+ * one line of its text, its folder and labels, a bell when it has a reminder, when it last changed,
+ * and ⋯ for its actions (faint until hover on pointer screens). About 60 px tall.
+ */
+function CompactRow({ note, name, category, selecting, selected, onClick, actions, live, inProtected }: {
+  note: Note
+  name: string
+  category?: Note
+  selecting?: boolean
+  selected?: boolean
+  onClick: (e: MouseEvent) => void
+  actions: ReactNode
+  live: boolean
+  inProtected: boolean
+}) {
+  const excerpt = useMemo(() => {
+    const lines = note.body
+      .split('\n')
+      .map((l) => l.replace(/^\s*(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|#{1,6}\s+|>\s*)/, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`~]/g, '').trim())
+      .filter(Boolean)
+    // Untitled: the name is the first line already, so the excerpt starts after it.
+    return (note.title.trim() ? lines : lines.slice(1)).join(' · ')
+  }, [note.body, note.title])
+  return (
+    <div onClick={onClick} className="relative z-[1] flex min-h-14 items-center gap-3 py-2 pr-2 pl-3">
+      <span aria-hidden className={cn('w-1 self-stretch rounded-full', note.color === 'default' ? 'bg-foreground/10' : 'bg-foreground/25')} />
+      {selecting && (
+        <span aria-hidden className={cn('grid size-6 shrink-0 place-items-center rounded-full border-2', selected ? 'border-primary bg-primary text-primary-foreground' : 'border-foreground/30 bg-background/60')}>
+          {selected && <Check className="size-4" />}
+        </span>
+      )}
+      <div className="min-w-0 flex-1">
+        <h3 className="flex items-center gap-1.5 truncate text-sm font-semibold">
+          {note.pinned && <Pin aria-hidden className="size-3.5 shrink-0 fill-current" />}
+          <span className="truncate">{name}</span>
+        </h3>
+        {excerpt && <p className="truncate text-xs text-muted-foreground">{excerpt}</p>}
+      </div>
+      {(category || note.labels.length > 0) && (
+        <ul className="hidden max-w-[40%] shrink items-center gap-1 overflow-hidden md:flex">
+          {category && <li className="truncate rounded-full bg-foreground/[0.07] px-2 py-0.5 text-xs font-medium">{category.title}</li>}
+          {note.labels.slice(0, 2).map((l) => (
+            <li key={l} className="truncate rounded-full bg-foreground/[0.07] px-2 py-0.5 text-xs">
+              {l}
+            </li>
+          ))}
+        </ul>
+      )}
+      {note.reminder && !note.trashedAt && !inProtected && <Bell aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
+      <time dateTime={new Date(note.updatedAt).toISOString()} className="shrink-0 text-xs text-muted-foreground tabular-nums max-sm:hidden">
+        {shortDate(note.updatedAt)}
+      </time>
+      {!selecting && actions && <div className={cn('flex shrink-0', !live && !HOVERLESS && 'opacity-60 group-hover:opacity-100')}>{actions}</div>}
+    </div>
+  )
+}

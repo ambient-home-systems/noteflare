@@ -1048,4 +1048,9 @@ export const es: Record<MessageKey, string> = {
   'set.lockOnClose': "Solo al cerrar la app",
   'set.protectedLock': "Bloquear Protegido tras",
   'set.protectedLockBody': "Sin actividad, en este dispositivo. También se bloquea al salir.",
+  'save.waiting': "{n} cambio(s) esperando a guardarse",
+  'nb.takeNote': "Escribe una nota…",
+  'nb.newChecklist': "Nueva lista de tareas",
+  'nb.newWithImage': "Nueva nota con imagen o archivo",
+  'bm.addLinkBar': "Añadir un enlace…",
 }
