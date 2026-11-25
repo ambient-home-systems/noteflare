@@ -74,14 +74,22 @@ async function seed(page) {
 async function unlockOnce(browser, vp) {
   // No reducedMotion: the crash only happened with the reveal animation running.
   const ctx = await browser.newContext({ viewport: vp.viewport, hasTouch: vp.hasTouch, isMobile: vp.isMobile })
+  // Present a capable device (8 cores, 8 GB), so the reveal runs even on a small CI machine, where
+  // lowEndDevice() would otherwise skip it and the test would prove nothing.
+  await ctx.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, 'hardwareConcurrency', { get: () => 8 })
+    Object.defineProperty(Navigator.prototype, 'deviceMemory', { get: () => 8 })
+  })
   const page = await ctx.newPage()
   let crashed = false
+  let revealed = false
   page.on('crash', () => (crashed = true))
   try {
     await page.goto(BASE)
     await page.getByLabel('Passphrase', { exact: true }).fill(PASS, { timeout: 30_000 })
     await page.getByRole('button', { name: 'Unlock', exact: true }).click()
     await page.waitForSelector('main', { timeout: 30_000 })
+    revealed = await page.waitForSelector('.reveal-cipher', { timeout: 3000 }).then(() => true, () => false)
     // The crash came ~0.5 s after Unlock; the reveal runs for under 2.5 s.
     await page.waitForTimeout(3000)
     if (!crashed) await page.evaluate(() => document.title)
@@ -90,7 +98,7 @@ async function unlockOnce(browser, vp) {
   } finally {
     await ctx.close().catch(() => {})
   }
-  return crashed
+  return { crashed, revealed }
 }
 
 const browser = await chromium.launch()
@@ -98,8 +106,13 @@ await setUpIfNeeded(browser)
 let total = 0
 for (const vp of VIEWPORTS) {
   let crashes = 0
-  for (let i = 0; i < RUNS; i++) if (await unlockOnce(browser, vp)) crashes++
-  console.log(`${vp.name}: ${crashes} crash(es) in ${RUNS} unlocks`)
+  let reveals = 0
+  for (let i = 0; i < RUNS; i++) {
+    const r = await unlockOnce(browser, vp)
+    if (r.crashed) crashes++
+    if (r.revealed) reveals++
+  }
+  console.log(`${vp.name}: ${crashes} crash(es) in ${RUNS} unlocks (the reveal ran in ${reveals})`)
   total += crashes
 }
 await browser.close()

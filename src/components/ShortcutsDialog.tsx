@@ -23,6 +23,12 @@ const GROUPS: { title: MessageKey; rows: [string[], MessageKey][] }[] = [
       [['Tab'], 'kb.indent'],
       [['Tab'], 'kb.table'],
       [[MOD, 'Shift', 'L'], 'kb.checklist'],
+      [[MOD, 'B'], 'fmt.bold'],
+      [[MOD, 'I'], 'fmt.italic'],
+      [[MOD, 'K'], 'fmt.link'],
+      [[MOD, 'E'], 'fmt.code'],
+      [[MOD, 'Shift', '7'], 'fmt.numbered'],
+      [[MOD, 'Shift', '8'], 'fmt.bullet'],
     ],
   },
 ]

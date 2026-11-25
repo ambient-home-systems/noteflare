@@ -1,12 +1,12 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { CloudUpload, ListChecks, Paperclip } from 'lucide-react'
+import { Bold, Code, CloudUpload, Heading2, Italic, Link2, List, ListChecks, ListOrdered, Paperclip, Quote } from 'lucide-react'
 import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Segmented } from '@/components/ui/segmented'
 import { Tooltip } from '@/components/ui/tooltip'
-import { continueList, indentLines, insertTable, sourceOffset, tableCellJump, toggleChecklist, type Edit } from '@/lib/editing'
+import { continueList, formatEdit, formatShortcut, indentLines, insertTable, sourceOffset, tableCellJump, toggleChecklist, type Edit, type FormatAction } from '@/lib/editing'
 import { isEmptyNote, toggleTask, type Note, type NotePatch } from '@/lib/notes'
 import { contentChanged, noteSize } from '@/lib/noteModel'
 import { noteDates } from '@/lib/crypto'
@@ -252,6 +252,13 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
     applyTo(el, toggleChecklist(el.value, el.selectionStart, el.selectionEnd))
   }
 
+  /** A format bar button: Markdown around the selection, as one native edit (Ctrl+Z undoes it). */
+  const format = (action: FormatAction) => {
+    const el = bodyRef.current
+    if (!el) return
+    applyTo(el, formatEdit(el.value, el.selectionStart, el.selectionEnd, action, t('fmt.linkText')))
+  }
+
   /** A table of `cols` × `rows` (header included) at the cursor; in reading mode, at the end of the note. */
   const addTable = (cols: number, rows: number) => {
     const put = (el: HTMLTextAreaElement) =>
@@ -280,9 +287,11 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
       if (draft) onClose(draft)
       return
     }
-    if (mod && e.shiftKey && e.key.toLowerCase() === 'l') {
+    // Ctrl/⌘+B, I, K, E, Shift+7, Shift+8, Shift+L: the format bar's buttons (ED-02).
+    const action = formatShortcut(e)
+    if (action) {
       e.preventDefault()
-      return applyTo(el, toggleChecklist(el.value, el.selectionStart, el.selectionEnd))
+      return applyTo(el, formatEdit(el.value, el.selectionStart, el.selectionEnd, action, t('fmt.linkText')))
     }
     if (e.key === 'Enter' && !e.shiftKey && !mod && !e.altKey) {
       const ed = continueList(el.value, el.selectionStart, el.selectionEnd)
@@ -554,7 +563,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
                 e.preventDefault()
                 void addFiles(images)
               }}
-              aria-keyshortcuts="Control+Enter Meta+Enter Control+Shift+L Meta+Shift+L"
+              aria-keyshortcuts="Control+Enter Meta+Enter Control+Shift+L Meta+Shift+L Control+B Meta+B Control+I Meta+I Control+K Meta+K"
               value={draft.body}
               onChange={(e) => change({ body: e.target.value })}
               onSelect={(e) => selected('body', e.currentTarget)}
@@ -674,6 +683,9 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           </p>
         )}
 
+        {/* Editing: Bold, Italic, Heading, lists, Quote, Link and Code, so nobody needs to know Markdown (ED-02). */}
+        {!preview && !locked && !draft.trashedAt && <FormatBar onFormat={format} narrow={narrow} />}
+
         <div
           // One row on every screen: the everyday buttons, More, and Close at the end (Done, at the top, on phones).
           className={cn(
@@ -732,6 +744,45 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+const FORMAT_BUTTONS: { action: FormatAction; icon: typeof Bold; label: 'fmt.bold' | 'fmt.italic' | 'fmt.heading' | 'fmt.bullet' | 'fmt.numbered' | 'fmt.quote' | 'fmt.link' | 'fmt.code'; keys?: string }[] = [
+  { action: 'bold', icon: Bold, label: 'fmt.bold', keys: 'Control+B Meta+B' },
+  { action: 'italic', icon: Italic, label: 'fmt.italic', keys: 'Control+I Meta+I' },
+  { action: 'heading', icon: Heading2, label: 'fmt.heading' },
+  { action: 'bullet', icon: List, label: 'fmt.bullet', keys: 'Control+Shift+8 Meta+Shift+8' },
+  { action: 'numbered', icon: ListOrdered, label: 'fmt.numbered', keys: 'Control+Shift+7 Meta+Shift+7' },
+  { action: 'quote', icon: Quote, label: 'fmt.quote' },
+  { action: 'link', icon: Link2, label: 'fmt.link', keys: 'Control+K Meta+K' },
+  { action: 'code', icon: Code, label: 'fmt.code', keys: 'Control+E Meta+E' },
+]
+
+/**
+ * The format bar, while editing. Its buttons don't take focus from the text (pointer down is
+ * prevented), so the selection they act on stays. Phones get 44px targets that share the width;
+ * Checklist is on the toolbar below, so it isn't here twice.
+ */
+function FormatBar({ onFormat, narrow }: { onFormat: (a: FormatAction) => void; narrow: boolean }) {
+  const { t } = useI18n()
+  return (
+    <div role="toolbar" aria-label={t('fmt.bar')} aria-orientation="horizontal" className={cn('flex items-center gap-0.5 px-3 pb-1', narrow && 'justify-between border-t border-foreground/10 pt-1')}>
+      {FORMAT_BUTTONS.map(({ action, icon: Icon, label, keys }) => (
+        <Tooltip key={action} label={t(label)}>
+          <Button
+            variant="ghost"
+            size={narrow ? 'icon' : 'icon-sm'}
+            className={cn('text-muted-foreground hover:text-foreground', narrow && 'size-11 min-w-0 shrink')}
+            aria-label={t(label)}
+            aria-keyshortcuts={keys}
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => onFormat(action)}
+          >
+            <Icon />
+          </Button>
+        </Tooltip>
+      ))}
+    </div>
   )
 }
 

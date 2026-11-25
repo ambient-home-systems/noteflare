@@ -981,6 +981,16 @@ export const en = {
   'bm.unreadLegend': "Unread: saved to read later. Mark one read from its ⋯ menu.",
   'bm.gotIt': "Got it",
   'nb.decryptingProgress': "Decrypting… {done} of {total}",
+  'fmt.bar': "Formatting",
+  'fmt.bold': "Bold",
+  'fmt.italic': "Italic",
+  'fmt.heading': "Heading",
+  'fmt.bullet': "Bulleted list",
+  'fmt.numbered': "Numbered list",
+  'fmt.quote': "Quote",
+  'fmt.link': "Link",
+  'fmt.code': "Code",
+  'fmt.linkText': "link text",
 } as const
 
 export type MessageKey = keyof typeof en
