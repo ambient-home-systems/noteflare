@@ -64,6 +64,8 @@ const dim =
 export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focused, onOpen, onChange, onDeleteForever, onCopy, reorder, dragging, dropTarget, selecting, selected, onSelect, category }: NoteCardProps) {
   const { t } = useI18n()
   const space = useSpaceBoard()
+  // On touch screens one ⋯ in the corner holds every action; a trashed note keeps its two (Restore, Delete forever).
+  const touchActions = !selecting && !note.trashedAt
   const inProtected = useInProtected()
   const activate = () => (selecting ? onSelect?.(note.id) : onOpen(note.id))
   // In a shared notebook, a note someone else changed last says who.
@@ -79,7 +81,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
   // a checkbox's tap area may reach a few pixels past the last line without anything being cut off.
   useEffect(() => {
     const el = bodyRef.current
-    const content = el?.firstElementChild as HTMLElement | null
+    const content = el?.lastElementChild as HTMLElement | null
     if (!el || !content) return
     const check = () => setClipped(content.offsetHeight > el.clientHeight + 1)
     check()
@@ -153,9 +155,9 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
       }
       onDragEnd={reorder && (() => reorder.onDragEnd())}
       className={cn(
-        'paper group relative cursor-pointer overflow-hidden rounded-2xl border outline-none',
+        'paper group relative cursor-pointer overflow-hidden rounded-surface border shadow-card outline-none',
         'transition-[box-shadow,opacity,translate,scale] duration-200 ease-[var(--ease-out)]',
-        'hover:-translate-y-0.5 hover:shadow-[0_1px_2px_rgb(0_0_0/0.06),0_14px_28px_-14px_rgb(0_0_0/0.3)] active:scale-[0.985] focus-visible:ring-2 focus-visible:ring-ring',
+        'hover:-translate-y-0.5 hover:shadow-raised active:scale-[0.985] focus-visible:ring-2 focus-visible:ring-ring',
         note.color === 'default' ? 'border-border' : 'border-transparent',
         lifted && 'opacity-0',
         dragging && 'opacity-40',
@@ -164,7 +166,8 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
       )}
       style={style}
     >
-      <div className={cn('p-4 pb-2', revealing && 'reveal-content')}>
+      {/* Phones get tighter padding and type, so two or three cards fit on a screen. */}
+      <div className={cn('p-4 pb-2 max-sm:p-3', touchActions && '[@media(hover:none)]:pb-3.5 max-sm:[@media(hover:none)]:pb-3', revealing && 'reveal-content')}>
         {selecting ? (
           <span
             aria-hidden
@@ -176,12 +179,29 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
             {selected && <Check className="size-4" />}
           </span>
         ) : (
-          <div className={cn('absolute top-2 right-2 z-10', note.pinned ? '' : reveal)}>
-            <PinButton note={note} onChange={change} />
+          <div className="absolute top-2 right-2 z-10 flex max-sm:top-1 max-sm:right-1">
+            {/* Pointer screens: Pin shows on hover (always, once pinned). Touch screens: a pinned note shows its pin, and ⋯ holds the rest. */}
+            <div className={cn(note.pinned ? '' : cn(reveal, touchActions && '[@media(hover:none)]:hidden'))}>
+              <PinButton note={note} onChange={change} />
+            </div>
+            {touchActions && (
+              <div className="hidden [@media(hover:none)]:block">
+                <NoteActions note={note} variant="touch" onChange={change} onDeleteForever={() => onDeleteForever(note.id)} onCopy={() => onCopy(note)} />
+              </div>
+            )}
           </div>
         )}
 
-        {note.title && <h3 className="mb-1.5 pr-8 text-[1.0625rem] font-semibold leading-snug">{note.title}</h3>}
+        {note.title && (
+          <h3
+            className={cn(
+              'mb-1.5 pr-8 text-[1.0625rem] font-semibold leading-snug max-sm:mb-1 max-sm:text-base',
+              touchActions && (note.pinned ? '[@media(hover:none)]:pr-20' : '[@media(hover:none)]:pr-10'),
+            )}
+          >
+            {note.title}
+          </h3>
+        )}
 
         {note.bookmark ? (
           // A bookmark (seen as a card only in the trash): its site and description, not Markdown.
@@ -192,8 +212,11 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
         ) : note.body ? (
           <div
             ref={bodyRef}
-            className={cn('max-h-80 overflow-hidden', clipped && '[mask-image:linear-gradient(to_bottom,black_78%,transparent)]')}
+            // A clipped card fades over its last lines only, right down to its edge: no blank band below.
+            className={cn('max-h-80 overflow-hidden max-sm:max-h-40', clipped && '[mask-image:linear-gradient(to_bottom,black_calc(100%-2.5rem),transparent)]')}
           >
+            {/* Without a title, the first lines make room for the ⋯ (and pin) in the corner on touch screens. */}
+            {touchActions && !note.title && <span aria-hidden className={cn('float-right hidden h-7 [@media(hover:none)]:block', note.pinned ? 'w-20' : 'w-10')} />}
             <NoteMarkdown
               source={note.body}
               preview
@@ -235,7 +258,8 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
         {selecting ? (
           <div className="h-2" />
         ) : (
-          <div className={cn('-ml-2 mt-1 flex h-8 items-center gap-0.5', dim)}>
+          // Pointer screens: the actions' row, faint until hover or keyboard focus. Touch screens use ⋯ (above), except in the trash.
+          <div className={cn('-ml-2 mt-1 flex h-8 items-center gap-0.5', dim, touchActions && '[@media(hover:none)]:hidden', clipped && 'mt-0')}>
             <NoteActions note={note} onChange={change} onDeleteForever={() => onDeleteForever(note.id)} onCopy={() => onCopy(note)} />
           </div>
         )}

@@ -23,7 +23,8 @@ export function watchIdle(ms: number, onIdle: () => void, now: () => number = Da
   const onVisible = () => {
     if (document.visibilityState === 'visible') check()
   }
-  const timer = window.setInterval(check, Math.min(CHECK_MS, ms))
+  // Checked often enough that a short limit (1 minute) isn't overshot by much: every 5 s there, 15 s for longer ones.
+  const timer = window.setInterval(check, Math.min(CHECK_MS, Math.max(1000, ms / 12)))
   ACTIVITY.forEach((e) => window.addEventListener(e, touch, { passive: true, capture: true }))
   document.addEventListener('visibilitychange', onVisible)
   window.addEventListener('focus', check)

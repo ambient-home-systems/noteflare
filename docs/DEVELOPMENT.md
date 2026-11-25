@@ -36,6 +36,7 @@ The Deploy workflow runs the same checks on every pull request and before every 
 | Critical test file | A failure means |
 | --- | --- |
 | `crypto`, `passkeys` | Notes can't be decrypted, or are readable by the server |
+| `recoveryCode` | A new recovery code locks you out, or the old one keeps working |
 | `sync`, `merge` | Edits are lost or overwritten between devices or offline |
 | `auth`, `setup`, `tokens` | Someone else gets in, or the owner is locked out; API clients break |
 | `shares` | A shared link leaks more than its note, or outlives its expiry |

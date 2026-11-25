@@ -96,7 +96,7 @@ export function ProtectedUnlockDialog({ open, onOpenChange, onOpened }: { open: 
 export function ProtectedBanner({ onLock }: { onLock: () => void }) {
   const { t } = useI18n()
   return (
-    <div className="mb-6 flex items-center gap-3 rounded-2xl border px-4 py-3 animate-in fade-in-0 duration-200">
+    <div className="mb-6 flex items-center gap-3 rounded-surface border bg-surface px-4 py-3 shadow-card animate-in fade-in-0 duration-200">
       <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-full bg-foreground/[0.08] [&_svg]:size-4.5">
         <LockOpen />
       </span>

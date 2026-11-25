@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { api } from '@/lib/api'
+import { confirm } from '@/lib/confirm'
 import { cn } from '@/lib/utils'
 import { useI18n } from '@/i18n'
 import { relativeTime as relative, shortDate } from '@/lib/time'
@@ -190,17 +191,10 @@ function CreateTokenForm({ disabled, onCreated }: { disabled: boolean; onCreated
 
 function TokenRow({ token, onRevoked }: { token: ApiToken; onRevoked: () => void }) {
   const { t } = useI18n()
-  const [confirming, setConfirming] = useState(false)
   const expired = token.expiresAt !== null && token.expiresAt <= Date.now()
 
-  useEffect(() => {
-    if (!confirming) return
-    const timer = window.setTimeout(() => setConfirming(false), 3000)
-    return () => window.clearTimeout(timer)
-  }, [confirming])
-
   const revoke = async () => {
-    if (!confirming) return setConfirming(true)
+    if (!(await confirm({ title: t('int.revokeTitle'), message: t('int.revokeConfirm', { name: token.name }), confirmLabel: t('int.revokeButton'), destructive: true }))) return
     try {
       await api.revokeToken(token.id)
       onRevoked()
@@ -225,8 +219,8 @@ function TokenRow({ token, onRevoked }: { token: ApiToken; onRevoked: () => void
           <span className="font-mono">{meta[0]}</span> · {meta.slice(1).join(' · ')}
         </p>
       </div>
-      <Button variant={confirming ? 'destructive' : 'ghost'} size="sm" onClick={() => void revoke()}>
-        {confirming ? t('int.revokeConfirm') : t('int.revoke')}
+      <Button variant="ghost" size="sm" onClick={() => void revoke()}>
+        {t('int.revoke')}
       </Button>
     </li>
   )

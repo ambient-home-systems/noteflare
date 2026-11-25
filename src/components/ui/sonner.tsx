@@ -8,7 +8,7 @@ export function Toaster(props: ToasterProps) {
       mobileOffset={{ bottom: 'calc(6rem + env(safe-area-inset-bottom))' }}
       toastOptions={{
         classNames: {
-          toast: '!bg-foreground !text-background !border-0 !rounded-lg !font-sans',
+          toast: '!bg-foreground !text-background !border-0 !rounded-menu !shadow-raised !font-sans',
           actionButton: '!bg-transparent !text-inverse-accent !font-semibold',
         },
       }}

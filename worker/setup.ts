@@ -238,7 +238,7 @@ async function teamDomain(cf: ReturnType<typeof cloudflare>, account: string): P
   } catch (e) {
     throw new SetupError(
       'zero_trust',
-      'Cloudflare could not turn on Zero Trust for this account. Open Zero Trust in the Cloudflare dashboard once, choose a team name and the Free plan, then try again.',
+      'Cloudflare could not turn on Zero Trust (its free sign-in service, which puts the login in front of NoteFlare) for this account. Open Zero Trust in the Cloudflare dashboard once, choose a team name and the Free plan, then try again.',
       e instanceof Error ? e.message : String(e),
     )
   }

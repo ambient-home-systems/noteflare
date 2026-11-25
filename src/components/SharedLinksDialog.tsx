@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Tooltip } from '@/components/ui/tooltip'
 import { api } from '@/lib/api'
+import { confirmRevokeLink } from './ConfirmDialog'
 import { fileShareUrl, openOwnerKey } from '@/lib/fileShare'
 import type { Note } from '@/lib/notes'
 import { shareOrigin, shareUrl } from '@/lib/share'
@@ -102,6 +103,7 @@ export function SharedLinksDialog({
   }
 
   const revoke = async (l: Link) => {
+    if (!(await confirmRevokeLink())) return
     try {
       if (l.kind === 'note') {
         await api.revokeShare(l.info.id)

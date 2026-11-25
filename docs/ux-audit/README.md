@@ -3,3 +3,7 @@
 Before and after screenshots for the pull request that fixed the UX audit, taken from the demo build
 (`bun run build:demo`) in Chromium at 1440×900 and at 390×844 with touch emulation. They are here only
 so the pull request can show them; this folder can be deleted once it's merged.
+
+`second/` holds the before/after pairs for the second audit's pull request, from production demo builds
+(`build:demo`) of `main` and the branch, in Chromium at 2×: 1440×900, and 390×844 with touch. It can be
+deleted once that's merged too.

@@ -71,12 +71,14 @@ interface Props {
   selection?: { selected: ReadonlySet<string>; onSelect: (id: string) => void }
   /** Empty the search box (offered when a search finds nothing). */
   onClearSearch?: () => void
+  /** All, To read or Archived: kept by the notebook, so the sidebar's Archive can open archived bookmarks. */
+  filter: BookmarkFilter
+  onFilter: (filter: BookmarkFilter) => void
 }
 
 /** The bookmark list: newest first, with read-later, archive, tags, sites and search, as rows or cards. */
-export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit, onChange, onTrash, onCapture, onShown, selection, onClearSearch }: Props) {
+export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit, onChange, onTrash, onCapture, onShown, selection, onClearSearch, filter, onFilter: setFilter }: Props) {
   const { t } = useI18n()
-  const [filter, setFilter] = useState<BookmarkFilter>('all')
   const [tag, setTag] = useState<string | undefined>()
   const [site, setSite] = useState<string | undefined>()
   const [layout, setLayoutState] = useState<Layout>(readLayout)
@@ -104,7 +106,7 @@ export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit
     return (
       <EmptyState icon={<BookmarkPlus />} title={t('bm.emptyTitle')} body={t('bm.emptyBody')}>
         <Button onClick={onAdd}>
-          <BookmarkPlus /> {t('bm.add')}
+          <BookmarkPlus /> {t('bm.new')}
         </Button>
         <Button variant="outline" onClick={onCapture}>
           <MousePointerClick /> {t('bm.capture')}
@@ -450,7 +452,7 @@ function BookmarkCard({ bookmark: b, categories, scopeId, onEdit, onChange, onTr
   const category = b.category && b.category !== scopeId ? categories.byId.get(b.category) : undefined
   const { primary, extra, moves } = bookmarkActions(b, tools, t, { onEdit, onChange, onTrash })
   return (
-    <li className="group relative flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-surface transition-shadow hover:shadow-md focus-within:shadow-md" {...dragProps(b, tools.readOnly || !!selection)}>
+    <li className="group relative flex min-w-0 flex-col overflow-hidden rounded-surface border bg-surface shadow-card transition-shadow hover:shadow-raised focus-within:shadow-raised" {...dragProps(b, tools.readOnly || !!selection)}>
       {selection && <SelectLayer bookmark={b} selection={selection} />}
       <a href={info.url} target="_blank" rel="noopener noreferrer" tabIndex={-1} aria-hidden className="block aspect-[1.91/1] bg-foreground/[0.05]">
         <Preview id={info.image} favicon={info.favicon} />

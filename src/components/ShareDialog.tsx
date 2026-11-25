@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/segmented'
 import { api } from '@/lib/api'
+import { confirmRevokeLink } from './ConfirmDialog'
 import type { Note } from '@/lib/notes'
 import { createShareLink } from '@/lib/share'
 import { shortDate } from '@/lib/time'
@@ -57,6 +58,7 @@ export function ShareDialog({ note, open, onOpenChange }: { note: Note; open: bo
   }
 
   const revoke = async (id: string) => {
+    if (!(await confirmRevokeLink())) return
     try {
       await api.revokeShare(id)
       setLinks((l) => l.filter((s) => s.id !== id))

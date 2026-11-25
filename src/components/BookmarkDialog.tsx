@@ -183,7 +183,7 @@ export function BookmarkDialog({ mode, items, byId, categories, allLabels, defau
       {/* Held near the top, not centred: a status under the link grows the dialog downwards, so the link field never moves. */}
       <DialogContent className="max-sm:top-[calc(var(--vvt,0px)+0.75rem)] max-sm:translate-y-0 sm:top-[max(1.5rem,10vh)] sm:max-w-lg sm:translate-y-0">
         <DialogHeader>
-          <DialogTitle>{editing ? t('bm.edit') : t('bm.add')}</DialogTitle>
+          <DialogTitle>{editing ? t('bm.edit') : t('bm.new')}</DialogTitle>
           <DialogDescription className="sr-only">{t('bm.dialogHint')}</DialogDescription>
         </DialogHeader>
         <form onSubmit={(e) => void submit(e)} className="grid gap-4">

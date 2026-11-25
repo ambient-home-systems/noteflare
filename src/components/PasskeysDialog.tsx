@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { useVault } from '@/lib/vault'
+import { confirm } from '@/lib/confirm'
 import { WrongSecretError } from '@/lib/crypto'
 import { defaultPasskeyName, PasskeyCancelledError, PasskeyNoPrfError } from '@/lib/passkeys'
 import { shortDate } from '@/lib/time'
@@ -42,7 +43,8 @@ export function PasskeysDialog({ open, onOpenChange }: { open: boolean; onOpenCh
     }
   }
 
-  const remove = async (id: string) => {
+  const remove = async (id: string, name: string) => {
+    if (!(await confirm({ title: t('pk.removeTitle'), message: t('pk.removeConfirm', { name }), confirmLabel: t('pk.removeButton'), destructive: true }))) return
     try {
       await removePasskey(id)
       toast(t('pk.removed'))
@@ -73,7 +75,7 @@ export function PasskeysDialog({ open, onOpenChange }: { open: boolean; onOpenCh
                   <p className="truncate text-sm font-medium">{p.name}</p>
                   <p className="text-xs text-muted-foreground">{t('pk.addedOn', { date: shortDate(p.createdAt) })}</p>
                 </div>
-                <Button variant="ghost" size="icon" aria-label={t('pk.remove', { name: p.name })} title={t('pk.remove', { name: p.name })} onClick={() => void remove(p.id)}>
+                <Button variant="ghost" size="icon" aria-label={t('pk.remove', { name: p.name })} title={t('pk.remove', { name: p.name })} onClick={() => void remove(p.id, p.name)}>
                   <Trash2 />
                 </Button>
               </li>

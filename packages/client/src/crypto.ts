@@ -185,6 +185,19 @@ export async function rewrapVault(
   return { record: next, dek: await unwrap(next.wrappedDek, kek, false) }
 }
 
+/**
+ * A new recovery code: unwrap the DEK with the passphrase (extractable, only inside this function)
+ * and wrap it under a key from a fresh code. The passphrase's copy is unchanged and no note is
+ * re-encrypted. Once the returned record is saved, the old code no longer opens it (an older copy of
+ * the record, in a backup made before, still opens with the old code).
+ */
+export async function newRecoveryCode(record: VaultRecord, passphrase: string): Promise<{ record: VaultRecord; recoveryCode: string }> {
+  const dek = await unlockWithPassphrase(record, passphrase, true)
+  const recoveryCode = generateRecoveryCode()
+  const rkek = await deriveRecoveryKek(recoveryCode)
+  return { record: { ...record, recoveryDek: await wrap(dek, rkek) }, recoveryCode }
+}
+
 // ---------------------------------------------------------------- passkeys
 
 /** Random PRF input for a new passkey (stored with it, not secret). */

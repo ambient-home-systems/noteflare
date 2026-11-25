@@ -66,7 +66,7 @@ export function CategoryDialog({ mode, categories, onClose, onSave }: Props) {
             <CategoryIcon icon={values.icon} color={values.color} className="size-7 [&_svg]:size-4" />
             {editing ? t('cat.edit') : values.parentId ? t('cat.newSub') : t('cat.new')}
           </DialogTitle>
-          <DialogDescription className="sr-only">{t('cat.dialogHint')}</DialogDescription>
+          <DialogDescription className="text-pretty">{t('cat.dialogHint')}</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-5">
           <div className="grid gap-1.5">

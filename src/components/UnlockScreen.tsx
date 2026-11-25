@@ -1,7 +1,6 @@
 import { maskEmail } from '@/lib/maskEmail'
 import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { CloudOff, Copy, Download, ExternalLink, Fingerprint, KeyRound, LockKeyhole, ShieldCheck } from 'lucide-react'
-import { toast } from 'sonner'
+import { CloudOff, ExternalLink, Fingerprint, KeyRound, LockKeyhole, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useVault } from '@/lib/vault'
@@ -15,14 +14,18 @@ import { MIN_PASSPHRASE, newPassphraseProblem } from '@/lib/passphrase'
 import { t as translate, useI18n } from '@/i18n'
 import type { MessageKey } from '@/i18n/en'
 import { PassphraseInput } from './PassphraseInput'
+import { RecoveryCodeSave } from './RecoveryCode'
 
-/** The backdrop is a faint wall of ciphertext — exactly what the server sees. */
+/**
+ * The backdrop is a faint wall of ciphertext — exactly what the server sees. It stays in the
+ * margins: a wide clear oval around the form, and only a whisper of contrast where it shows.
+ */
 function CipherWall() {
   const text = useMemo(() => cipherNoise(9000), [])
   return (
     <div
       aria-hidden
-      className="pointer-events-none fixed inset-0 overflow-hidden font-mono text-[13px] leading-[1.6] break-all text-foreground/[0.07] select-none [mask-image:radial-gradient(ellipse_at_center,transparent_22%,black_75%)]"
+      className="pointer-events-none fixed inset-0 overflow-hidden font-mono text-[13px] leading-[1.6] break-all text-foreground/[0.045] select-none [mask-image:radial-gradient(ellipse_75%_70%_at_center,transparent_45%,black_100%)] dark:text-foreground/[0.04]"
     >
       {text}
     </div>
@@ -45,7 +48,7 @@ function Frame({ children }: { children: ReactNode }) {
 }
 
 /** A labelled field; `reveal` makes it a passphrase field with a Show button. */
-function Field({ label, hint, reveal, type, ...props }: { label: string; hint?: string; reveal?: boolean } & React.ComponentProps<typeof Input>) {
+function Field({ label, hint, reveal, repeatOf, type, ...props }: { label: string; hint?: string; reveal?: boolean; repeatOf?: string } & React.ComponentProps<typeof Input>) {
   const id = useId()
   const describedBy = hint ? `${id}-hint` : undefined
   return (
@@ -54,7 +57,7 @@ function Field({ label, hint, reveal, type, ...props }: { label: string; hint?: 
         {label}
       </label>
       {reveal ? (
-        <PassphraseInput id={id} aria-describedby={describedBy} className="h-12 bg-surface text-base" {...props} />
+        <PassphraseInput id={id} aria-describedby={describedBy} repeatOf={repeatOf} className="h-12 bg-surface text-base" {...props} />
       ) : (
         <Input id={id} type={type} aria-describedby={describedBy} className="h-12 bg-surface text-base" {...props} />
       )}
@@ -207,7 +210,6 @@ function SetupFlow() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [code, setCode] = useState<string | null>(null)
-  const [saved, setSaved] = useState(false)
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -226,41 +228,11 @@ function SetupFlow() {
   }
 
   if (code) {
-    const download = () => {
-      const blob = new Blob([t('unlock.recoveryFile', { email: email ?? '', code })], { type: 'text/plain' })
-      const a = document.createElement('a')
-      a.href = URL.createObjectURL(blob)
-      a.download = t('unlock.recoveryFileName')
-      a.click()
-      URL.revokeObjectURL(a.href)
-    }
     return (
       <Frame>
         <Heading>{t('unlock.recoveryTitle')}</Heading>
-        <p className="mt-3 text-muted-foreground">{t('unlock.recoveryBody')}</p>
-        <output className="mt-6 block rounded-xl border-2 border-dashed border-primary/60 bg-surface px-4 py-5 text-center font-mono text-lg tracking-wider break-all select-all">
-          {code}
-        </output>
-        <div className="mt-3 flex gap-2">
-          <Button variant="outline" onClick={() => navigator.clipboard.writeText(code).then(() => toast(t('unlock.copied')))}>
-            <Copy /> {t('unlock.copy')}
-          </Button>
-          <Button variant="outline" onClick={download}>
-            <Download /> {t('unlock.download')}
-          </Button>
-        </div>
-        <label className="mt-6 flex items-start gap-3 text-sm">
-          <input
-            type="checkbox"
-            checked={saved}
-            onChange={(e) => setSaved(e.target.checked)}
-            className="mt-0.5 size-4 accent-[var(--primary)]"
-          />
-          {t('unlock.savedConfirm')}
-        </label>
-        <Button size="lg" className="mt-6 w-full" disabled={!saved} onClick={finishSetup}>
-          {t('unlock.open')}
-        </Button>
+        <p className="mt-3 mb-6 text-muted-foreground">{t('unlock.recoveryBody')}</p>
+        <RecoveryCodeSave code={code} email={email} doneLabel={t('unlock.open')} onDone={finishSetup} />
       </Frame>
     )
   }
@@ -282,6 +254,7 @@ function SetupFlow() {
         <Field
           label={t('unlock.confirmPassphrase')}
           reveal
+          repeatOf={pass}
           autoComplete="new-password"
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
@@ -387,6 +360,7 @@ function LockedFlow() {
             <Field
               label={t('unlock.repeatNewPassphrase')}
               reveal
+              repeatOf={next}
               autoComplete="new-password"
               value={repeat}
               onChange={(e) => setRepeat(e.target.value)}
