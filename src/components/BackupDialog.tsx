@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useId, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { BookmarkCheck, FileArchive, FileLock2, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
+import { PassphraseInput } from './PassphraseInput'
 import { encryptNote, unlockWithPassphrase, UnsafeKdfError, WrongSecretError } from '@/lib/crypto'
 import {
   buildBackup,
@@ -57,6 +57,7 @@ const EXPORT_MAX_TOTAL = 500 * 1024 * 1024
 /** Export as Markdown, download an encrypted backup, or restore one. */
 export function BackupDialog({ open, onOpenChange, dek, items, onImport, protectedRows, onImportProtected, spacesBackup, onImportSpace, onBackedUp }: Props) {
   const { t } = useI18n()
+  const ids = useId()
   const [busy, setBusy] = useState(false)
   // A backup made with another key (another deployment, or before a reset) waits here for its passphrase.
   const [locked, setLocked] = useState<BackupFile | null>(null)
@@ -241,15 +242,10 @@ export function BackupDialog({ open, onOpenChange, dek, items, onImport, protect
         {locked ? (
           <form onSubmit={unlockBackup} className="grid gap-3">
             <p className="text-sm text-muted-foreground">{t('bk.needPass')}</p>
-            <Input
-              type="password"
-              autoFocus
-              autoComplete="off"
-              aria-label={t('bk.passphrase')}
-              placeholder={t('bk.passphrase')}
-              value={pass}
-              onChange={(e) => setPass(e.target.value)}
-            />
+            <label htmlFor={`${ids}-pass`} className="text-sm font-medium">
+              {t('bk.passphrase')}
+            </label>
+            <PassphraseInput id={`${ids}-pass`} autoFocus autoComplete="off" value={pass} onChange={(e) => setPass(e.target.value)} />
             {error && <ErrorLine>{error}</ErrorLine>}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="ghost" onClick={reset} disabled={busy}>

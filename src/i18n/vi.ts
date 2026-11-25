@@ -979,4 +979,5 @@ export const vi: Record<MessageKey, string> = {
   'att.viewNamed': "Xem {name} lớn hơn",
   'att.removeNamed': "Xoá {name} khỏi ghi chú",
   'att.image': "Hình ảnh",
+  'unlock.counter': "{n} trên {min} ký tự",
 }

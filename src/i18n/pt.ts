@@ -979,4 +979,5 @@ export const pt: Record<MessageKey, string> = {
   'att.viewNamed': "Ver {name} maior",
   'att.removeNamed': "Remover {name} da nota",
   'att.image': "Imagem",
+  'unlock.counter': "{n} de {min} caracteres",
 }

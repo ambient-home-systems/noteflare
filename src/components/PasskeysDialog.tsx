@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { Fingerprint, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { PassphraseInput } from './PassphraseInput'
 import { useVault } from '@/lib/vault'
 import { confirm } from '@/lib/confirm'
 import { WrongSecretError } from '@/lib/crypto'
@@ -14,6 +15,7 @@ import { useI18n } from '@/i18n'
 /** List, add and remove the passkeys that unlock this vault. */
 export function PasskeysDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const { t } = useI18n()
+  const ids = useId()
   const { passkeys, addPasskey, removePasskey } = useVault()
   const [name, setName] = useState(defaultPasskeyName)
   const [pass, setPass] = useState('')
@@ -85,8 +87,18 @@ export function PasskeysDialog({ open, onOpenChange }: { open: boolean; onOpenCh
           <p className="text-sm text-muted-foreground">{t('pk.none')}</p>
         )}
         <form onSubmit={submit} className="grid gap-3">
-          <Input aria-label={t('pk.name')} placeholder={t('pk.name')} maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
-          <Input type="password" autoComplete="current-password" aria-label={t('pk.passphrase')} placeholder={t('pk.passphrase')} value={pass} onChange={(e) => setPass(e.target.value)} />
+          <div className="grid gap-1.5">
+            <label htmlFor={`${ids}-name`} className="text-sm font-medium">
+              {t('pk.name')}
+            </label>
+            <Input id={`${ids}-name`} maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div className="grid gap-1.5">
+            <label htmlFor={`${ids}-pass`} className="text-sm font-medium">
+              {t('pk.passphrase')}
+            </label>
+            <PassphraseInput id={`${ids}-pass`} autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} />
+          </div>
           {error && (
             <p role="alert" className="text-sm text-destructive">
               {error}

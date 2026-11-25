@@ -979,4 +979,5 @@ export const de: Record<MessageKey, string> = {
   'att.viewNamed': "{name} größer zeigen",
   'att.removeNamed': "{name} aus der Notiz entfernen",
   'att.image': "Bild",
+  'unlock.counter': "{n} von {min} Zeichen",
 }

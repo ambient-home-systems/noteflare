@@ -48,7 +48,7 @@ function Frame({ children }: { children: ReactNode }) {
 }
 
 /** A labelled field; `reveal` makes it a passphrase field with a Show button. */
-function Field({ label, hint, reveal, repeatOf, type, ...props }: { label: string; hint?: string; reveal?: boolean; repeatOf?: string } & React.ComponentProps<typeof Input>) {
+function Field({ label, hint, note, reveal, repeatOf, type, ...props }: { label: string; hint?: string; note?: ReactNode; reveal?: boolean; repeatOf?: string } & React.ComponentProps<typeof Input>) {
   const id = useId()
   const describedBy = hint ? `${id}-hint` : undefined
   return (
@@ -66,6 +66,7 @@ function Field({ label, hint, reveal, repeatOf, type, ...props }: { label: strin
           {hint}
         </p>
       )}
+      {note}
     </div>
   )
 }
@@ -250,6 +251,14 @@ function SetupFlow() {
           value={pass}
           onChange={(e) => setPass(e.target.value)}
           hint={t('unlock.passphraseHint', { n: MIN_PASSPHRASE })}
+          // How far there is to go, as it's typed, until it's long enough.
+          note={
+            pass.length < MIN_PASSPHRASE ? (
+              <p aria-live="polite" className="text-sm tabular-nums text-muted-foreground">
+                {t('unlock.counter', { n: pass.length, min: MIN_PASSPHRASE })}
+              </p>
+            ) : null
+          }
         />
         <Field
           label={t('unlock.confirmPassphrase')}

@@ -67,6 +67,7 @@ export function PassphraseInput({ className, repeatOf, ...props }: Props) {
         <button
           type="button"
           aria-label={label}
+          aria-pressed={shown}
           title={label}
           aria-controls={props.id}
           // Keep the caret in the field.

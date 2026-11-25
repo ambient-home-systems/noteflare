@@ -977,6 +977,7 @@ export const en = {
   'att.viewNamed': "Show {name} larger",
   'att.removeNamed': "Remove {name} from the note",
   'att.image': "Image",
+  'unlock.counter': "{n} of {min} characters",
 } as const
 
 export type MessageKey = keyof typeof en
