@@ -49,7 +49,7 @@ export async function exitSpace(space: SpaceView, manager: SpacesManager, onDepa
   const owner = space.info.role === 'owner'
   const ok = await confirm(
     owner
-      ? { title: translate('sp.deleteTitle'), message: translate('sp.deleteConfirm', { name }), confirmLabel: translate('sp.delete'), destructive: true }
+      ? { title: translate('sp.deleteTitle'), message: translate('sp.deleteConfirm', { name }), confirmLabel: translate('sp.deleteForEveryone'), destructive: true }
       : { title: translate('sp.leaveTitle'), message: translate('sp.leaveConfirm', { name }), confirmLabel: translate('sp.leave'), destructive: true },
   )
   if (!ok) return false
@@ -333,7 +333,7 @@ export function SpaceMembersDialog({
 
   const remove = async (who: string) => {
     if (!space || !manager) return
-    if (!(await confirm({ title: t('sp.removeTitle'), message: t('sp.removeConfirm', { who }), confirmLabel: t('sp.remove'), destructive: true }))) return
+    if (!(await confirm({ title: t('sp.removeTitle'), message: t('sp.removeConfirm', { who }), confirmLabel: t('sp.removeFromNotebook'), destructive: true }))) return
     void run(() => manager.removeMember(space.id, who), t('sp.removed', { who }))
   }
   /** Leave it, or delete it if it's yours (the same as from its ⋯ menu). */

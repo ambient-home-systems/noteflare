@@ -969,4 +969,10 @@ export const vi: Record<MessageKey, string> = {
   'nb.movedMany': "Đã chuyển {n} ghi chú sang {name}",
   'nb.coloredOne': "Đã đổi màu",
   'nb.coloredMany': "Đã đổi màu {n} ghi chú",
+  'nb.signOutLose': "Đăng xuất và mất {n} thay đổi chưa đồng bộ",
+  'nb.signOutLoseOne': "Đăng xuất và mất 1 thay đổi chưa đồng bộ",
+  'nb.deleteManyForever': "Xoá vĩnh viễn {n} ghi chú",
+  'nb.deleteOneForever': "Xoá vĩnh viễn 1 ghi chú",
+  'sp.deleteForEveryone': "Xoá sổ cho mọi người",
+  'sp.removeFromNotebook': "Xoá khỏi sổ",
 }

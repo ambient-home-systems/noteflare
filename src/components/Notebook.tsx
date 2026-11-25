@@ -498,7 +498,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       statuses.reduce((sum, s) => sum + (s ? s.pending + s.rejected.length : 0), 0) + (prot.isOpen ? 0 : await lockedProtectedPending())
     if (
       unsaved &&
-      !(await confirm({ title: t('nb.signOutTitle'), message: t('nb.signOutUnsynced', { n: unsaved }), confirmLabel: t('nb.signOut'), destructive: true }))
+      !(await confirm({ title: t('nb.signOutTitle'), message: t('nb.signOutUnsynced', { n: unsaved }), confirmLabel: unsaved === 1 ? t('nb.signOutLoseOne') : t('nb.signOutLose', { n: unsaved }), destructive: true }))
     )
       return
     await signOut()
@@ -1183,7 +1183,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const emptyTrash = async () => {
     if (!trashed.length) return
     const message = trashed.length === 1 ? t('nb.emptyTrashConfirmOne') : t('nb.emptyTrashConfirm', { n: trashed.length })
-    if (!(await confirm({ title: t('nb.emptyTrashTitle'), message, confirmLabel: t('nb.emptyTrashButton'), destructive: true }))) return
+    const confirmLabel = trashed.length === 1 ? t('nb.deleteOneForever') : t('nb.deleteManyForever', { n: trashed.length })
+    if (!(await confirm({ title: t('nb.emptyTrashTitle'), message, confirmLabel, destructive: true }))) return
     const gone = new Set(trashed.map((n) => n.id))
     setEditing((e) => (e && gone.has(e.id) ? null : e))
     // Each note's images go once the server confirms its delete and no remaining note uses them.

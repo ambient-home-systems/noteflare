@@ -967,6 +967,12 @@ export const en = {
   'nb.movedMany': "{n} notes moved to {name}",
   'nb.coloredOne': "Color changed",
   'nb.coloredMany': "{n} notes recolored",
+  'nb.signOutLose': "Sign out and lose {n} unsynced changes",
+  'nb.signOutLoseOne': "Sign out and lose 1 unsynced change",
+  'nb.deleteManyForever': "Delete {n} notes forever",
+  'nb.deleteOneForever': "Delete 1 note forever",
+  'sp.deleteForEveryone': "Delete notebook for everyone",
+  'sp.removeFromNotebook': "Remove from notebook",
 } as const
 
 export type MessageKey = keyof typeof en

@@ -969,4 +969,10 @@ export const de: Record<MessageKey, string> = {
   'nb.movedMany': "{n} Notizen nach {name} verschoben",
   'nb.coloredOne': "Farbe geändert",
   'nb.coloredMany': "{n} Notizen umgefärbt",
+  'nb.signOutLose': "Abmelden und {n} nicht synchronisierte Änderungen verlieren",
+  'nb.signOutLoseOne': "Abmelden und 1 nicht synchronisierte Änderung verlieren",
+  'nb.deleteManyForever': "{n} Notizen endgültig löschen",
+  'nb.deleteOneForever': "1 Notiz endgültig löschen",
+  'sp.deleteForEveryone': "Notizbuch für alle löschen",
+  'sp.removeFromNotebook': "Aus dem Notizbuch entfernen",
 }
