@@ -30,6 +30,7 @@ import type {
   PutSpaceItemBody,
   RotateSpaceBody,
   SpaceInfo,
+  SpaceInvite,
   SpaceItem,
   SpaceItemFlags,
   SpaceKeyLink,
@@ -198,6 +199,12 @@ export const api = {
     req<{ email: string; role: SpaceRole }>(`/spaces/${id}/members/${encodeURIComponent(email)}`, { method: 'PATCH', body: JSON.stringify({ role }) }),
   leaveSpace: (id: string) => req<void>(`/spaces/${id}/members/me`, { method: 'DELETE' }),
   rotateSpace: (id: string, body: RotateSpaceBody) => req<SpaceInfo>(`/spaces/${id}/rotate`, { method: 'POST', body: JSON.stringify(body) }),
+  // Pending invites (owner only): people who haven't set up NoteFlare yet, and whether they have now.
+  listSpaceInvites: (id: string) => req<SpaceInvite[]>(`/spaces/${id}/invites`),
+  listMyInvites: () => req<SpaceInvite[]>('/space-invites'),
+  inviteToSpace: (id: string, email: string, role: Exclude<SpaceRole, 'owner'>) =>
+    req<SpaceInvite>(`/spaces/${id}/invites`, { method: 'POST', body: JSON.stringify({ email, role }) }),
+  removeSpaceInvite: (id: string, email: string) => req<void>(`/spaces/${id}/invites/${encodeURIComponent(email)}`, { method: 'DELETE' }),
   spaceKeyChain: (id: string) => req<SpaceKeyLink[]>(`/spaces/${id}/keys`),
   listSpaceItems: (id: string, since = 0, page?: { limit: number; after?: string }) =>
     req<SpaceItem[]>(`/spaces/${id}/items?since=${since}${page ? `&limit=${page.limit}${page.after ? `&after=${page.after}` : ''}` : ''}`),

@@ -766,6 +766,23 @@ api.delete('/spaces/:id', sessionOnly, async (c) =>
   ),
 )
 api.post('/spaces/:id/members', sessionOnly, async (c) => spaceChange(c, async () => spaces.addMember(c.env.DB, c.get('user'), c.req.param('id') ?? '', await jsonBody(c))))
+// Pending invites: people the owner wants to add who haven't set up NoteFlare yet (owner only).
+api.get('/space-invites', sessionOnly, async (c) => c.json(await spaces.listMyInvites(c.env.DB, c.get('user'))))
+api.get('/spaces/:id/invites', sessionOnly, async (c) => send(c, await spaces.listInvites(c.env.DB, c.get('user'), c.req.param('id') ?? '')))
+api.post('/spaces/:id/invites', sessionOnly, async (c) => {
+  const input = await jsonBody(c)
+  const who = (input as { email?: unknown } | null)?.email
+  // Someone who may not sign in could never accept: say so, as looking up their key does.
+  if (typeof who === 'string' && who.includes('@') && !(await isAllowed(who.trim().toLowerCase(), c.get('access'), c.env.DB))) {
+    // Only for the space's owner, so this can't be used to probe the list.
+    const m = await spaces.memberOf(c.env.DB, c.req.param('id') ?? '', c.get('user'))
+    if (m?.role === 'owner') return c.json({ error: 'not_allowed' }, 403)
+  }
+  return send(c, await spaces.createInvite(c.env.DB, c.get('user'), c.req.param('id') ?? '', input))
+})
+api.delete('/spaces/:id/invites/:email', sessionOnly, async (c) =>
+  send(c, await spaces.deleteInvite(c.env.DB, c.get('user'), c.req.param('id') ?? '', decodeURIComponent(c.req.param('email') ?? ''))),
+)
 // Leaving is DELETE …/members/me; removing someone else is part of a key rotation.
 api.delete('/spaces/:id/members/me', sessionOnly, async (c) => spaceChange(c, () => spaces.leaveSpace(c.env.DB, c.get('user'), c.req.param('id') ?? ''), { access: true }))
 api.patch('/spaces/:id/members/:email', sessionOnly, async (c) =>
