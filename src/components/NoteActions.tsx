@@ -375,7 +375,8 @@ function EditorMore({
       open={open}
       onOpenChange={(o) => {
         setOpen(o)
-        if (!o) setPanel('main')
+        // Always open on the main list, however it was closed (a choice in a panel closes it too).
+        if (o) setPanel('main')
       }}
     >
       <DropdownMenuTrigger asChild>

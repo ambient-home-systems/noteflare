@@ -978,6 +978,7 @@ export const en = {
   'att.removeNamed': "Remove {name} from the note",
   'att.image': "Image",
   'unlock.counter': "{n} of {min} characters",
+  'ed.inTrash': "This note is in the trash. Restore it to edit.",
 } as const
 
 export type MessageKey = keyof typeof en

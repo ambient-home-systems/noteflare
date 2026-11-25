@@ -980,4 +980,5 @@ export const es: Record<MessageKey, string> = {
   'att.removeNamed': "Quitar {name} de la nota",
   'att.image': "Imagen",
   'unlock.counter': "{n} de {min} caracteres",
+  'ed.inTrash': "Esta nota está en la papelera. Restáurala para editarla.",
 }

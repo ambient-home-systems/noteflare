@@ -980,4 +980,5 @@ export const de: Record<MessageKey, string> = {
   'att.removeNamed': "{name} aus der Notiz entfernen",
   'att.image': "Bild",
   'unlock.counter': "{n} von {min} Zeichen",
+  'ed.inTrash': "Diese Notiz ist im Papierkorb. Stelle sie wieder her, um sie zu bearbeiten.",
 }

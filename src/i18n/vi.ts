@@ -980,4 +980,5 @@ export const vi: Record<MessageKey, string> = {
   'att.removeNamed': "Xoá {name} khỏi ghi chú",
   'att.image': "Hình ảnh",
   'unlock.counter': "{n} trên {min} ký tự",
+  'ed.inTrash': "Ghi chú này đang ở thùng rác. Khôi phục để sửa.",
 }
