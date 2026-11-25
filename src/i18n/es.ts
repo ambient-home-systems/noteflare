@@ -165,7 +165,7 @@ export const es: Record<MessageKey, string> = {
   'nb.notes': 'Notas',
   'nb.archive': 'Archivo',
   'nb.trash': 'Papelera',
-  'nb.images': 'Imágenes',
+  'nb.images': "Imágenes y archivos",
   'nb.pinned': 'Fijadas',
   'nb.others': 'Otras',
   'nb.trashNotice': 'Las notas de la papelera se borran para siempre tras 30 días.',

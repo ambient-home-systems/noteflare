@@ -157,7 +157,7 @@ export const pt: Record<MessageKey, string> = {
   'nb.notes': 'Notas',
   'nb.archive': 'Arquivo',
   'nb.trash': 'Lixeira',
-  'nb.images': 'Imagens',
+  'nb.images': "Imagens e arquivos",
   'nb.pinned': 'Fixadas',
   'nb.others': 'Outras',
   'nb.trashNotice': 'Notas na lixeira são excluídas para sempre após 30 dias.',

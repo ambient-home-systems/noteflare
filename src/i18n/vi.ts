@@ -165,7 +165,7 @@ export const vi: Record<MessageKey, string> = {
   'nb.notes': 'Ghi chú',
   'nb.archive': 'Lưu trữ',
   'nb.trash': 'Thùng rác',
-  'nb.images': 'Ảnh',
+  'nb.images': "Ảnh và file",
   'nb.pinned': 'Đã ghim',
   'nb.others': 'Còn lại',
   'nb.trashNotice': 'Ghi chú trong thùng rác sẽ bị xoá vĩnh viễn sau 30 ngày.',

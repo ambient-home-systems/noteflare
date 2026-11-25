@@ -163,7 +163,7 @@ export const en = {
   'nb.notes': 'Notes',
   'nb.archive': 'Archive',
   'nb.trash': 'Trash',
-  'nb.images': 'Images',
+  'nb.images': "Images and files",
   'nb.pinned': 'Pinned',
   'nb.others': 'Others',
   'nb.trashNotice': 'Notes in the trash are deleted forever after 30 days.',

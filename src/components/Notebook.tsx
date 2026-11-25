@@ -1020,7 +1020,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     <>
       <PlacesNav
         active={place}
-        counts={{ notes: counts.notes, bookmarks: counts.bookmarks, reminders: reminderCount, images: library.images.length }}
+        counts={{ notes: counts.notes, bookmarks: counts.bookmarks, reminders: reminderCount, images: library.images.length + library.files.length }}
         show={{ reminders: reminderCount > 0, images: showLibrary }}
         onPlace={goPlace}
       />

@@ -165,7 +165,7 @@ export const fr: Record<MessageKey, string> = {
   'nb.notes': 'Notes',
   'nb.archive': 'Archive',
   'nb.trash': 'Corbeille',
-  'nb.images': 'Images',
+  'nb.images': "Images et fichiers",
   'nb.pinned': 'Épinglées',
   'nb.others': 'Autres',
   'nb.trashNotice': 'Les notes de la corbeille sont supprimées pour de bon après 30 jours.',

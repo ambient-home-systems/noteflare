@@ -165,7 +165,7 @@ export const de: Record<MessageKey, string> = {
   'nb.notes': 'Notizen',
   'nb.archive': 'Archiv',
   'nb.trash': 'Papierkorb',
-  'nb.images': 'Bilder',
+  'nb.images': "Bilder und Dateien",
   'nb.pinned': 'Angepinnt',
   'nb.others': 'Andere',
   'nb.trashNotice': 'Notizen im Papierkorb werden nach 30 Tagen endgültig gelöscht.',
