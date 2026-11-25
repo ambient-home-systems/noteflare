@@ -675,7 +675,7 @@ export const vi: Record<MessageKey, string> = {
   'kb.new': "Ghi chú mới",
   'kb.search': "Tìm kiếm",
   'kb.help': "Hiện danh sách này",
-  'kb.move': 'Đưa ghi chú đang chọn lên trước hoặc ra sau',
+  'kb.move': "Đưa ghi chú hoặc dấu trang đang chọn lên trước hoặc ra sau",
   'kb.close': "Lưu và đóng",
   'kb.esc': "Đóng ghi chú hoặc hộp thoại",
   'kb.continue': "Mục tiếp theo (ở mục trống thì kết thúc danh sách)",
@@ -895,4 +895,9 @@ export const vi: Record<MessageKey, string> = {
   'start.backup': "Tạo bản sao lưu",
   'start.backupBody': "Tải một bản sao đã mã hoá của ghi chú để cất ở nơi khác.",
   'bm.iosAfterAddress': "Ngay sau địa chỉ, không có dấu cách, chạm Văn bản đã mã hóa trên thanh phía trên bàn phím.",
+  'ed.table': "Chèn bảng",
+  'ed.tableSize': "{cols} × {rows}",
+  'ed.tableCell': "{cols} cột, {rows} hàng",
+  'ed.tableColumn': "Cột {n}",
+  'kb.table': "Trong bảng: ô tiếp theo (Shift+Tab: ô trước); sau ô cuối, thêm một hàng mới",
 }

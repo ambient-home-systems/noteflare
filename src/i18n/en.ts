@@ -673,7 +673,7 @@ export const en = {
   'kb.new': "New note",
   'kb.search': "Search",
   'kb.help': "Show this list",
-  'kb.move': 'Move the focused note earlier or later',
+  'kb.move': "Move the focused note or bookmark earlier or later",
   'kb.close': "Save and close",
   'kb.esc': "Close the note or dialog",
   'kb.continue': "Next list item (on an empty item, end the list)",
@@ -893,6 +893,11 @@ export const en = {
   'start.backup': "Make a backup",
   'start.backupBody': "Download an encrypted copy of your notes to keep somewhere else.",
   'bm.iosAfterAddress': "Right after it, with no space, tap URL Encoded Text in the bar above the keyboard.",
+  'ed.table': "Insert table",
+  'ed.tableSize': "{cols} × {rows}",
+  'ed.tableCell': "{cols} columns, {rows} rows",
+  'ed.tableColumn': "Column {n}",
+  'kb.table': "In a table: next cell (Shift+Tab: previous); after the last cell, a new row",
 } as const
 
 export type MessageKey = keyof typeof en

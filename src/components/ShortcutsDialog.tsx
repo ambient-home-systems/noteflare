@@ -21,6 +21,7 @@ const GROUPS: { title: MessageKey; rows: [string[], MessageKey][] }[] = [
       [['Esc'], 'kb.esc'],
       [['Enter'], 'kb.continue'],
       [['Tab'], 'kb.indent'],
+      [['Tab'], 'kb.table'],
       [[MOD, 'Shift', 'L'], 'kb.checklist'],
     ],
   },

@@ -44,6 +44,8 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 - Auto-lock after 1, 5, 15, 30 or 60 minutes without activity (Settings → Security), chosen on each device. 15 minutes is still the default; Protected keeps its own 5.
 - "Get started" after a new setup: add a passkey, import your notes, make a backup. Each step ticks itself off, and the list goes for good once they're done or you hide it.
 - A search that finds nothing offers "Create a note titled …".
+- Insert table, on the note editor's toolbar (in More on phones): pick a size on a grid, and the table goes in with its first heading selected, ready to type over. In a table, Tab moves to the next cell and Shift+Tab to the previous one; Tab in the last cell adds a row.
+- Put bookmarks in your own order: drag one onto another, in the list or as cards, or move the focused one with Alt+↑ and Alt+↓. New bookmarks still start at the top.
 - Passphrase fields say when Caps Lock is on, and where you repeat a new passphrase they say as you type whether the two match.
 - `node scripts/contrast.mjs` reports the contrast of muted text, links, code colors, input borders and the focus ring on every note color, in both themes. A test keeps them at WCAG AA.
 
