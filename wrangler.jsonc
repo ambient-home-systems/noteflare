@@ -108,6 +108,15 @@
 				"limit": 120,
 				"period": 60
 			}
+		},
+		{
+			// Reminder notifications: push subscriptions and the reminder schedule, per IP.
+			"name": "PUSH_LIMITER",
+			"namespace_id": "1005",
+			"simple": {
+				"limit": 120,
+				"period": 60
+			}
 		}
 	],
 	"vars": {
@@ -131,10 +140,13 @@
 		// on the main host instead.
 		"SHARE_HOST": "share.mallownetwork.com"
 	},
-	// Empty the trash: permanently delete notes trashed more than 30 days ago
+	// Daily at 03:17: empty the trash (notes trashed more than 30 days ago), backups and clean-up.
+	// Every minute: send due reminder notifications (worker/push.ts); it does nothing until the
+	// VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT secrets are set (scripts/vapid.mjs).
 	"triggers": {
 		"crons": [
-			"17 3 * * *"
+			"17 3 * * *",
+			"* * * * *"
 		]
 	},
 	"observability": {

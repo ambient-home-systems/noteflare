@@ -11,8 +11,10 @@ import {
 import { Tooltip } from '@/components/ui/tooltip'
 import { dateLocale, useI18n } from '@/i18n'
 import type { Note, NotePatch } from '@/lib/notes'
-import { askNotifyPermission, isOverdue, reminderPresets } from '@/lib/reminders'
+import { turnOnNotifications } from '@/lib/push'
+import { askNotifyPermission, isOverdue, reminderPatch, reminderPresets } from '@/lib/reminders'
 import { cn } from '@/lib/utils'
+import { useNotifyPrompt } from './NotifyPrompt'
 
 export function formatReminder(ms: number, locale = dateLocale()): string {
   return new Intl.DateTimeFormat(locale, {
@@ -73,7 +75,7 @@ export const ReminderChip = React.forwardRef<HTMLDivElement, ReminderChipProps>(
             className="inline-flex size-5 items-center justify-center rounded-full text-muted-foreground hover:bg-foreground/10 hover:text-foreground cursor-pointer"
             onClick={(e) => {
               e.stopPropagation()
-              onChange({ reminder: undefined })
+              onChange(reminderPatch(null, note))
             }}
           >
             <Check className="size-3" />
@@ -130,17 +132,21 @@ export function ReminderMenu({ note, onChange, variant }: ReminderMenuProps) {
 /**
  * The reminder choices, as menu items: presets, a date and time of your own, and Remove. Used by the
  * reminder button and by a card's ⋯ menu on phones. `onDone` closes the menu after a custom date.
- * Last, a line saying reminders only ring while NoteFlare is open: the server can't see when they're due.
+ * Last, how the reminder will reach you: with one set and notifications not allowed, a way to turn
+ * them on (or, when blocked, where to allow them); and, without push, that reminders only ring while
+ * NoteFlare is open.
  */
 export function ReminderOptions({ note, onChange, onDone }: { note: Note; onChange: (patch: NotePatch) => void; onDone: () => void }) {
   const { t } = useI18n()
   const [pickingCustom, setPickingCustom] = useState(false)
   const [customDate, setCustomDate] = useState(() => toDatetimeLocal(new Date(note.reminder ?? Date.now() + 3600_000)))
   const presets = reminderPresets(new Date())
+  const notify = useNotifyPrompt()
   const choose = (ms: number) => {
-    onChange({ reminder: ms })
+    onChange(reminderPatch(ms, note))
     askNotifyPermission()
   }
+  const hint = 'max-w-60 px-2 pt-2 pb-1 text-xs text-pretty text-muted-foreground'
   return (
     <>
       {presets.laterToday !== null && (
@@ -196,12 +202,28 @@ export function ReminderOptions({ note, onChange, onDone }: { note: Note; onChan
       {note.reminder && (
         <>
           <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onSelect={() => onChange({ reminder: undefined })}>
+          <DropdownMenuItem variant="destructive" onSelect={() => onChange(reminderPatch(null, note))}>
             {t('rem.remove')}
           </DropdownMenuItem>
         </>
       )}
-      <p className="max-w-60 px-2 pt-2 pb-1 text-xs text-pretty text-muted-foreground">{t('rem.whileOpen')}</p>
+      {note.reminder && notify.state === 'ask' && (
+        <>
+          <DropdownMenuSeparator />
+          <p className={hint}>{t('rem.notifyOff')}</p>
+          {/* Straight from the click: browsers show the permission prompt only for a user gesture. */}
+          <DropdownMenuItem
+            onSelect={(e) => {
+              e.preventDefault()
+              void turnOnNotifications()
+            }}
+          >
+            <BellRing /> {t('rem.notifyTurnOn')}
+          </DropdownMenuItem>
+        </>
+      )}
+      {note.reminder && notify.state === 'blocked' && <p className={hint}>{t('rem.notifyBlocked')}</p>}
+      {notify.whileOpen && <p className={hint}>{t('rem.whileOpen')}</p>}
     </>
   )
 }

@@ -10,6 +10,8 @@
  *   then sends SKIP_WAITING, so a page never runs against assets from another version.
  * - Saving a large file where there's no save picker: the page sends the decrypted chunks here
  *   and this worker answers /__download/<id> with them as a stream (see src/lib/swDownload.ts).
+ * - Reminder pushes carry nothing (see worker/push.ts): this worker shows "NoteFlare reminder", or,
+ *   when the app is in front, tells it to check its reminders itself (it knows which note).
  *
  * The version and precache list are filled in at build time (see vite.config.ts).
  */
@@ -157,3 +159,46 @@ async function staticAsset(req, url) {
   }
   return res
 }
+
+// ---------- Reminder notifications ----------
+// A push has no payload: the server doesn't know which note is due. The app does, once it's open.
+
+const REMINDERS_PATH = '/reminders'
+
+self.addEventListener('push', (event) => {
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      const front = windows.find((c) => c.visibilityState === 'visible' && c.focused)
+      // The open app shows its own alert, naming the note.
+      if (front) {
+        front.postMessage({ type: 'reminder-push' })
+        return
+      }
+      await self.registration.showNotification('NoteFlare reminder', {
+        body: 'Open NoteFlare to see it',
+        tag: 'noteflare-reminder',
+        renotify: true,
+        icon: '/icons/icon-192.png',
+        badge: '/icons/icon-192.png',
+      })
+    })(),
+  )
+})
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      const app = windows.find((c) => new URL(c.url).origin === self.location.origin)
+      if (app) {
+        // Focus it and let it show the Reminders view: navigating would reload it and lock the notes.
+        await app.focus().catch(() => {})
+        app.postMessage({ type: 'open-reminders' })
+        return
+      }
+      await self.clients.openWindow(REMINDERS_PATH)
+    })(),
+  )
+})

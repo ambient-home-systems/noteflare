@@ -11,6 +11,7 @@ import * as live from './spaceLive'
 const liveStore = live // inside noteRoutes, `live` is its notify helper
 import { isRateLimited, rateLimitedBody, RETRY_AFTER_S, type RateLimiter } from './rateLimit'
 import { fetchPictures, unfurl, UnfurlError } from './unfurl'
+import * as push from './push'
 import { addUsage, checkQuota, completeFile, createFile, deleteStored, getFile, keepRetired, maxUploadBytes, purgeRetired, purgeStaleUploads, putPart, recountUsage, retiredIds, retireStored, storageInfo, storageLimitBytes } from './files'
 import { countShareView, publicShare, purgeShares, revokeNoteShares, sharePage, sharePageHeaders, toShareInfo, type ShareRow } from './shares'
 import {
@@ -55,7 +56,7 @@ import {
   type VaultRecord,
 } from '../shared/types'
 
-interface Env extends AccessEnv, UpdateEnv {
+interface Env extends AccessEnv, UpdateEnv, push.PushEnv {
   DB: D1Database
   ASSETS: Fetcher
   /** Optional R2 bucket for encrypted attachments. Without it the feature is off. */
@@ -81,6 +82,8 @@ interface Env extends AccessEnv, UpdateEnv {
   SHARE_HOST?: string
   /** Per-IP limit on the public link routes. */
   SHARE_LIMITER?: RateLimiter
+  /** Per-IP limit on push subscriptions and the reminder schedule. */
+  PUSH_LIMITER?: RateLimiter
 }
 
 export { LiveSync } from './liveObject'
@@ -818,6 +821,22 @@ api.post('/unfurl', sessionOnly, async (c) => {
   }
 })
 
+// ---------- Reminder notifications (web app only; see worker/push.ts) ----------
+// Content-free: a browser's push subscription, and an opaque token and a time per reminder.
+
+const pushLimit = async (c: Ctx, next: Next) => {
+  if (await isRateLimited(c.env.PUSH_LIMITER, c.req.raw)) return tooMany(c)
+  await next()
+}
+api.get('/push/key', sessionOnly, async (c) => c.json({ publicKey: await push.publicKey(c.env) }))
+api.post('/push/subscribe', sessionOnly, pushLimit, async (c) => send(c, await push.subscribe(c.env.DB, c.get('user'), await jsonBody(c))))
+api.delete('/push/subscribe', sessionOnly, pushLimit, async (c) => send(c, await push.unsubscribe(c.env.DB, c.get('user'), await jsonBody(c))))
+api.get('/reminders', sessionOnly, pushLimit, async (c) => send(c, await push.listReminders(c.env.DB, c.get('user'))))
+api.put('/reminders/:token', sessionOnly, pushLimit, async (c) =>
+  send(c, await push.putReminder(c.env.DB, c.get('user'), c.req.param('token') ?? '', await jsonBody(c))),
+)
+api.delete('/reminders/:token', sessionOnly, pushLimit, async (c) => send(c, await push.deleteReminder(c.env.DB, c.get('user'), c.req.param('token') ?? '')))
+
 // ---------- API tokens (web app only) ----------
 
 // ---------- Attachments ----------
@@ -1300,7 +1319,12 @@ function isB64(v: unknown, maxLen: number): v is string {
 
 export default {
   fetch: app.fetch,
-  async scheduled(_event, env) {
+  async scheduled(event, env) {
+    // Every minute: send the reminders that are due (does nothing without the VAPID secrets).
+    if (event.cron === push.PUSH_CRON) {
+      await push.runPushCron(env).catch((err) => console.error('push cron', err))
+      return
+    }
     await env.DB.prepare('DELETE FROM notes WHERE trashed_at IS NOT NULL AND trashed_at < ?')
       .bind(Date.now() - TRASH_TTL_MS)
       .run()
@@ -1312,6 +1336,7 @@ export default {
     await purgeFileShares(env.DB).catch(() => {})
     await spaces.purgeSpaceTrash(env.DB).catch(() => {})
     await live.purgeNoteUpdates(env.DB)
+    await push.purgeSentReminders(env.DB).catch(() => {}) // the table may not exist yet
     if (env.ATTACHMENTS) await purgeStaleUploads(env.DB, env.ATTACHMENTS).catch(() => {})
     if (env.ATTACHMENTS) await purgeRetired(env.DB, env.ATTACHMENTS).catch(() => {})
     await runScheduledBackups(env)

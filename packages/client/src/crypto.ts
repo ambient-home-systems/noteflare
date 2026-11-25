@@ -33,6 +33,11 @@ export interface NotePayload {
   labels: string[]
   /** When to remind (ms since epoch); absent = no reminder. */
   reminder?: number
+  /**
+   * A random id for this reminder (128 bits, base64url), the only thing the server's reminder
+   * schedule knows about it (see worker/push.ts). Set with the reminder, removed with it.
+   */
+  reminderToken?: string
   /** Original creation date (ms) of a note imported from another app. */
   importedCreatedAt?: number
   /** Original last-edit date (ms) of an imported note; dropped on its first edit here. */
@@ -95,6 +100,7 @@ const KNOWN_FIELDS: ReadonlySet<string> = new Set([
   'color',
   'labels',
   'reminder',
+  'reminderToken',
   'importedCreatedAt',
   'importedUpdatedAt',
   'kind',
@@ -263,6 +269,7 @@ export async function decryptPayload(key: CryptoKey, aad: string, ciphertext: st
     color: NOTE_COLORS.includes(raw.color as NoteColor) ? (raw.color as NoteColor) : 'default',
     labels: Array.isArray(raw.labels) ? raw.labels.filter((l) => typeof l === 'string') : [],
     ...dateField('reminder', raw.reminder),
+    ...tokenField(raw.reminderToken),
     ...dateField('importedCreatedAt', raw.importedCreatedAt),
     ...dateField('importedUpdatedAt', raw.importedUpdatedAt),
     ...textField('kind', raw.kind, 32),
@@ -285,6 +292,7 @@ export function notePayload(n: NotePayload): NotePayload {
     color: n.color,
     labels: n.labels,
     ...dateField('reminder', n.reminder),
+    ...tokenField(n.reminderToken),
     ...dateField('importedCreatedAt', n.importedCreatedAt),
     ...dateField('importedUpdatedAt', n.importedUpdatedAt),
     ...textField('kind', n.kind, 32),
@@ -337,6 +345,16 @@ function textField<K extends string>(key: K, v: unknown, max: number): { [P in K
 
 function orderField(v: unknown): { order?: number } {
   return typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e9 ? { order: v } : {}
+}
+
+/** A new reminder token: 16 random bytes as 22 base64url characters. */
+export function newReminderToken(): string {
+  return toB64(randomBytes(16)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+/** A reminder token: 22 base64url characters (16 random bytes). */
+function tokenField(v: unknown): { reminderToken?: string } {
+  return typeof v === 'string' && /^[A-Za-z0-9_-]{22}$/.test(v) ? { reminderToken: v } : {}
 }
 
 function dateField<K extends string>(key: K, v: unknown): { [P in K]?: number } {

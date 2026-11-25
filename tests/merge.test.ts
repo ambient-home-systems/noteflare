@@ -99,6 +99,25 @@ describe('mergeNotes', () => {
     expect(mergeNotes(withRem, oursRemoved, theirsUnchanged)?.reminder).toBeUndefined()
   })
 
+  it('keeps a reminder and its token together, from the side that changed them', () => {
+    const T1 = 'AAAAAAAAAAAAAAAAAAAAAA'
+    const T2 = 'BBBBBBBBBBBBBBBBBBBBBB'
+    const withRem = { ...base, reminder: 1_700_000_000_000, reminderToken: T1 }
+    // Moved here, body edited there: the token stays.
+    expect(mergeNotes(withRem, { ...withRem, reminder: 1_700_000_060_000 }, { ...withRem, body: 'milk\neggs' })).toMatchObject({
+      reminder: 1_700_000_060_000,
+      reminderToken: T1,
+      body: 'milk\neggs',
+    })
+    // Cleared there: both go.
+    const cleared = mergeNotes(withRem, { ...withRem, title: 'Shop' }, { ...withRem, reminder: undefined, reminderToken: undefined })
+    expect(cleared?.reminder).toBeUndefined()
+    expect(cleared?.reminderToken).toBeUndefined()
+    // Set on both sides: this side's reminder and token, never a mix.
+    const both = mergeNotes(base, { ...base, reminder: 1, reminderToken: T1 }, { ...base, reminder: 2, reminderToken: T2 })
+    expect(both).toMatchObject({ reminder: 1, reminderToken: T1 })
+  })
+
   it('lets this device win small flag clashes instead of making a copy', () => {
     expect(mergeNotes(base, { ...base, color: 'rose' }, { ...base, color: 'sky' })?.color).toBe('rose')
   })
