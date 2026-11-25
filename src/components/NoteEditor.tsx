@@ -21,6 +21,7 @@ import { LabelMenu } from './LabelMenu'
 import { CategoryIcon } from './CategoryIcon'
 import type { Categories } from '@/lib/categories'
 import { ImagePlaceholder } from './ImagePlaceholder'
+import { AttachmentStrip } from './AttachmentStrip'
 import { caretPosition, LiveCarets, personColor } from './LiveCarets'
 import { useFollowNote } from '@/lib/followNote'
 import { useLiveNote, type LiveTarget } from '@/lib/live/useLiveNote'
@@ -555,6 +556,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               className="field-sizing-content min-h-36 w-full resize-none bg-transparent font-mono text-[0.875rem] leading-[1.7] outline-none placeholder:font-sans placeholder:text-muted-foreground animate-in fade-in-0 duration-200"
             />
             {live.active && <LiveCarets textarea={bodyRef} cursors={live.cursors} self={live.self} />}
+            <AttachmentStrip body={draft.body} onChange={(body) => change({ body })} readOnly={readOnly} />
             </div>
           )}
         </div>

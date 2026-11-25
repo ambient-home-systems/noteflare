@@ -975,4 +975,8 @@ export const es: Record<MessageKey, string> = {
   'nb.deleteOneForever': "Eliminar 1 nota para siempre",
   'sp.deleteForEveryone': "Eliminar el cuaderno para todos",
   'sp.removeFromNotebook': "Quitar del cuaderno",
+  'att.strip': "Adjuntos",
+  'att.viewNamed': "Ver {name} más grande",
+  'att.removeNamed': "Quitar {name} de la nota",
+  'att.image': "Imagen",
 }

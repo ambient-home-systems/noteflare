@@ -975,4 +975,8 @@ export const vi: Record<MessageKey, string> = {
   'nb.deleteOneForever': "Xoá vĩnh viễn 1 ghi chú",
   'sp.deleteForEveryone': "Xoá sổ cho mọi người",
   'sp.removeFromNotebook': "Xoá khỏi sổ",
+  'att.strip': "Tệp đính kèm",
+  'att.viewNamed': "Xem {name} lớn hơn",
+  'att.removeNamed': "Xoá {name} khỏi ghi chú",
+  'att.image': "Hình ảnh",
 }

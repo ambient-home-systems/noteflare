@@ -975,4 +975,8 @@ export const de: Record<MessageKey, string> = {
   'nb.deleteOneForever': "1 Notiz endgültig löschen",
   'sp.deleteForEveryone': "Notizbuch für alle löschen",
   'sp.removeFromNotebook': "Aus dem Notizbuch entfernen",
+  'att.strip': "Anhänge",
+  'att.viewNamed': "{name} größer zeigen",
+  'att.removeNamed': "{name} aus der Notiz entfernen",
+  'att.image': "Bild",
 }

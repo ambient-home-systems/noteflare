@@ -973,6 +973,10 @@ export const en = {
   'nb.deleteOneForever': "Delete 1 note forever",
   'sp.deleteForEveryone': "Delete notebook for everyone",
   'sp.removeFromNotebook': "Remove from notebook",
+  'att.strip': "Attachments",
+  'att.viewNamed': "Show {name} larger",
+  'att.removeNamed': "Remove {name} from the note",
+  'att.image': "Image",
 } as const
 
 export type MessageKey = keyof typeof en
