@@ -161,8 +161,6 @@ export const pt: Record<MessageKey, string> = {
   'nb.trashNotice': 'Notas na lixeira são excluídas para sempre após 30 dias.',
   'nb.emptyTrashButton': "Esvaziar lixeira",
   'nb.emptyTrashTitle': 'Esvaziar a lixeira?',
-  'nb.deleteForeverTitle': 'Excluir para sempre?',
-  'nb.deleteForeverConfirm': 'Isso exclui “{title}” para sempre e não pode ser desfeito.',
   'nb.emptyTrashConfirm': "Excluir para sempre as {n} notas na lixeira? Isso não pode ser desfeito.",
   'nb.emptyTrashConfirmOne': "Excluir para sempre a nota na lixeira? Isso não pode ser desfeito.",
   'nb.trashEmptied': "Lixeira esvaziada",

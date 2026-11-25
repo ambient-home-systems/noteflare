@@ -118,6 +118,11 @@
 		// The administrators: emails or "@domain", comma-separated. They're always allowed in, on top of
 		// the Access policy, and can let other people in from Settings → People in the app (stored in D1).
 		// Empty, with nobody added in the app: everyone the Access policy lets in may use NoteFlare.
+		// Format: "you@example.com, partner@example.com, @family.example" (commas or spaces; "@domain"
+		// lets in everyone at that domain). Family: add them in Settings → People (no redeploy), or here
+		// as more administrators — either way, the SAME people must also be in the Cloudflare Access
+		// application's Allow policy, or Access stops them before NoteFlare sees them.
+		// See README → "Add a family member". Placeholder to copy: "you@example.com, family@example.com"
 		"ALLOWED_EMAILS": "you@example.com",
 		// A public GitHub repository ("owner/repo") to check for new releases. "off" (or unset)
 		// means the Worker never contacts GitHub.

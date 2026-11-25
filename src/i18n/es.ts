@@ -169,8 +169,6 @@ export const es: Record<MessageKey, string> = {
   'nb.trashNotice': 'Las notas de la papelera se borran para siempre tras 30 días.',
   'nb.emptyTrashButton': 'Vaciar la papelera',
   'nb.emptyTrashTitle': '¿Vaciar la papelera?',
-  'nb.deleteForeverTitle': '¿Borrar para siempre?',
-  'nb.deleteForeverConfirm': '«{title}» se borrará para siempre. No se puede deshacer.',
   'nb.emptyTrashConfirm': '¿Borrar para siempre las {n} notas de la papelera? No se puede deshacer.',
   'nb.emptyTrashConfirmOne': '¿Borrar para siempre la nota de la papelera? No se puede deshacer.',
   'nb.trashEmptied': 'Papelera vaciada',

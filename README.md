@@ -54,10 +54,21 @@ Details: [SECURITY.md](SECURITY.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE
 
 ## Deploy
 
-1. In Zero Trust, go to **Access → Applications** and create a self-hosted app for the hostname. Give it an Allow policy that lists only your email. Don't cover the share hostname with it (no wildcard): shared links must open without a login.
+1. In Zero Trust, go to **Access → Applications** and create a self-hosted app for the hostname. Give it an Allow policy that lists your email (add your family's too, see [Add a family member](#add-a-family-member)). Don't cover the share hostname with it (no wildcard): shared links must open without a login.
 2. In `wrangler.jsonc`, set `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and `ALLOWED_EMAILS` (your own email: it makes you the administrator), both custom domains under `routes` (the app's and the share host's) with `"workers_dev": false`, and `SHARE_HOST`. Because these are set by hand, the in-app setup screen never turns on.
 3. Run `bun install`, then `bunx wrangler login`, then `bun run deploy` (build → deploy the Worker → apply D1 migrations). The first deploy writes the D1 `database_id` into `wrangler.jsonc`; commit it.
-4. To let family in, add each person twice: in NoteFlare under **Settings → People** (as the administrator), and in the Access application's policy in Zero Trust (**Access → Applications → NoteFlare → Policies**). Then ask them to open the app and set their own passphrase. Each person's notes are their own; nobody, you included, can read anyone else's.
+4. To let family in, follow [Add a family member](#add-a-family-member).
+
+### Add a family member
+
+Each person needs to be let in twice: once by Cloudflare Access (the login), once by NoteFlare itself.
+
+1. **Access policy.** In Zero Trust, open **Access → Applications → NoteFlare → Policies**, edit the Allow policy and add their email address (or an email domain such as `@family.example`).
+2. **NoteFlare's list.** Open NoteFlare as the administrator and add the same address under **Settings → People** (no redeploy needed). To make someone another administrator instead, add them to `ALLOWED_EMAILS` in `wrangler.jsonc`: comma- or space-separated addresses, `@domain` for everyone at a domain, e.g. `"you@example.com, partner@example.com"`, then deploy.
+3. **They set up.** Send them the app's address. They sign in with that email, choose their own passphrase and save their recovery code.
+4. **Share.** Make a shared notebook (notebook switcher → **New shared notebook**), add them under **People**, and move notes into it. You can invite them before step 3: the invite waits until they've set up, then the app offers **Add now**.
+
+Each person's own notes stay their own; nobody, you included, can read anyone else's. Someone who signs in but isn't on the list sees "This NoteFlare is private", with their address and a way to use a different account.
 
 To update, merge into `main`: GitHub Actions deploys it (below). Read what you merge: the app's JavaScript sees your passphrase, so whoever writes that code can read your notes.
 

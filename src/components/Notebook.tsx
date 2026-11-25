@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { Archive, ArchiveRestore, Bell, BookUp, Circle, CircleCheck, FileInput, FileUp, FolderTree, FolderUp, LayoutGrid, Lock, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Plus, RefreshCw, Rows3, Search, SearchX, Settings, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -9,7 +9,8 @@ import { cn } from '@/lib/utils'
 import { confirm } from '@/lib/confirm'
 import { useVault } from '@/lib/vault'
 import { copyNote, emptyNote, isEmptyNote, useNotes, type Note, type NotePatch } from '@/lib/notes'
-import { prefersReducedMotion, transition, VT_CLASS, vtName } from '@/lib/motion'
+import { lowEndDevice, prefersReducedMotion, transition, VT_CLASS, vtName } from '@/lib/motion'
+import { PendingDeletes, UNDO_DELETE_MS } from '@/lib/pendingDelete'
 import { useI18n } from '@/i18n'
 import { useTheme } from '@/hooks/useTheme'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
@@ -204,7 +205,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   // The grid follows the search box after a short pause, so results glide into place instead of flickering per keystroke.
   const [appliedQuery, setAppliedQuery] = useState(initialRoute?.query ?? '')
   const updates = useUpdates()
-  const [revealing, setRevealing] = useState(() => !prefersReducedMotion())
+  // Skipped with reduced motion and on low-end devices (few cores or little memory), where it cost the most.
+  const [revealing, setRevealing] = useState(() => !prefersReducedMotion() && !lowEndDevice())
   const searchRef = useRef<HTMLInputElement>(null)
   const navRef = useRef<HTMLDivElement>(null)
   /** The two lists as displayed, for drag-and-drop reordering. */
@@ -278,7 +280,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const scoped = useMemo(() => store.notes.filter(inScope), [store.notes, inScope])
   const scopedBookmarks = useMemo(() => store.bookmarks.filter((b) => !b.trashedAt && inScope(b)), [store.bookmarks, inScope])
   // Notes and bookmarks share one trash.
-  const trashed = useMemo(() => store.items.filter((n) => isFiled(n) && n.trashedAt), [store.items])
+  // Deleted forever but still undoable: gone from the trash until the Undo toast ends.
+  const pendingDeletes = useMemo(() => new PendingDeletes(), [])
+  const deleting = useSyncExternalStore(pendingDeletes.subscribe, () => pendingDeletes.hidden)
+  useEffect(() => () => pendingDeletes.flush(), [pendingDeletes])
+  const trashed = useMemo(() => store.items.filter((n) => isFiled(n) && n.trashedAt && !deleting.has(n.id)), [store.items, deleting])
   const scopedLabels = useMemo(
     () => (activeScope.kind === 'all' ? labels : [...new Set(scoped.filter((n) => !n.trashedAt).flatMap((n) => n.labels))].sort((a, b) => a.localeCompare(b))),
     [activeScope, labels, scoped],
@@ -570,18 +576,26 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     [update, moveWithUndo, t],
   )
 
-  /** Delete a note (or bookmark) in the trash for good, after asking: there's no undo. */
-  const deleteForever = async (id: string) => {
+  /**
+   * Delete a note (or bookmark) in the trash for good. It leaves the trash at once, with Undo for 8 s;
+   * only then (or when the page is hidden or closed first) does the delete go to the server, and its
+   * images with it (src/lib/pendingDelete.ts).
+   */
+  const deleteForever = (id: string) => {
     const target = store.byId.get(id)
     if (!target) return
-    const title = target.title.trim() || t('card.untitled')
-    if (!(await confirm({ title: t('nb.deleteForeverTitle'), message: t('nb.deleteForeverConfirm', { title }), confirmLabel: t('act.deleteForever'), destructive: true })))
-      return
+    const run = destroy
     transition(() => {
       setEditing((e) => (e?.id === id ? null : e))
-      // Its images, thumbnails included, go once the server confirms the delete and no other note uses them.
-      const item = store.byId.get(id)
-      void destroy(id, { blobs: item ? itemBlobIds(item) : [] }).then(() => toast(t('nb.deletedForever')))
+      pendingDeletes.schedule(id, () => {
+        // Its images, thumbnails included, go once the server confirms the delete and no other note uses them.
+        const item = store.byId.get(id) ?? target
+        return run(id, { blobs: itemBlobIds(item) })
+      })
+    })
+    toast(t('nb.deletedForever'), {
+      duration: UNDO_DELETE_MS,
+      action: { label: t('common.undo'), onClick: () => transition(() => void pendingDeletes.cancel(id)) },
     })
   }
 

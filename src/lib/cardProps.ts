@@ -2,7 +2,7 @@ import type { NoteCardProps, ReorderHandlers } from '@/components/NoteCard'
 import type { Note } from './noteModel'
 
 /** How many cards play the unlock "decrypt" animation. */
-export const MAX_REVEAL = 18
+export const MAX_REVEAL = 12
 
 /** What the board knows that a card's look depends on. */
 export interface BoardState {

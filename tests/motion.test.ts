@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chooseNear, MAX_NAMED_CARDS } from '../src/lib/motion'
+import { chooseNear, lowEndDevice, MAX_NAMED_CARDS, REVEAL_NOISE } from '../src/lib/motion'
 
 const box = (top: number, height = 200) => ({ top, bottom: top + height })
 
@@ -20,5 +20,20 @@ describe('chooseNear (which cards get a view-transition-name)', () => {
   it('leaves out cards more than half a screen away', () => {
     const boxes = [box(-1000), box(2000), box(0)]
     expect(chooseNear(boxes, 900)).toEqual([2])
+  })
+})
+
+describe('the unlock reveal (STAB-01)', () => {
+  it('is skipped on devices with little memory or few cores', () => {
+    expect(lowEndDevice({ deviceMemory: 2, hardwareConcurrency: 8 })).toBe(true)
+    expect(lowEndDevice({ deviceMemory: 8, hardwareConcurrency: 4 })).toBe(true)
+    expect(lowEndDevice({ deviceMemory: 8, hardwareConcurrency: 8 })).toBe(false)
+    // Safari and Firefox don't say how much memory there is.
+    expect(lowEndDevice({ hardwareConcurrency: 10 })).toBe(false)
+    expect(lowEndDevice(null)).toBe(false)
+  })
+
+  it('shows a short line of noise per card, not a page of it', () => {
+    expect(REVEAL_NOISE).toBeLessThanOrEqual(240)
   })
 })

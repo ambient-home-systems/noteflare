@@ -169,8 +169,6 @@ export const fr: Record<MessageKey, string> = {
   'nb.trashNotice': 'Les notes de la corbeille sont supprimées pour de bon après 30 jours.',
   'nb.emptyTrashButton': 'Vider la corbeille',
   'nb.emptyTrashTitle': 'Vider la corbeille ?',
-  'nb.deleteForeverTitle': 'Supprimer pour de bon ?',
-  'nb.deleteForeverConfirm': '« {title} » disparaîtra pour de bon. C’est irréversible.',
   'nb.emptyTrashConfirm': 'Supprimer pour de bon les {n} notes de la corbeille ? C’est irréversible.',
   'nb.emptyTrashConfirmOne': 'Supprimer pour de bon la note de la corbeille ? C’est irréversible.',
   'nb.trashEmptied': 'Corbeille vidée',

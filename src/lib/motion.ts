@@ -154,6 +154,19 @@ export function cipherNoise(length: number) {
 
 export const vtName = (id: string) => `note-${id}`
 
+/** Characters of ciphertext a card shows while it's revealed: enough to fill a card's top, no more. */
+export const REVEAL_NOISE = 240
+
+/**
+ * A phone or laptop with little memory or few cores: the unlock reveal is skipped there. Chromium's
+ * tab could crash animating many layers at once right after unlocking (STAB-01).
+ */
+export function lowEndDevice(nav: { deviceMemory?: number; hardwareConcurrency?: number } | null = typeof navigator !== 'undefined' ? (navigator as { deviceMemory?: number; hardwareConcurrency?: number }) : null): boolean {
+  if (!nav) return false
+  if (typeof nav.deviceMemory === 'number' && nav.deviceMemory < 4) return true
+  return typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency > 0 && nav.hardwareConcurrency <= 4
+}
+
 /**
  * Layering inside a view transition. Every named element becomes its own group,
  * and groups paint in DOM order — not by the page's z-index — so without these

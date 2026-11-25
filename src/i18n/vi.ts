@@ -169,8 +169,6 @@ export const vi: Record<MessageKey, string> = {
   'nb.trashNotice': 'Ghi chú trong thùng rác sẽ bị xoá vĩnh viễn sau 30 ngày.',
   'nb.emptyTrashButton': "Dọn sạch thùng rác",
   'nb.emptyTrashTitle': 'Dọn sạch thùng rác?',
-  'nb.deleteForeverTitle': 'Xoá vĩnh viễn?',
-  'nb.deleteForeverConfirm': '“{title}” sẽ bị xoá vĩnh viễn. Không thể hoàn tác.',
   'nb.emptyTrashConfirm': "Xoá vĩnh viễn cả {n} ghi chú trong thùng rác? Không thể hoàn tác.",
   'nb.emptyTrashConfirmOne': "Xoá vĩnh viễn ghi chú trong thùng rác? Không thể hoàn tác.",
   'nb.trashEmptied': "Đã dọn sạch thùng rác",

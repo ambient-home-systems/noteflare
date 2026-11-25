@@ -167,8 +167,6 @@ export const en = {
   'nb.trashNotice': 'Notes in the trash are deleted forever after 30 days.',
   'nb.emptyTrashButton': "Empty trash",
   'nb.emptyTrashTitle': 'Empty the trash?',
-  'nb.deleteForeverTitle': 'Delete forever?',
-  'nb.deleteForeverConfirm': "“{title}” will be deleted for good. This can't be undone.",
   'nb.emptyTrashConfirm': "Delete all {n} notes in the trash forever? This can't be undone.",
   'nb.emptyTrashConfirmOne': "Delete the note in the trash forever? This can't be undone.",
   'nb.trashEmptied': "Trash emptied",

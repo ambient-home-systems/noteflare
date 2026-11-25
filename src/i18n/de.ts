@@ -169,8 +169,6 @@ export const de: Record<MessageKey, string> = {
   'nb.trashNotice': 'Notizen im Papierkorb werden nach 30 Tagen endgültig gelöscht.',
   'nb.emptyTrashButton': 'Papierkorb leeren',
   'nb.emptyTrashTitle': 'Papierkorb leeren?',
-  'nb.deleteForeverTitle': 'Endgültig löschen?',
-  'nb.deleteForeverConfirm': '„{title}“ wird endgültig gelöscht. Das kann nicht rückgängig gemacht werden.',
   'nb.emptyTrashConfirm': 'Alle {n} Notizen im Papierkorb endgültig löschen? Das kann nicht rückgängig gemacht werden.',
   'nb.emptyTrashConfirmOne': 'Die Notiz im Papierkorb endgültig löschen? Das kann nicht rückgängig gemacht werden.',
   'nb.trashEmptied': 'Papierkorb geleert',

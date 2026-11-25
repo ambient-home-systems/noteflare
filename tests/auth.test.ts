@@ -77,4 +77,10 @@ describe('isAdmin and listMatches', () => {
     expect(listMatches(['@b.c'], 'b.c@evil.com')).toBe(false)
     expect(listMatches(['a@b.c'], 'A@B.C')).toBe(true)
   })
+
+  it('reads several addresses separated by commas, spaces or both, and several @domains (CFG-01)', () => {
+    const env = { ALLOWED_EMAILS: 'owner@example.com, partner@example.com,kid@example.org  @family.example ,@school.example' }
+    for (const who of ['owner@example.com', 'Partner@Example.com', 'kid@example.org', 'grandma@family.example', 'x@school.example']) expect(isAdmin(who, env)).toBe(true)
+    for (const who of ['stranger@example.net', 'grandma@family.example.evil', 'family.example@evil.com', '']) expect(isAdmin(who, env)).toBe(false)
+  })
 })

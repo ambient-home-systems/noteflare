@@ -3,7 +3,7 @@ import { Check, Pin } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { Note, NotePatch } from '@/lib/notes'
 import { toggleTask } from '@/lib/notes'
-import { cipherNoise, VT_CLASS, vtName } from '@/lib/motion'
+import { cipherNoise, REVEAL_NOISE, VT_CLASS, vtName } from '@/lib/motion'
 import { remeasure, skipWhenOffscreen } from '@/lib/offscreen'
 import { NoteMarkdown } from './NoteMarkdown'
 import { hostOf } from '@/lib/bookmarks'
@@ -100,7 +100,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
   const bodyRef = useRef<HTMLDivElement>(null)
   const [clipped, setClipped] = useState(false)
   const revealing = revealIndex !== undefined
-  const noise = useMemo(() => (revealing ? cipherNoise(900) : ''), [revealing])
+  const noise = useMemo(() => (revealing ? cipherNoise(REVEAL_NOISE) : ''), [revealing])
   const name = cardName(note, t('card.untitled'))
   // The card's own buttons are Tab stops only while focus is inside it (src/lib/cardFocus.ts).
   const [active, setActive] = useState(false)
