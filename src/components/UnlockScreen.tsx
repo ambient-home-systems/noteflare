@@ -1,4 +1,7 @@
 import { maskEmail } from '@/lib/maskEmail'
+import { confirm } from '@/lib/confirm'
+import { localStore } from '@/lib/sync/localStore'
+import { lockedProtectedPending } from '@/lib/protected'
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { CloudOff, ExternalLink, Fingerprint, KeyRound, LockKeyhole, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -277,7 +280,7 @@ class InputError extends Error {}
 
 function LockedFlow() {
   const { t } = useI18n()
-  const { email, unlock, recover, offline, passkeys, passkeySupport, unlockWithPasskey } = useVault()
+  const { email, unlock, recover, offline, passkeys, passkeySupport, unlockWithPasskey, signOut } = useVault()
   const [mode, setMode] = useState<'pass' | 'recover'>('pass')
   const [pass, setPass] = useState('')
   const [code, setCode] = useState('')
@@ -285,6 +288,18 @@ function LockedFlow() {
   const [repeat, setRepeat] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  /** "Not you? Sign out": changes still on this device (not yet sent) are counted first, and lost on sign-out. */
+  const notYou = async () => {
+    const unsent = (await localStore.allOutbox().catch(() => [])).length + (await lockedProtectedPending().catch(() => 0))
+    const ok = await confirm({
+      title: t('unlock.notYouTitle'),
+      message: unsent ? t('nb.signOutUnsynced', { n: unsent }) : t('unlock.notYouBody'),
+      confirmLabel: unsent ? (unsent === 1 ? t('nb.signOutLoseOne') : t('nb.signOutLose', { n: unsent })) : t('nb.signOut'),
+      destructive: unsent > 0,
+    })
+    if (ok) await signOut()
+  }
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -388,7 +403,17 @@ function LockedFlow() {
         </Button>
       </form>
       <div className="mt-6 flex items-center justify-between gap-4 text-sm">
-        <span className="truncate text-muted-foreground">{email ? maskEmail(email) : null}</span>
+        <span className="flex min-w-0 items-baseline gap-2">
+          <span className="truncate text-muted-foreground">{email ? maskEmail(email) : null}</span>
+          {/* Someone else's NoteFlare on a shared computer: sign out, after a warning if changes would be lost. */}
+          <button
+            type="button"
+            className="-my-2 shrink-0 py-2 text-muted-foreground underline underline-offset-4 hover:text-foreground [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:py-3"
+            onClick={() => void notYou()}
+          >
+            {t('unlock.notYou')}
+          </button>
+        </span>
         <button
           type="button"
           className="-my-2 shrink-0 py-2 text-link underline-offset-4 hover:underline [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:py-3"

@@ -125,7 +125,8 @@ export const en = {
   'bk.bookmarksExported': 'Exported {n} bookmarks',
   'bk.noBookmarks': 'There are no bookmarks to export.',
   'bk.encTitle': "Encrypted backup",
-  'bk.encBody': "One file with your notes still encrypted. Restoring it needs the passphrase you use today. The trash and attached files are left out.",
+  'bk.encBody': "One file with your notes still encrypted. The trash and attached files are left out.",
+  'bk.encPassNote': "Restoring it needs the passphrase you use today.",
   'bk.encButton': "Download encrypted backup",
   'bk.restoreTitle': "Restore",
   'bk.restoreBody': "Add the notes from an encrypted backup. Notes you already have are skipped.",
@@ -1058,6 +1059,9 @@ export const en = {
   'start.installBody': "Open NoteFlare from your home screen or dock, even offline.",
   'start.family': "Invite family",
   'start.familyBody': "Make a shared notebook and add the people you share with.",
+  'unlock.notYou': "Not you? Sign out",
+  'unlock.notYouTitle': "Sign out of NoteFlare?",
+  'unlock.notYouBody': "This device's copy of the notes is removed. They stay safe on the server.",
 } as const
 
 export type MessageKey = keyof typeof en

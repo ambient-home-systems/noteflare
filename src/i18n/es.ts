@@ -127,7 +127,8 @@ export const es: Record<MessageKey, string> = {
   'bk.bookmarksExported': '{n} marcadores exportados',
   'bk.noBookmarks': 'No hay marcadores que exportar.',
   'bk.encTitle': 'Copia de seguridad cifrada',
-  'bk.encBody': 'Un archivo con tus notas aún cifradas. Restaurarlo necesita la frase de contraseña que usas hoy. La papelera y los archivos adjuntos quedan fuera.',
+  'bk.encBody': "Un archivo con tus notas aún cifradas. La papelera y los archivos adjuntos quedan fuera.",
+  'bk.encPassNote': "Restaurarlo necesita la frase de contraseña que usas hoy.",
   'bk.encButton': 'Descargar copia de seguridad cifrada',
   'bk.restoreTitle': 'Restaurar',
   'bk.restoreBody': 'Añade las notas de una copia de seguridad cifrada. Las notas que ya tienes se saltan.',
@@ -1060,4 +1061,7 @@ export const es: Record<MessageKey, string> = {
   'start.installBody': "Abre NoteFlare desde la pantalla de inicio o el dock, incluso sin conexión.",
   'start.family': "Invitar a la familia",
   'start.familyBody': "Crea un cuaderno compartido y añade a las personas.",
+  'unlock.notYou': "¿No eres tú? Cerrar sesión",
+  'unlock.notYouTitle': "¿Cerrar sesión en NoteFlare?",
+  'unlock.notYouBody': "Se borra la copia de las notas en este dispositivo. Siguen seguras en el servidor.",
 }

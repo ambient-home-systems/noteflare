@@ -127,7 +127,8 @@ export const fr: Record<MessageKey, string> = {
   'bk.bookmarksExported': '{n} favoris exportés',
   'bk.noBookmarks': 'Il n’y a aucun favori à exporter.',
   'bk.encTitle': 'Sauvegarde chiffrée',
-  'bk.encBody': 'Un fichier avec vos notes toujours chiffrées. Le restaurer exige la phrase secrète que vous utilisez aujourd’hui. La corbeille et les fichiers joints sont exclus.',
+  'bk.encBody': "Un fichier avec vos notes toujours chiffrées. La corbeille et les fichiers joints sont exclus.",
+  'bk.encPassNote': "Le restaurer exige la phrase secrète que vous utilisez aujourd’hui.",
   'bk.encButton': 'Télécharger la sauvegarde chiffrée',
   'bk.restoreTitle': 'Restaurer',
   'bk.restoreBody': 'Ajoute les notes d’une sauvegarde chiffrée. Les notes que vous avez déjà sont ignorées.',
@@ -1060,4 +1061,7 @@ export const fr: Record<MessageKey, string> = {
   'start.installBody': "Ouvrez NoteFlare depuis l'écran d'accueil ou le dock, même hors ligne.",
   'start.family': "Inviter la famille",
   'start.familyBody': "Créez un carnet partagé et ajoutez les personnes.",
+  'unlock.notYou': "Pas vous ? Se déconnecter",
+  'unlock.notYouTitle': "Se déconnecter de NoteFlare ?",
+  'unlock.notYouBody': "La copie des notes sur cet appareil est supprimée. Elles restent en sécurité sur le serveur.",
 }

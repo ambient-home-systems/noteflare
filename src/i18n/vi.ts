@@ -127,7 +127,8 @@ export const vi: Record<MessageKey, string> = {
   'bk.bookmarksExported': 'Đã xuất {n} dấu trang',
   'bk.noBookmarks': 'Không có dấu trang nào để xuất.',
   'bk.encTitle': "Bản sao lưu đã mã hoá",
-  'bk.encBody': "Một file chứa ghi chú vẫn ở dạng mã hoá. Khôi phục cần passphrase bạn đang dùng hôm nay. Không bao gồm thùng rác và file đính kèm.",
+  'bk.encBody': "Một file chứa ghi chú vẫn ở dạng mã hoá. Không bao gồm thùng rác và file đính kèm.",
+  'bk.encPassNote': "Khôi phục cần passphrase bạn đang dùng hôm nay.",
   'bk.encButton': "Tải bản sao lưu đã mã hoá",
   'bk.restoreTitle': "Khôi phục",
   'bk.restoreBody': "Thêm ghi chú từ một bản sao lưu đã mã hoá. Ghi chú bạn đã có sẽ được bỏ qua.",
@@ -1060,4 +1061,7 @@ export const vi: Record<MessageKey, string> = {
   'start.installBody': "Mở NoteFlare từ màn hình chính hoặc dock, kể cả khi ngoại tuyến.",
   'start.family': "Mời gia đình",
   'start.familyBody': "Tạo sổ ghi chú chung và thêm người cùng chia sẻ.",
+  'unlock.notYou': "Không phải bạn? Đăng xuất",
+  'unlock.notYouTitle': "Đăng xuất khỏi NoteFlare?",
+  'unlock.notYouBody': "Bản sao ghi chú trên thiết bị này bị xóa. Ghi chú vẫn an toàn trên máy chủ.",
 }

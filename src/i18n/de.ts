@@ -127,7 +127,8 @@ export const de: Record<MessageKey, string> = {
   'bk.bookmarksExported': '{n} Lesezeichen exportiert',
   'bk.noBookmarks': 'Es gibt keine Lesezeichen zum Exportieren.',
   'bk.encTitle': 'Verschlüsseltes Backup',
-  'bk.encBody': 'Eine Datei mit deinen Notizen weiterhin verschlüsselt. Zum Wiederherstellen brauchst du die Passphrase, die du heute benutzt. Papierkorb und angehängte Dateien sind nicht dabei.',
+  'bk.encBody': "Eine Datei mit deinen Notizen weiterhin verschlüsselt. Papierkorb und angehängte Dateien sind nicht dabei.",
+  'bk.encPassNote': "Zum Wiederherstellen brauchst du die Passphrase, die du heute benutzt.",
   'bk.encButton': 'Verschlüsseltes Backup herunterladen',
   'bk.restoreTitle': 'Wiederherstellen',
   'bk.restoreBody': 'Fügt die Notizen aus einem verschlüsselten Backup hinzu. Notizen, die du schon hast, werden übersprungen.',
@@ -1060,4 +1061,7 @@ export const de: Record<MessageKey, string> = {
   'start.installBody': "Öffne NoteFlare vom Home-Bildschirm oder Dock, auch offline.",
   'start.family': "Familie einladen",
   'start.familyBody': "Erstelle ein geteiltes Notizbuch und füge die Personen hinzu.",
+  'unlock.notYou': "Nicht du? Abmelden",
+  'unlock.notYouTitle': "Von NoteFlare abmelden?",
+  'unlock.notYouBody': "Die Kopie der Notizen auf diesem Gerät wird entfernt. Auf dem Server bleiben sie sicher.",
 }

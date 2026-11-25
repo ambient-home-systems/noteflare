@@ -124,7 +124,8 @@ export const pt: Record<MessageKey, string> = {
   'bk.bookmarksExported': '{n} favoritos exportados',
   'bk.noBookmarks': 'Não há favoritos para exportar.',
   'bk.encTitle': "Backup criptografado",
-  'bk.encBody': "Um único arquivo com suas notas ainda criptografadas. Restaurar exige a passphrase que você usa hoje. A lixeira e os arquivos anexados ficam de fora.",
+  'bk.encBody': "Um único arquivo com suas notas ainda criptografadas. A lixeira e os arquivos anexados ficam de fora.",
+  'bk.encPassNote': "Restaurar exige a passphrase que você usa hoje.",
   'bk.encButton': "Baixar backup criptografado",
   'bk.restoreTitle': "Restaurar",
   'bk.restoreBody': "Adiciona as notas de um backup criptografado. Notas que você já tem são ignoradas.",
@@ -1060,4 +1061,7 @@ export const pt: Record<MessageKey, string> = {
   'start.installBody': "Abra o NoteFlare na tela inicial ou no dock, mesmo offline.",
   'start.family': "Convidar a família",
   'start.familyBody': "Crie um caderno compartilhado e adicione as pessoas.",
+  'unlock.notYou': "Não é você? Sair",
+  'unlock.notYouTitle': "Sair do NoteFlare?",
+  'unlock.notYouBody': "A cópia das notas neste dispositivo é removida. Elas continuam seguras no servidor.",
 }

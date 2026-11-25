@@ -58,14 +58,13 @@ export function ProtectedUnlockDialog({ open, onOpenChange, onOpened }: { open: 
           <DialogDescription>{t('pr.openLead')}</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-3">
-          <label htmlFor={`${ids}-pass`} className="sr-only">
+          <label htmlFor={`${ids}-pass`} className="-mb-1.5 text-sm font-medium">
             {t('pr.passphrase')}
           </label>
           <PassphraseInput
             id={`${ids}-pass`}
             autoFocus
             autoComplete="current-password"
-            placeholder={t('pr.passphrase')}
             value={pass}
             aria-invalid={!!error || undefined}
             onChange={(e) => (setPass(e.target.value), setError(null))}
