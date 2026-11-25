@@ -935,4 +935,6 @@ export const vi: Record<MessageKey, string> = {
   'sp.notAllowed': "Hãy nhờ người quản lý NoteFlare thêm {email}.",
   'sp.notSetUp': "{email} chưa mở NoteFlare. Nhờ họ mở {host} và tạo cụm mật khẩu, rồi thêm họ ở đây.",
   'common.retry': "Thử lại",
+  'ed.crashed': "Đã xảy ra lỗi với ghi chú này. Nội dung của bạn đã được lưu.",
+  'ed.reopen': "Mở lại",
 }

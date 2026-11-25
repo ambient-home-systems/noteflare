@@ -18,6 +18,7 @@ import { NoteCard, type ReorderHandlers } from './NoteCard'
 import { cardProps, MAX_REVEAL, stableHandlers, type BoardState, type CardHandlers } from '@/lib/cardProps'
 import { neighbourId, reorderPosition } from '@/lib/reorder'
 import { NoteEditor } from './NoteEditor'
+import { EditorBoundary } from './EditorBoundary'
 import { LabelMenu } from './LabelMenu'
 import { bulkLabelChanges, commonLabels, labelChoices, renameLabelChanges, resolveLabel, restoreLabelChanges, undoLabelChanges } from '@/lib/bulkLabels'
 import { RenameLabelDialog } from './RenameLabelDialog'
@@ -1076,6 +1077,27 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     flush(n.id)
   }
 
+  /** The newest text in the editor, kept outside it so a failure inside it can't lose it. */
+  const editorDraft = useRef<Note | null>(null)
+  /**
+   * The editor failed while rendering (EditorBoundary): keep what was typed, close it, and offer to open
+   * the note again. A new note that was never saved is saved now, unless it's empty.
+   */
+  const editorCrashed = () => {
+    const d = editorDraft.current
+    editorDraft.current = null
+    setEditing(null)
+    if (!d) return
+    if (!readOnly && !isEmptyNote(d)) {
+      upsert(d)
+      flush(d.id)
+    }
+    toast.error(t('ed.crashed'), {
+      duration: 10000,
+      action: { label: t('ed.reopen'), onClick: () => setEditing(byIdRef.current.get(d.id) ?? d) },
+    })
+  }
+
   const go = (v: View) => {
     if (sameView(v, view)) return
     setSelected(null)
@@ -1588,8 +1610,10 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         }}
       />
 
+      <EditorBoundary resetKey={editing?.id ?? null} onError={editorCrashed}>
       <NoteEditor
         note={editing}
+        draftSink={editorDraft}
         transitionName={editing ? (isNewDraft ? 'composer' : vtName(editing.id)) : undefined}
         allLabels={allLabels}
         categories={cats}
@@ -1611,6 +1635,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             : null
         }
       />
+      </EditorBoundary>
       <BookmarkDialog
         mode={bmDialog}
         items={store.items}

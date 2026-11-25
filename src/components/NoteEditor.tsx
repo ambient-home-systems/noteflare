@@ -55,6 +55,8 @@ interface Props {
   conflictCopy?: (title: string, body: string) => void
   /** Edited live with the other apps that have the note open: others in a shared notebook, or your other devices (see src/lib/live). */
   live?: Omit<LiveTarget, 'current'> | null
+  /** Always holds the newest draft, so the notebook can keep it if the editor fails (EditorBoundary). */
+  draftSink?: { current: Note | null }
 }
 
 /**
@@ -64,7 +66,7 @@ interface Props {
  */
 const opensInPreview = (note: Note | null) => !!note?.body && note.version > 0
 
-export function NoteEditor({ note, transitionName, allLabels, categories, onCreateCategory, saveState, onSave, onClose, onDeleteForever, onCopy, current, conflictCopy, live: liveTarget }: Props) {
+export function NoteEditor({ note, transitionName, allLabels, categories, onCreateCategory, saveState, onSave, onClose, onDeleteForever, onCopy, current, conflictCopy, live: liveTarget, draftSink }: Props) {
   const { t } = useI18n()
   const [draft, setDraft] = useState<Note | null>(note)
   const [previewState, setPreview] = useState(() => opensInPreview(note))
@@ -109,6 +111,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   // The newest draft, for work that finishes after an await (uploads).
   const draftRef = useRef<Note | null>(note)
   draftRef.current = draft
+  if (draftSink) draftSink.current = draft
 
   const live = useLiveNote({
     target: liveTarget ? { ...liveTarget, current } : null,
@@ -284,6 +287,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
     const next = { ...prev, ...patch, updatedAt: Date.now() }
     if (contentChanged(prev, next)) delete next.importedUpdatedAt
     draftRef.current = next
+    if (draftSink) draftSink.current = next
     setDraft(next)
     // Live: the text goes through the note's live document; what's saved depends on who saves the text back.
     if (patch.title !== undefined) live.edit('title', next.title)

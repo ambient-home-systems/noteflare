@@ -933,6 +933,8 @@ export const en = {
   'sp.notAllowed': "Ask the person who runs NoteFlare to add {email}.",
   'sp.notSetUp': "{email} hasn't opened NoteFlare yet. Ask them to open {host} and create their passphrase, then add them here.",
   'common.retry': "Try again",
+  'ed.crashed': "Something went wrong with this note. Your text was saved.",
+  'ed.reopen': "Reopen",
 } as const
 
 export type MessageKey = keyof typeof en

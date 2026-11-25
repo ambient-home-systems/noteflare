@@ -935,4 +935,6 @@ export const pt: Record<MessageKey, string> = {
   'sp.notAllowed': "Peça a quem administra o NoteFlare para adicionar {email}.",
   'sp.notSetUp': "{email} ainda não abriu o NoteFlare. Peça para abrir {host} e criar a frase-senha, depois adicione aqui.",
   'common.retry': "Tentar de novo",
+  'ed.crashed': "Algo deu errado com esta nota. Seu texto foi salvo.",
+  'ed.reopen': "Reabrir",
 }
