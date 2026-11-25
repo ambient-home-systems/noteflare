@@ -1164,6 +1164,14 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       <CategorySidebar {...categoryNav} />
       <LabelsNav labels={scopedLabels} active={view.kind === 'label' ? view.label : null} onLabel={pickLabel} />
       <BinsNav active={place} counts={{ archive: counts.archive, trash: counts.trash }} onPlace={goPlace} />
+      {/* The drawer (phones): Lock now at its foot, as the header has no room for it. */}
+      {!withNew && (
+        <div className="mt-4 border-t pt-4">
+          <Button variant="ghost" className="w-full justify-start gap-2.5 px-2" onClick={() => (setDrawerOpen(false), transition(lock))}>
+            <Lock /> {t('nb.lockNow')}
+          </Button>
+        </div>
+      )}
     </>
   )
   /** The menu button: the sidebar on wide screens, the drawer on narrower ones. */
