@@ -7,6 +7,8 @@
 import { MAX_BOOKMARK_URL, type BookmarkFields } from './crypto'
 import { BOOKMARK_KIND, isBookmark } from './kinds'
 import { emptyNote, type Note } from './noteModel'
+import { matcher } from './search'
+import type { Categories } from './categories'
 
 export { BOOKMARK_KIND, isBookmark }
 export const MAX_DESCRIPTION = 2000
@@ -85,12 +87,9 @@ export function hostOf(url: string): string {
   }
 }
 
-/** Whether a bookmark matches a search: title, link, description, notes and tags. */
-export function bookmarkMatches(n: Note, query: string): boolean {
-  const q = query.trim().toLocaleLowerCase()
-  if (!q) return true
-  const b = n.bookmark
-  return `${n.title}\n${b?.url ?? ''}\n${b?.description ?? ''}\n${b?.siteName ?? ''}\n${n.body}\n${n.labels.join(' ')}`.toLocaleLowerCase().includes(q)
+/** Whether a bookmark matches a search: title, link, site, description, notes, labels and folder, accents ignored. */
+export function bookmarkMatches(n: Note, query: string, cats: Pick<Categories, 'byId' | 'parentOf'> | null = null): boolean {
+  return matcher(query, cats)(n)
 }
 
 export interface BookmarkInput {
@@ -141,9 +140,10 @@ export type BookmarkFilter = 'all' | 'unread' | 'archived'
  */
 export function filterBookmarks(
   items: Iterable<Note>,
-  opts: { filter: BookmarkFilter; tag?: string; site?: string; query?: string; inScope?: (n: Note) => boolean },
+  opts: { filter: BookmarkFilter; tag?: string; site?: string; query?: string; inScope?: (n: Note) => boolean; categories?: Pick<Categories, 'byId' | 'parentOf'> },
 ): Note[] {
   const out: Note[] = []
+  const matches = matcher(opts.query ?? '', opts.categories ?? null)
   for (const n of items) {
     if (!isBookmark(n) || n.trashedAt || !n.bookmark) continue
     if (opts.inScope && !opts.inScope(n)) continue
@@ -151,7 +151,7 @@ export function filterBookmarks(
     if (opts.filter === 'unread' && !n.bookmark.unread) continue
     if (opts.tag && !n.labels.includes(opts.tag)) continue
     if (opts.site && hostOf(n.bookmark.url) !== opts.site) continue
-    if (opts.query && !bookmarkMatches(n, opts.query)) continue
+    if (opts.query && !matches(n)) continue
     out.push(n)
   }
   return out.sort((a, b) => b.position - a.position || b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1))

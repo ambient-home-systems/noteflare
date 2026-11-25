@@ -96,9 +96,7 @@ export const en = {
   'unlock.offlineHint': "You're offline. Unlock to read and edit the copy on this device; changes sync when you're back online.",
   'unlock.recoverOffline': 'Recovering with a code needs a connection, because the new passphrase is saved on the server.',
 
-  'nb.searchLabel': 'Search your notes',
   'nb.searchPlaceholder': 'Search notes',
-  'bm.searchLabel': 'Search your bookmarks',
   'bm.searchPlaceholder': 'Search bookmarks',
   'nb.clearSearch': 'Clear search',
   'nb.lightTheme': 'Light theme',
@@ -200,7 +198,7 @@ export const en = {
   'nb.emptyArchive': 'Notes you archive show up here.',
   'nb.emptyTrash': 'Trash is empty',
   'nb.emptyLabel': 'No notes with this label yet',
-  'nb.emptySearchBody': 'Search looks at titles, text and labels in this view only.',
+  'nb.emptySearchBody': "Search looks at titles, text, labels and folder names, here and in Bookmarks and the Archive. Accents don't matter.",
   'nb.emptyTrashBody': 'Notes you delete stay here for 30 days.',
   'nb.emptyArchiveTitle': 'No archived notes',
   'nb.emptyLabelBody': 'New notes you write here get this label.',
@@ -940,6 +938,16 @@ export const en = {
   'route.missingNotebook': "That notebook isn't one you can open, so here are your notes.",
   'ed.clickHint': "Click the text to edit",
   'ed.tapHint': "Tap the text to edit",
+  'nb.searchIn': "Search {name}",
+  'nb.searchMedia': "Search images and files",
+  'nb.searchArchive': "Search the archive",
+  'nb.searchTrash': "Search the trash",
+  'nb.emptySearchArchive': "{n} archived notes match it. Look in the Archive.",
+  'nb.showArchive': "Look in the Archive",
+  'search.groupNotes': "Notes ({n})",
+  'search.groupBookmarks': "Bookmarks ({n})",
+  'search.groupArchive': "In Archive ({n})",
+  'nb.emptySearchArchiveOne': "An archived note matches it. Look in the Archive.",
 } as const
 
 export type MessageKey = keyof typeof en

@@ -99,7 +99,7 @@ export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit
   const order: BookmarkOrder | undefined = onReorder && onMove ? { dragId, overId, setDrag, setOver, onReorder, onMove } : undefined
   const tools = useBookmarkTools(bookmarks, onChange, setReading)
   const tags = useMemo(() => [...new Set(bookmarks.filter((b) => !b.archived || filter === 'archived').flatMap((b) => b.labels))].sort((a, b) => a.localeCompare(b)), [bookmarks, filter])
-  const shown = useMemo(() => filterBookmarks(bookmarks, { filter, tag, site, query }), [bookmarks, filter, tag, site, query])
+  const shown = useMemo(() => filterBookmarks(bookmarks, { filter, tag, site, query, categories }), [bookmarks, filter, tag, site, query, categories])
   useEffect(() => onShown?.(shown), [shown]) // eslint-disable-line react-hooks/exhaustive-deps
   const unread = useMemo(() => bookmarks.filter((b) => !b.archived && b.bookmark?.unread).length, [bookmarks])
   const archived = useMemo(() => bookmarks.filter((b) => b.archived).length, [bookmarks])

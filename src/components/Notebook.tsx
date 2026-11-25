@@ -61,7 +61,7 @@ import { CategorySidebar } from './CategoryNav'
 import { CategoryDialog, type CategoryDialogMode, type CategoryValues } from './CategoryDialog'
 import { CategoryMenu } from './CategoryMenu'
 import { Bookmarks } from './Bookmarks'
-import type { BookmarkFilter } from '@/lib/bookmarks'
+import { hostOf, type BookmarkFilter } from '@/lib/bookmarks'
 import { BookmarkDialog, type BookmarkDialogMode } from './BookmarkDialog'
 import { CaptureDialog } from './CaptureDialog'
 import { EmptyState } from './EmptyState'
@@ -69,6 +69,7 @@ import { isBookmark, isCategory, isFiled, isNote } from '@/lib/kinds'
 import { copyBookmarkFiles, hasBookmarkFiles } from '@/lib/bookmarkSave'
 import { keepUsedAttachments } from '@/lib/keepAttachments'
 import { useReminderAlerts, withReminders } from '@/lib/reminders'
+import { matcher } from '@/lib/search'
 import { historyMode, pageTitle, parseRoute, PROTECTED_SEGMENT, routePath, stripBase, type Route, type SettingsTab } from '@/lib/router'
 
 type View = { kind: 'notes' } | { kind: 'archive' } | { kind: 'trash' } | { kind: 'label'; label: string } | { kind: 'images' } | { kind: 'reminders' } | { kind: 'bookmarks' }
@@ -87,6 +88,9 @@ const BASE = import.meta.env.BASE_URL
 const here = () => location.pathname + location.search
 
 const byPosition = (a: Note, b: Note) => b.position - a.position
+/** Search results from other places: how many show before "Bookmarks (n) →" takes you there. */
+const GROUP_MAX = 8
+const GROUP_LABEL = { notes: 'search.groupNotes', bookmarks: 'search.groupBookmarks', archive: 'search.groupArchive' } as const
 const sameView = (a: View, b: View) => a.kind === b.kind && (a.kind !== 'label' || a.label === (b as typeof a).label)
 const LAYOUT_KEY = 'noteflare:layout'
 type Layout = 'grid' | 'list'
@@ -335,13 +339,10 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   )
   const showLibrary = attachmentsState.enabled || library.images.length + library.files.length > 0
 
+  // Search ignores accents and case, and looks in titles, text, labels and folder names (src/lib/search.ts).
+  const matches = useMemo(() => matcher(appliedQuery, cats), [appliedQuery, cats])
   const visible = useMemo(() => {
-    const q = appliedQuery.trim().toLocaleLowerCase()
-    if (view.kind === 'reminders') {
-      return withReminders(scoped).filter(
-        (n) => !q || `${n.title}\n${n.body}\n${n.labels.join(' ')}`.toLocaleLowerCase().includes(q),
-      )
-    }
+    if (view.kind === 'reminders') return withReminders(scoped).filter(matches)
     return (view.kind === 'trash' ? trashed : scoped)
       .filter((n) => {
         switch (view.kind) {
@@ -353,9 +354,32 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           case 'bookmarks': return false
         }
       })
-      .filter((n) => !q || `${n.title}\n${n.body}\n${n.labels.join(' ')}`.toLocaleLowerCase().includes(q))
+      .filter(matches)
       .sort(byPosition)
-  }, [store.notes, scoped, trashed, view, appliedQuery])
+  }, [scoped, trashed, view, matches])
+
+  /**
+   * A search also looks in the places next to this one, shown after its own results: notes (from
+   * Bookmarks and the Archive), bookmarks, and the archive. Never the trash, and never another notebook:
+   * Protected's notes only ever show inside Protected.
+   */
+  const searchGroups = useMemo(() => {
+    if (!appliedQuery.trim() || view.kind === 'trash') return []
+    const groups: { place: 'notes' | 'bookmarks' | 'archive'; items: Note[] }[] = []
+    if (view.kind !== 'notes' && view.kind !== 'label')
+      groups.push({ place: 'notes', items: scoped.filter((n) => !n.trashedAt && !n.archived && matches(n)).sort(byPosition) })
+    if (view.kind !== 'bookmarks')
+      groups.push({ place: 'bookmarks', items: scopedBookmarks.filter((b) => !b.archived && matches(b)).sort(byPosition) })
+    if (view.kind !== 'archive')
+      groups.push({ place: 'archive', items: scoped.filter((n) => !n.trashedAt && n.archived && matches(n)).sort(byPosition) })
+    return groups.filter((g) => g.items.length)
+  }, [appliedQuery, view.kind, scoped, scopedBookmarks, matches])
+  const archiveHits = searchGroups.find((g) => g.place === 'archive')?.items.length ?? 0
+  /** Jump to another place's results, keeping the search. */
+  const showGroup = (place: 'notes' | 'bookmarks' | 'archive') => {
+    if (place === 'bookmarks') setBmFilter('all')
+    go({ kind: place })
+  }
 
   const pinned = view.kind === 'trash' || view.kind === 'reminders' ? [] : visible.filter((n) => n.pinned)
   const others = view.kind === 'trash' || view.kind === 'reminders' ? visible : visible.filter((n) => !n.pinned)
@@ -1278,6 +1302,21 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     toast(t('route.missingFolder'))
   }, [store.loading, scope, cats, spaceId, activeSpace]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The search box says what it searches: the place, or the notebook you're in.
+  const searchPlaceholder = activeName
+    ? t('nb.searchIn', { name: activeName })
+    : inProtected
+      ? t('nb.searchIn', { name: t('pr.title') })
+      : view.kind === 'bookmarks'
+        ? t('bm.searchPlaceholder')
+        : view.kind === 'images'
+          ? t('nb.searchMedia')
+          : view.kind === 'archive'
+            ? t('nb.searchArchive')
+            : view.kind === 'trash'
+              ? t('nb.searchTrash')
+              : t('nb.searchPlaceholder')
+
   const showLabelRow = (view.kind === 'notes' || view.kind === 'label') && scopedLabels.length > 0
   // The page title: where you are, and the category it's narrowed to.
   const placeTitle =
@@ -1439,7 +1478,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           </a>
 
           <label className="relative mx-auto flex max-w-xl flex-1 items-center">
-            <span className="sr-only">{bookmarkView ? t('bm.searchLabel') : t('nb.searchLabel')}</span>
+            <span className="sr-only">{searchPlaceholder}</span>
             <Search className="pointer-events-none absolute left-3.5 size-4 text-muted-foreground" />
             <input
               ref={searchRef}
@@ -1448,7 +1487,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => e.key === 'Escape' && (setQuery(''), e.currentTarget.blur())}
-              placeholder={bookmarkView ? t('bm.searchPlaceholder') : t('nb.searchPlaceholder')}
+              placeholder={searchPlaceholder}
               // The field's edge is --input, 3:1 against the header in both themes (scripts/contrast.mjs).
               className="h-10 w-full rounded-full border border-input bg-surface pr-9 [@media(pointer:coarse)]:h-11 pl-10 text-sm outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground focus:border-ring focus:shadow-[0_0_0_1px_var(--ring)] [&::-webkit-search-cancel-button]:hidden"
             />
@@ -1678,6 +1717,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             onClearSearch={() => setQuery('')}
             space={inProtected ? t('pr.empty') : activeName && t('sp.emptyNotes', { name: activeName })}
             readOnly={readOnly}
+            archiveHits={archiveHits}
+            onShowArchive={() => showGroup('archive')}
           />
         ) : (
           <>
@@ -1697,6 +1738,34 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             )}
           </>
         )}
+        {!store.loading &&
+          searchGroups.map((g) => (
+            <section key={g.place} className={cn('mb-8', layout === 'list' && 'mx-auto max-w-2xl')} aria-label={t(GROUP_LABEL[g.place], { n: g.items.length })}>
+              <h2 className="mb-3 px-1">
+                <button type="button" className="text-sm font-medium text-link underline-offset-4 hover:underline" onClick={() => showGroup(g.place)}>
+                  {t(GROUP_LABEL[g.place], { n: g.items.length })} →
+                </button>
+              </h2>
+              {g.place === 'bookmarks' ? (
+                <ul className="grid gap-1">
+                  {g.items.slice(0, GROUP_MAX).map((b) => (
+                    <li key={b.id}>
+                      <button type="button" className="flex w-full min-w-0 items-baseline gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-accent" onClick={() => setBmDialog({ kind: 'edit', id: b.id })}>
+                        <span className="truncate text-sm font-medium">{b.title || b.bookmark?.url}</span>
+                        <span className="shrink-0 truncate text-xs text-muted-foreground">{b.bookmark?.siteName || (b.bookmark?.url ? hostOf(b.bookmark.url) : '')}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className={layout === 'list' ? 'grid gap-3' : 'masonry'}>
+                  {g.items.slice(0, GROUP_MAX).map((n, i) => (
+                    <NoteCard key={n.id} {...cardProps(n, MAX_REVEAL + i, board, cardHandlers)} />
+                  ))}
+                </div>
+              )}
+            </section>
+          ))}
       </main>
       </div>
 
@@ -1983,9 +2052,14 @@ function Empty({
   onClearSearch,
   space,
   readOnly,
+  archiveHits = 0,
+  onShowArchive,
 }: {
   view: View
   query: string
+  /** Notes in the Archive that match the search. */
+  archiveHits?: number
+  onShowArchive?: () => void
   onNew: () => void
   /** Where a note can be written: make one titled with the search. */
   onCreateTitled?: () => void
@@ -1996,7 +2070,16 @@ function Empty({
   const { t } = useI18n()
   if (query)
     return (
-      <EmptyState icon={<SearchX />} title={t('nb.emptySearch', { q: query })} body={t('nb.emptySearchBody')}>
+      <EmptyState
+        icon={<SearchX />}
+        title={t('nb.emptySearch', { q: query.trim() })}
+        body={archiveHits && view.kind !== 'archive' ? (archiveHits === 1 ? t('nb.emptySearchArchiveOne') : t('nb.emptySearchArchive', { n: archiveHits })) : t('nb.emptySearchBody')}
+      >
+        {archiveHits > 0 && view.kind !== 'archive' && onShowArchive && (
+          <Button onClick={onShowArchive}>
+            <Archive /> {t('nb.showArchive')}
+          </Button>
+        )}
         {onCreateTitled && !readOnly && (
           <Button onClick={onCreateTitled} className="max-w-full">
             <Plus /> <span className="truncate">{t('nb.createTitled', { q: query.trim() })}</span>
