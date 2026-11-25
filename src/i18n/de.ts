@@ -1053,4 +1053,7 @@ export const de: Record<MessageKey, string> = {
   'nb.newChecklist': "Neue Checkliste",
   'nb.newWithImage': "Neue Notiz mit Bild oder Datei",
   'bm.addLinkBar': "Link hinzufügen …",
+  'bm.iosGet': "Kurzbefehl laden",
+  'bm.iosGetBody': "Tippe auf „Kurzbefehl hinzufügen“ und teile dann einen Link über Safaris Teilen-Taste damit.",
+  'bm.iosBuild': "Selbst erstellen",
 }

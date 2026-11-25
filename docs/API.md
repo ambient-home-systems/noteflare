@@ -195,7 +195,7 @@ never sent automatically by browsers, so this is safe).
 |---|---|---|---|
 | GET | `/health` | none | `{ "ok": true, "api": "v1", "version": "0.1.0" }` |
 | GET | `/openapi.json` | none | OpenAPI 3.1 description |
-| GET | `/me` | read | `{ email, hasVault, auth, scope, attachments, maxUploadBytes }` |
+| GET | `/me` | read | `{ email, hasVault, auth, scope, attachments, maxUploadBytes, shareOrigin?, iosShortcutUrl? }` |
 | GET | `/version` | read | `{ version, checkEnabled, latest, updateAvailable, checkedAt }`: this server's version and the newest release (`?refresh=1` skips the 6-hour cache) |
 | GET | `/vault` | read | KDF parameters and wrapped data key (needed to unlock) |
 | GET | `/notes?since=<ms>` | read | Notes with `updatedAt > since`, oldest first; `since=0` returns all. Optional `limit` (1–1000) and `after=<id>` page through them (see Syncing) |

@@ -1053,4 +1053,7 @@ export const fr: Record<MessageKey, string> = {
   'nb.newChecklist': "Nouvelle liste de tâches",
   'nb.newWithImage': "Nouvelle note avec une image ou un fichier",
   'bm.addLinkBar': "Ajouter un lien…",
+  'bm.iosGet': "Obtenir le raccourci",
+  'bm.iosGetBody': "Touchez Ajouter le raccourci, puis partagez un lien avec lui depuis le bouton Partager de Safari.",
+  'bm.iosBuild': "Le créer vous-même",
 }

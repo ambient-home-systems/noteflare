@@ -1053,4 +1053,7 @@ export const es: Record<MessageKey, string> = {
   'nb.newChecklist': "Nueva lista de tareas",
   'nb.newWithImage': "Nueva nota con imagen o archivo",
   'bm.addLinkBar': "Añadir un enlace…",
+  'bm.iosGet': "Obtener el atajo",
+  'bm.iosGetBody': "Toca Añadir atajo y luego comparte cualquier enlace con él desde el botón Compartir de Safari.",
+  'bm.iosBuild': "Créalo tú mismo",
 }

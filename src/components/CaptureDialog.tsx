@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react'
-import { BookmarkPlus, Copy } from 'lucide-react'
+import { BookmarkPlus, Copy, Download } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useI18n } from '@/i18n'
-import { bookmarkletCode } from '@/lib/bookmarks'
+import { bookmarkletCode, iosShortcutUrl } from '@/lib/bookmarks'
 
 /** How to save links from a browser, Android's share sheet and an iOS Shortcut. */
 export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -13,6 +13,7 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
   /** What the iPhone shortcut opens, followed by the shared link (encoded). */
   const address = `${app}?bookmark=`
   const code = bookmarkletCode(app)
+  const shortcut = iosShortcutUrl()
   const link = useRef<HTMLAnchorElement>(null)
   // React won't render a javascript: href (rightly, for content); this one is ours, so it's set by hand.
   useEffect(() => {
@@ -60,6 +61,20 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
 
         <section className="grid gap-2">
           <h3 className="text-sm font-semibold">{t('bm.iosTitle')}</h3>
+          {/* The owner made the Shortcut once and shared it (IOS_SHORTCUT_URL): one button, one line (BM-02). */}
+          {shortcut && (
+            <>
+              <Button asChild className="w-fit">
+                <a href={shortcut} target="_blank" rel="noreferrer">
+                  <Download /> {t('bm.iosGet')}
+                </a>
+              </Button>
+              <p className="text-sm text-muted-foreground">{t('bm.iosGetBody')}</p>
+            </>
+          )}
+          <details open={!shortcut} className="group grid gap-2">
+            <summary className="cursor-pointer text-sm font-medium text-link">{t('bm.iosBuild')}</summary>
+            <div className="mt-2 grid gap-2">
           <ol className="grid list-decimal gap-1.5 pl-5 text-sm text-muted-foreground">
             <li>{t('bm.ios1')}</li>
             <li>{t('bm.ios2')}</li>
@@ -89,6 +104,8 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
               <li className="rounded-lg bg-background px-3 py-2 shadow-xs">{t('bm.iosRow4')}</li>
             </ol>
           </div>
+            </div>
+          </details>
           <p className="text-sm text-muted-foreground">{t('bm.iosUse')}</p>
           <p className="text-xs text-muted-foreground">{t('bm.iosNote')}</p>
         </section>

@@ -2,7 +2,7 @@ import { Hono, type Context, type Next } from 'hono'
 import { cors } from 'hono/cors'
 import { adminList, getAccessUser, isAccessMissing, isAdmin, isAllowed, LOCAL_HOSTS, type AccessEnv } from './auth'
 import { addPerson, listPeople, removePerson } from './people'
-import { d1Settings, isUnset, needsSetup, resolveAccess, runSetup, SetupError, TOKEN_URL } from './setup'
+import { d1Settings, iosShortcutUrl, isUnset, needsSetup, resolveAccess, runSetup, SetupError, TOKEN_URL } from './setup'
 import { generateToken, hashToken, toApiToken, tokenPrefix, verifyToken, type TokenRow } from './tokens'
 import { openApiSpec } from './openapi'
 import { backupKey, isBackupDate, listBackups, runScheduledBackups, toNote, toVault, type NoteRow, type VaultRow } from './backups'
@@ -81,6 +81,8 @@ interface Env extends AccessEnv, UpdateEnv, push.PushEnv {
    * are served on this deployment's own host, as before.
    */
   SHARE_HOST?: string
+  /** An iCloud Shortcuts link (https://www.icloud.com/shortcuts/…) the iPhone capture section offers. */
+  IOS_SHORTCUT_URL?: string
   /** Per-IP limit on the public link routes. */
   SHARE_LIMITER?: RateLimiter
   /** Per-IP limit on push subscriptions and the reminder schedule. */
@@ -200,6 +202,7 @@ api.get('/me', async (c) => {
     attachments: !!c.env.ATTACHMENTS,
     maxUploadBytes: maxUploadBytes(c.env.MAX_UPLOAD_MB),
     ...(c.env.SHARE_HOST && { shareOrigin: `https://${c.env.SHARE_HOST}` }),
+    ...(iosShortcutUrl(c.env.IOS_SHORTCUT_URL) && { iosShortcutUrl: iosShortcutUrl(c.env.IOS_SHORTCUT_URL) }),
   }
   if (c.get('via') !== 'session') return c.json(me)
   // The web app only: whether Settings → People is yours to manage, and whether anyone manages it.

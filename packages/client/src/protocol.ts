@@ -87,6 +87,8 @@ export interface MeResponse {
   maxUploadBytes: number
   /** Where public links point (`https://<SHARE_HOST>`); absent when links use this origin. */
   shareOrigin?: string
+  /** An iCloud link to the owner's ready-made iPhone Shortcut for saving links (IOS_SHORTCUT_URL); absent when unset. */
+  iosShortcutUrl?: string
 }
 
 // ---------------------------------------------------------------- API tokens

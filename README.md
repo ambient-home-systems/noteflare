@@ -114,6 +114,16 @@ bun run deploy
 
 Then choose **Turn on notifications** in a reminder's menu on each device. Pushes carry no content: the notification says "NoteFlare reminder", and the app shows which note once you open it. A cron trigger runs every minute to send them; without the secrets it does nothing.
 
+## iPhone Shortcut (optional)
+
+Family members on iPhone save links with a Shortcut. Build it once and share it, so they don't each build it:
+
+1. On your iPhone, open NoteFlare → Bookmarks → ⋯ → **Save links from anywhere** and follow **Build it yourself**.
+2. In Shortcuts, long-press the shortcut → **Share** → **Copy iCloud Link** (Apple may ask to allow sharing). The link looks like `https://www.icloud.com/shortcuts/…`; the app's address is inside the shortcut, so anyone who adds it saves to this NoteFlare.
+3. Set `IOS_SHORTCUT_URL` to that link under `vars` in `wrangler.jsonc` (or as a variable in the Cloudflare dashboard) and deploy.
+
+The iPhone section then shows one **Get the Shortcut** button, with the steps folded under "Build it yourself".
+
 ## Changes in this copy
 
 Add a line here for each feature or change, so it's clear what differs from the base version (0.10.0).

@@ -1053,4 +1053,7 @@ export const vi: Record<MessageKey, string> = {
   'nb.newChecklist': "Danh sách việc mới",
   'nb.newWithImage': "Ghi chú mới có ảnh hoặc tệp",
   'bm.addLinkBar': "Thêm liên kết…",
+  'bm.iosGet': "Tải phím tắt",
+  'bm.iosGetBody': "Chạm Thêm phím tắt, rồi chia sẻ liên kết bằng nút Chia sẻ của Safari.",
+  'bm.iosBuild': "Tự tạo",
 }

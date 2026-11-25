@@ -1051,6 +1051,9 @@ export const en = {
   'nb.newChecklist': "New checklist",
   'nb.newWithImage': "New note with a picture or file",
   'bm.addLinkBar': "Add a link…",
+  'bm.iosGet': "Get the Shortcut",
+  'bm.iosGetBody': "Tap Add Shortcut, then share any link to it from Safari's Share button.",
+  'bm.iosBuild': "Build it yourself",
 } as const
 
 export type MessageKey = keyof typeof en

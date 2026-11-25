@@ -10,6 +10,7 @@ import { AUTO_LOCK_KEY, autoLockMs, readAutoLock, saveAutoLock, type AutoLockMin
 import { createVault, newPasskeySalt, newRecoveryCode as wrapForNewCode, rewrapVault, unlockWithPasskey as unwrapWithPasskey, unlockWithPassphrase, unlockWithRecovery, wrapDekForPasskey, WrongSecretError } from './crypto'
 import { createPasskey, getPasskeySecret, passkeysSupported } from './passkeys'
 import { setShareOrigin } from './share'
+import { setIosShortcutUrl } from './bookmarks'
 import { deleteSpaceStores } from './sync/spaces'
 
 /** The on-device database of protected notes (protected.tsx). */
@@ -139,6 +140,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
         setAttachments(!!me.attachments)
         if (Number.isSafeInteger(me.maxUploadBytes) && me.maxUploadBytes > 0) setMaxUploadBytes(me.maxUploadBytes)
         setShareOrigin(me.shareOrigin)
+        setIosShortcutUrl(me.iosShortcutUrl)
         if (!me.hasVault) return setStatus('setup')
         await keepRecord(await api.getVault())
         // The demo opens unlocked; its passphrase is shown in the banner for Lock / unlock.
