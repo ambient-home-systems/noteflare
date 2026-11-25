@@ -30,7 +30,7 @@ Served at `notes.mallownetwork.com` behind Cloudflare Access. One Worker, one D1
 - 🔀 **Multi-device sync**: a note open on two of your devices is edited live on both. Edits made apart merge line by line, and only a true clash becomes a separate copy. Changes show up on other open devices right away.
 - 🗝️ **Recovery code and passkeys**: unlock with Face ID, Touch ID, Windows Hello or a security key; change the passphrase without re-encrypting.
 - 🔗 **Share by link**: a read-only snapshot of a note, or a file (or an image in a note) with an expiry, a download limit, a password and a message. Links are encrypted with a key that lives only in the link (or comes from the password) and are served on their own hostname. A Shared links screen shows views and downloads.
-- 🔒 **Auto-lock** after 15 minutes idle, or with one click.
+- 🔒 **Auto-lock** after 15 minutes idle (1 to 60, in Settings), or with one click.
 - 🌗 **Light and dark, grid or list**, keyboard shortcuts (`?`), reduced-motion support, six UI languages.
 - 🔌 **API, SDK and CLI**: personal access tokens, a stable `/api/v1` with an OpenAPI spec, a TypeScript SDK that handles the encryption, and a CLI with an MCP server.
 
@@ -86,7 +86,7 @@ Anyone who can push to `main` or start a workflow in this repository can deploy,
 
 Encrypted attachments and the daily encrypted backup need R2. `wrangler.jsonc` binds the bucket `noteflare-attachments` as `ATTACHMENTS`; the first deploy creates it. R2 must be enabled on the Cloudflare account first (free for the first 10 GB, but it asks for a payment method). Without the binding, uploads are off and existing images show "Image storage is off".
 
-Backups are written by the daily cron to `backups/<email>/<date>.json` in the same bucket, newest 14 kept. Restore one from **Export and backup…** in the account menu.
+Backups are written by the daily cron to `backups/<email>/<date>.json` in the same bucket, newest 14 kept. Restore one from **Settings → Your data → Export and backup**.
 
 ## Changes in this copy
 

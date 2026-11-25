@@ -1,7 +1,7 @@
 # Sample notes
 
 A small folder of Markdown notes for trying NoteFlare's import.
-Drag the `sample-notes` folder onto the NoteFlare window, or use **Account → Import a Markdown folder…**.
+Drag the `sample-notes` folder onto the NoteFlare window, or use **Settings → Your data → Import → Import a Markdown folder**.
 
 What the importer understands:
 

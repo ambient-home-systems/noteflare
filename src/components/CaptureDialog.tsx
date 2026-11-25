@@ -64,16 +64,15 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
             <li>{t('bm.ios1')}</li>
             <li>{t('bm.ios2')}</li>
             <li>{t('bm.ios3')}</li>
-            <li>{t('bm.ios4')}</li>
             <li>
-              {t('bm.ios5')}{' '}
+              {t('bm.ios4')}{' '}
               <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs break-all text-foreground">{address}</code>{' '}
               <button type="button" className="inline-flex items-center gap-1 align-middle text-xs font-medium text-link underline" onClick={() => void copy(address)}>
                 <Copy className="size-3" /> {t('bm.copy')}
-              </button>
+              </button>{' '}
+              {t('bm.iosAfterAddress')}
             </li>
-            <li>{t('bm.ios6')}</li>
-            <li>{t('bm.ios7')}</li>
+            <li>{t('bm.ios5')}</li>
           </ol>
           {/* What the finished shortcut looks like in the editor, block by block. */}
           <div className="grid gap-1.5">

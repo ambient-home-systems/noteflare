@@ -20,7 +20,7 @@ A client needs two separate secrets:
 
 | Secret | What it unlocks | Where it comes from |
 |---|---|---|
-| **API token** (`nf_…`) | Talking to the API: fetching and storing **encrypted** notes | NoteFlare → *Account → API tokens* |
+| **API token** (`nf_…`) | Talking to the API: fetching and storing **encrypted** notes | NoteFlare → *Settings → Your data → API tokens* |
 | **Passphrase** | Reading and writing note content (titles, bodies, labels, colors) | The user; it never leaves the client |
 
 A token on its own exposes nothing readable. The server stores only ciphertext,
@@ -28,7 +28,7 @@ and the key that decrypts it is wrapped with the user's passphrase.
 
 ### Tokens
 
-Create tokens in the web app under **Account → API tokens**. The token is shown
+Create tokens in the web app under **Settings → Your data → API tokens**. The token is shown
 once; NoteFlare stores only its SHA-256 hash.
 
 | Scope | Can | Can't |
