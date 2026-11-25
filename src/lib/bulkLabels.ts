@@ -1,3 +1,6 @@
+import type { NotePayload } from './crypto'
+import { isFiled } from './kinds'
+
 interface Labelled {
   id: string
   labels: string[]
@@ -7,6 +10,16 @@ export interface LabelChange {
   id: string
   labels: string[]
   previous: string[]
+}
+
+/**
+ * Every label in use on notes and bookmarks that aren't in the trash, sorted: what a label picker
+ * offers, for a note or a bookmark alike. (Folders' own items carry no labels; they're skipped.)
+ */
+export function labelChoices(items: readonly (Labelled & Pick<NotePayload, 'kind'> & { trashedAt: number | null })[]): string[] {
+  const all = new Set<string>()
+  for (const n of items) if (isFiled(n) && !n.trashedAt) for (const l of n.labels) all.add(l)
+  return [...all].sort((a, b) => a.localeCompare(b))
 }
 
 /** Labels that every one of the notes has (none for an empty list). */

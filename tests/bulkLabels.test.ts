@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bulkLabelChanges, commonLabels, renameLabelChanges, resolveLabel, restoreLabelChanges, undoLabelChanges } from '../src/lib/bulkLabels'
+import { bulkLabelChanges, commonLabels, labelChoices, renameLabelChanges, resolveLabel, restoreLabelChanges, undoLabelChanges } from '../src/lib/bulkLabels'
 
 const notes = () => [
   { id: 'a', labels: ['x', 'y'] },
@@ -103,5 +103,29 @@ describe('renaming a label', () => {
     expect(changes.map((c) => [c.id, c.labels])).toEqual([['a', ['y']]])
     const undo = undoLabelChanges(changes, () => note('a', ['y']), 'x', false)
     expect(undo[0].labels).toEqual(['x', 'y'])
+  })
+})
+
+describe('labelChoices', () => {
+  const item = (id: string, labels: string[], extra: { kind?: string; trashedAt?: number | null } = {}) => ({ id, labels, trashedAt: null, ...extra })
+
+  it('offers the labels of notes and bookmarks together, once each, sorted', () => {
+    const items = [
+      item('n1', ['Work', 'home']),
+      item('b1', ['reading', 'Work'], { kind: 'bookmark' }),
+      item('b2', ['Apple'], { kind: 'bookmark' }),
+    ]
+    expect(labelChoices(items)).toEqual(['Apple', 'home', 'reading', 'Work'])
+  })
+
+  it('leaves out the trash, folders and kinds it does not know', () => {
+    const items = [
+      item('n1', ['kept']),
+      item('n2', ['binned'], { trashedAt: 1 }),
+      item('b1', ['binned too'], { kind: 'bookmark', trashedAt: 2 }),
+      item('c1', ['odd'], { kind: 'category' }),
+      item('x1', ['future'], { kind: 'something-newer' }),
+    ]
+    expect(labelChoices(items)).toEqual(['kept'])
   })
 })
