@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
+import { useCardTabIndex } from '@/lib/cardFocus'
 import { Archive, ArchiveRestore, Bell, BellPlus, BookUp, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, Lock, Pin, PinOff, RotateCcw, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -15,7 +16,7 @@ import { ShareDialog } from './ShareDialog'
 import { SpaceIcon } from './SpaceDialogs'
 import { CategoryOptions } from './CategoryMenu'
 import type { Categories } from '@/lib/categories'
-import { editorMoreActions } from '@/lib/noteActions'
+import { editorMoreActions, noteActions, type NoteActionId } from '@/lib/noteActions'
 import { FolderInput } from 'lucide-react'
 import { TableGrid } from './TableMenu'
 
@@ -38,11 +39,13 @@ interface Props {
 }
 
 function Act({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  const tabIndex = useCardTabIndex()
   return (
     <Tooltip label={label}>
       <Button
         variant="ghost"
         size="icon-sm"
+        tabIndex={tabIndex}
         aria-label={label}
         onClick={(e) => {
           e.stopPropagation()
@@ -70,8 +73,18 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
   const [sharing, setSharing] = useState(false)
   const inProtected = useInProtected()
   const readOnly = useReadOnly()
+  const move = useNoteMove()
+  // Which actions apply here: one definition for the card, the touch ⋯ and the editor (src/lib/noteActions.ts).
+  const acts = noteActions({
+    trashed: !!note.trashedAt,
+    readOnly,
+    inProtected,
+    demo: import.meta.env.VITE_DEMO === '1',
+    canMove: !!move?.targets.length && !note.bookmark,
+  })
+  const has = (a: NoteActionId) => acts.includes(a)
   if (note.trashedAt) {
-    if (readOnly) return null
+    if (!has('restore')) return null
     return (
       <>
         <Act label={t('act.restore')} onClick={() => onChange({ trashedAt: null })}>
@@ -84,9 +97,9 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
     )
   }
   // Shared links are served by the Worker: not in the demo. Protected notes are never public.
-  const canShare = import.meta.env.VITE_DEMO !== '1' && !inProtected
+  const canShare = has('share')
   // A reminder in a shared notebook rings for everyone in it; Protected ones would show while it's locked.
-  const canRemind = !inProtected && !readOnly
+  const canRemind = has('remind')
   const archive = () => onChange({ archived: !note.archived, pinned: false })
   const trash = () => onChange({ trashedAt: Date.now(), pinned: false })
   const share = canShare && <ShareDialog note={note} open={sharing} onOpenChange={setSharing} />
@@ -125,7 +138,7 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
 
   return (
     <>
-      {!readOnly && <ColorPicker value={note.color} onChange={(color) => onChange({ color })} />}
+      {has('color') && <ColorPicker value={note.color} onChange={(color) => onChange({ color })} />}
       {canRemind && <ReminderMenu note={note} onChange={onChange} variant="icon" />}
       <Act label={note.archived ? t('act.unarchive') : t('act.archive')} onClick={archive}>
         {note.archived ? <ArchiveRestore /> : <Archive />}
@@ -138,8 +151,8 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
       <Act label={readOnly ? t('sp.copyToMine') : t('act.copy')} onClick={onCopy}>
         <Copy />
       </Act>
-      {!readOnly && <MoveMenu note={note} />}
-      {!readOnly && (
+      {has('move') && <MoveMenu note={note} />}
+      {has('trash') && (
         <Act label={t('act.trash')} onClick={trash}>
           <Trash2 />
         </Act>
@@ -194,6 +207,7 @@ function SecondaryItems({ note, readOnly, canShare, onArchive, onShare, onCopy, 
  */
 function TouchMenu({ note, onChange, canRemind, ...rest }: SecondaryProps & { onChange: (patch: NotePatch) => void; canRemind: boolean }) {
   const { t } = useI18n()
+  const tabIndex = useCardTabIndex()
   const [open, setOpen] = useState(false)
   const [panel, setPanel] = useState<'main' | 'remind'>('main')
   return (
@@ -205,7 +219,7 @@ function TouchMenu({ note, onChange, canRemind, ...rest }: SecondaryProps & { on
       }}
     >
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label={t('act.more')} onClick={(e) => e.stopPropagation()}>
+        <Button variant="ghost" size="icon-sm" tabIndex={tabIndex} aria-label={t('act.more')} onClick={(e) => e.stopPropagation()}>
           <Ellipsis />
         </Button>
       </DropdownMenuTrigger>
@@ -270,12 +284,13 @@ function TouchMenu({ note, onChange, canRemind, ...rest }: SecondaryProps & { on
 function MoveMenu({ note }: { note: Note }) {
   const { t } = useI18n()
   const move = useNoteMove()
+  const tabIndex = useCardTabIndex()
   if (!move?.targets.length || note.bookmark) return null
   return (
     <DropdownMenu>
       <Tooltip label={t('sp.moveTo')}>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" aria-label={t('sp.moveTo')} onClick={(e) => e.stopPropagation()}>
+          <Button variant="ghost" size="icon-sm" tabIndex={tabIndex} aria-label={t('sp.moveTo')} onClick={(e) => e.stopPropagation()}>
             <BookUp />
           </Button>
         </DropdownMenuTrigger>

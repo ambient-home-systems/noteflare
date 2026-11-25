@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { Note, NotePatch } from '@/lib/notes'
@@ -14,6 +14,7 @@ import { CategoryIcon } from './CategoryIcon'
 import { useI18n } from '@/i18n'
 import { personName, useSpaceBoard } from '@/lib/spaces'
 import { useInProtected } from '@/lib/protected'
+import { CardTabContext } from '@/lib/cardFocus'
 
 export interface NoteCardProps {
   note: Note
@@ -55,6 +56,24 @@ export interface ReorderHandlers {
 export const NOTE_DRAG_TYPE = 'application/x-noteflare-note'
 const isNoteDrag = (e: DragEvent<HTMLElement>) => Array.from(e.dataTransfer.types).includes(NOTE_DRAG_TYPE)
 
+/** What a card is called for screen readers and the open button: its title, else its first line (60 characters at most). */
+export function cardName(note: Pick<Note, 'title' | 'body' | 'bookmark'>, untitled: string): string {
+  const title = note.title.trim()
+  if (title) return title
+  const first = note.body
+    .split('\n')
+    .map((l) => l.replace(/^\s*(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|#{1,6}\s+|>\s*)/, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`~]/g, '').trim())
+    .find(Boolean)
+  if (first) return first.length > 60 ? `${first.slice(0, 59).trimEnd()}…` : first
+  return note.bookmark ? hostOf(note.bookmark.url) : untitled
+}
+
+/** Move focus to the next or previous card's open button, in board order. */
+function focusNeighbour(from: HTMLElement, delta: 1 | -1) {
+  const all = Array.from(document.querySelectorAll<HTMLElement>('[data-card-open]'))
+  all[all.indexOf(from) + delta]?.focus()
+}
+
 const reveal =
   'opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100'
 /** The actions row keeps its place, so it shows faintly at rest rather than as an empty strip; fully on hover or focus. */
@@ -71,11 +90,31 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
   // In a shared notebook, a note someone else changed last says who.
   const editedBy = space && note.updatedBy && note.updatedBy !== space.me ? note.updatedBy : null
   const change = (patch: NotePatch) => onChange(note.id, patch, true)
+  // Stable while the note is, so the memoized Markdown doesn't redraw (and its checkboxes don't remount
+  // mid-click) when only the card's focus changes.
+  const toggleTaskAt = useCallback((i: number) => onChange(note.id, { body: toggleTask(note.body, i) }, true), [onChange, note.id, note.body])
   const cardRef = useRef<HTMLElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const [clipped, setClipped] = useState(false)
   const revealing = revealIndex !== undefined
   const noise = useMemo(() => (revealing ? cipherNoise(900) : ''), [revealing])
+  const name = cardName(note, t('card.untitled'))
+  // The card's own buttons are Tab stops only while focus is inside it (src/lib/cardFocus.ts).
+  const [active, setActive] = useState(false)
+  /** A click anywhere on the card that isn't on one of its controls opens it (or picks it). */
+  const clickCard = (e: MouseEvent) => {
+    if ((e.target as HTMLElement).closest('a, button, input, label, select, textarea, [role=button], [role=menu], [role=menuitem]')) return
+    activate()
+  }
+  const onOpenKey = (e: KeyboardEvent<HTMLButtonElement>) => {
+    const back = e.key === 'ArrowUp' || e.key === 'ArrowLeft'
+    const on = e.key === 'ArrowDown' || e.key === 'ArrowRight'
+    if (!back && !on) return
+    e.preventDefault()
+    // Alt+arrows move the card; arrows alone move to the next card.
+    if (e.altKey) reorder?.onMove(note.id, back ? -1 : 1)
+    else focusNeighbour(e.currentTarget, back ? -1 : 1)
+  }
 
   // Fade the bottom only when the content is actually clipped. The text's own height, not scrollHeight:
   // a checkbox's tap area may reach a few pixels past the last line without anything being cut off.
@@ -105,28 +144,15 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
   } as CSSProperties
 
   return (
+    // A plain article with a heading. Its one "open" control is the button under the content, named after
+    // the note; the content passes a click on it to that button's action, its own controls keep theirs.
     <article
       ref={cardRef}
-      role="button"
       data-note={note.id}
-      tabIndex={0}
-      aria-label={note.title || t('card.untitled')}
-      aria-pressed={selecting ? !!selected : undefined}
-      onClick={activate}
-      onKeyDown={(e) => {
-        if (e.target !== e.currentTarget) return
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault()
-          activate()
-        } else if (reorder && e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowLeft')) {
-          e.preventDefault()
-          reorder.onMove(note.id, -1)
-        } else if (reorder && e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowRight')) {
-          e.preventDefault()
-          reorder.onMove(note.id, 1)
-        }
+      onFocus={() => setActive(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setActive(false)
       }}
-      aria-keyshortcuts={reorder ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
       draggable={!!reorder}
       onDragStart={
         reorder &&
@@ -157,7 +183,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
       className={cn(
         'paper group relative cursor-pointer overflow-hidden rounded-surface border shadow-card outline-none',
         'transition-[box-shadow,opacity,translate,scale] duration-200 ease-[var(--ease-out)]',
-        'hover:-translate-y-0.5 hover:shadow-raised active:scale-[0.985] focus-visible:ring-2 focus-visible:ring-ring',
+        'hover:-translate-y-0.5 hover:shadow-raised active:scale-[0.985] has-[>[data-card-open]:focus-visible]:ring-2 has-[>[data-card-open]:focus-visible]:ring-ring',
         note.color === 'default' ? 'border-border' : 'border-transparent',
         lifted && 'opacity-0',
         dragging && 'opacity-40',
@@ -166,8 +192,19 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
       )}
       style={style}
     >
+      <button
+        type="button"
+        data-card-open=""
+        aria-label={name}
+        aria-pressed={selecting ? !!selected : undefined}
+        aria-keyshortcuts={reorder ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
+        onClick={activate}
+        onKeyDown={onOpenKey}
+        className="absolute inset-0 z-0 cursor-pointer rounded-[inherit] outline-none"
+      />
+      <CardTabContext.Provider value={active}>
       {/* Phones get tighter padding and type, so two or three cards fit on a screen. */}
-      <div className={cn('p-4 pb-2 max-sm:p-3', touchActions && '[@media(hover:none)]:pb-3.5 max-sm:[@media(hover:none)]:pb-3', revealing && 'reveal-content')}>
+      <div onClick={clickCard} className={cn('relative z-[1] p-4 pb-2 max-sm:p-3', touchActions && '[@media(hover:none)]:pb-3.5 max-sm:[@media(hover:none)]:pb-3', revealing && 'reveal-content')}>
         {selecting ? (
           <span
             aria-hidden
@@ -192,6 +229,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
           </div>
         )}
 
+        {!note.title && <h3 className="sr-only">{name}</h3>}
         {note.title && (
           <h3
             className={cn(
@@ -220,7 +258,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
             <NoteMarkdown
               source={note.body}
               preview
-              onToggleTask={note.trashedAt || selecting || space?.readOnly ? undefined : (i) => change({ body: toggleTask(note.body, i) })}
+              onToggleTask={note.trashedAt || selecting || space?.readOnly ? undefined : toggleTaskAt}
             />
           </div>
         ) : (
@@ -264,6 +302,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
           </div>
         )}
       </div>
+      </CardTabContext.Provider>
 
       {revealing && (
         <>

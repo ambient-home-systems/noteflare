@@ -69,12 +69,13 @@ function SkipLink() {
   if (status !== 'unlocked') return null
   return (
     <a
-      href="#main"
+      href="#board"
       onClick={(e) => {
-        const main = document.getElementById('main')
-        if (!main) return
+        // The board of cards when there is one (the next Tab is the first card), else the main area.
+        const to = document.getElementById('board') ?? document.getElementById('main')
+        if (!to) return
         e.preventDefault()
-        main.focus()
+        to.focus()
       }}
       className="sr-only rounded-md bg-primary text-sm font-medium text-primary-foreground shadow-lg outline-none focus:not-sr-only focus:fixed focus:px-4 focus:py-2.5 focus:top-3 focus:left-3 focus:z-[60] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
     >

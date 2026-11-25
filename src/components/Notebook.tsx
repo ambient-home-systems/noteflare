@@ -1818,7 +1818,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             onShowArchive={() => showGroup('archive')}
           />
         ) : (
-          <>
+          // "Skip to notes" lands here, so the next Tab is the first card.
+          <div id="board" tabIndex={-1} className="outline-none">
             {pinned.length > 0 && (
               <Section label={t('nb.pinned')} layout={layout} count={pinned.length}>
                 {pinned.map((n, i) => (
@@ -1833,7 +1834,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 ))}
               </Section>
             )}
-          </>
+          </div>
         )}
         {!store.loading &&
           searchGroups.map((g) => (
