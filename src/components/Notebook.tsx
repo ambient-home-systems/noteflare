@@ -19,7 +19,7 @@ import { cardProps, MAX_REVEAL, stableHandlers, type BoardState, type CardHandle
 import { neighbourId, reorderPosition } from '@/lib/reorder'
 import { NoteEditor } from './NoteEditor'
 import { LabelMenu } from './LabelMenu'
-import { bulkLabelChanges, commonLabels, renameLabelChanges, resolveLabel, restoreLabelChanges, undoLabelChanges } from '@/lib/bulkLabels'
+import { bulkLabelChanges, commonLabels, labelChoices, renameLabelChanges, resolveLabel, restoreLabelChanges, undoLabelChanges } from '@/lib/bulkLabels'
 import { RenameLabelDialog } from './RenameLabelDialog'
 import { ChangePassphraseDialog } from './ChangePassphraseDialog'
 import { PasskeysDialog } from './PasskeysDialog'
@@ -235,6 +235,9 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     () => [...new Set(store.notes.filter((n) => !n.trashedAt).flatMap((n) => n.labels))].sort((a, b) => a.localeCompare(b)),
     [store.notes],
   )
+  // A label is one thing on notes and bookmarks: a label picker offers the ones in use on either.
+  // The filter row above the board, and renaming or deleting a label from it, stay with notes.
+  const allLabels = useMemo(() => labelChoices(store.items), [store.items])
 
   const cats = store.categories
   const activeScope = useMemo(() => validScope(scope, cats), [scope, cats])
@@ -1529,7 +1532,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             </Button>
           </div>
           <div className="flex items-center gap-1 max-sm:w-full max-sm:justify-between max-sm:border-t max-sm:px-1 max-sm:pt-1.5">
-            <LabelMenu value={commonLabels(picked)} allLabels={labels} onToggle={labelSelected} disabled={!picked.length} />
+            <LabelMenu value={commonLabels(picked)} allLabels={allLabels} onToggle={labelSelected} disabled={!picked.length} />
             <CategoryMenu value={pickedCategory} categories={cats} onChange={moveSelected} onCreate={createCategory} disabled={!picked.length} />
             {view.kind === 'bookmarks' ? (
               <Tooltip label={pickedAllRead ? t('bm.markUnread') : t('bm.markRead')}>
@@ -1594,7 +1597,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       <NoteEditor
         note={editing}
         transitionName={editing ? (isNewDraft ? 'composer' : vtName(editing.id)) : undefined}
-        allLabels={labels}
+        allLabels={allLabels}
         categories={cats}
         onCreateCategory={createCategory}
         saveState={saveState}
@@ -1619,7 +1622,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         items={store.items}
         byId={store.byId}
         categories={cats}
-        allLabels={labels}
+        allLabels={allLabels}
         defaultCategory={activeScope.kind === 'category' ? activeScope.id : undefined}
         onCreateCategory={createCategory}
         onClose={() => setBmDialog(null)}

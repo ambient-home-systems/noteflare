@@ -155,7 +155,7 @@ export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit
       )}
 
       {tags.length > 0 && (
-        <ul className="mb-4 flex flex-wrap gap-1.5" aria-label={t('bm.tags')}>
+        <ul className="mb-4 flex flex-wrap gap-1.5" aria-label={t('bm.labels')}>
           {tags.map((l) => (
             <li key={l}>
               <button

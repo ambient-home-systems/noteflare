@@ -452,7 +452,7 @@ export const es: Record<MessageKey, string> = {
   'color.clay': 'Arcilla',
   'color.slate': 'Pizarra',
 
-  'labels.title': 'Etiquetas de la nota',
+  'labels.title': 'Etiquetas',
   'labels.search': 'Busca o crea una etiqueta',
   'labels.create': 'Crear etiqueta “{q}”',
   'labels.none': 'Aún no hay etiquetas',
@@ -802,7 +802,7 @@ export const es: Record<MessageKey, string> = {
   'bm.unread': "Sin leer",
   'bm.archived': "Archivados",
   'bm.filter': "Mostrar",
-  'bm.tags': "Etiquetas",
+  'bm.labels': 'Etiquetas',
   'bm.searchHint': 'La búsqueda mira títulos, enlaces, descripciones, notas y etiquetas.',
   'bm.noMatches': 'Ningún marcador coincide',
   'bm.noUnread': "No queda nada por leer.",
