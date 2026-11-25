@@ -48,11 +48,13 @@ NoteFlare's whole promise is that the server can't read your notes. This file is
 | Which notes are protected (they're in a table of their own), and their counts, sizes and timestamps | Protected notes' content, as for any note |
 | Your public identity key; shared notebooks: who is in which, with what role, who added whom, who last changed each shared note and when, who added each of its files and when, and with live editing who has which note open (in a shared notebook, or your own notes on your devices), and when and how much each person types | Your private identity key, every notebook key, and shared notes', files', live edits' and cursors' content |
 | How much each person's attachments take, when a storage limit is set | |
+| Reminder notifications, when turned on: each browser's push subscription (an endpoint at its vendor's push service, with its keys), per person, and when a push last reached it | |
+| Reminder schedule: for each reminder, an opaque random token and the time it fires, and whether it was sent | Which note a reminder is for, and anything in it (the token is kept inside the encrypted note) |
 | API token names, scopes, prefixes and last-used times (token values are stored only as SHA-256 hashes) | |
 | Shared links: which note or file each one points to, when it was created and expires, its download limit, and how often and when it was opened and downloaded, with the visitor's country and browser family (no IP address is stored) | The shared snapshot (title and text), a file link's message, and every link key (in the link, from a password, or in the owner's copy under the data key) |
 | Request IPs and times, as for any Cloudflare Worker | |
 
-Apart from the bookmark preview above, which runs only when you save a link, the Worker makes no outbound requests by default. If `UPDATE_CHECK_REPO` names a public repository, it asks the GitHub API for that repository's latest release every few hours, so the app can show an update notice; the request contains no user data.
+Apart from the bookmark preview above, which runs only when you save a link, the Worker makes no outbound requests by default. With reminder notifications set up (the `VAPID_*` secrets), it sends an empty push, with no payload, to your browsers' push endpoints when a reminder is due; only the browser vendor's push services (Google, Mozilla, Apple, Microsoft) are accepted as endpoints. That push service learns that a notification was sent to your device at that time, nothing else; the notification itself says only "NoteFlare reminder". If `UPDATE_CHECK_REPO` names a public repository, it asks the GitHub API for that repository's latest release every few hours, so the app can show an update notice; the request contains no user data.
 
 ### What a token can do
 

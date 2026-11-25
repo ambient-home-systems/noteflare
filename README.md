@@ -88,6 +88,20 @@ Encrypted attachments and the daily encrypted backup need R2. `wrangler.jsonc` b
 
 Backups are written by the daily cron to `backups/<email>/<date>.json` in the same bucket, newest 14 kept. Restore one from **Settings → Your data → Export and backup**.
 
+## Reminder notifications (optional)
+
+Without setup, a reminder alerts only while NoteFlare is open in a tab or window. To be notified even when it's closed (Web Push, also on an installed phone app):
+
+```bash
+node scripts/vapid.mjs mailto:you@example.com   # prints a key pair; writes nothing to disk
+bunx wrangler secret put VAPID_PUBLIC_KEY
+bunx wrangler secret put VAPID_PRIVATE_KEY
+bunx wrangler secret put VAPID_SUBJECT          # the mailto: or https: address you gave
+bun run deploy
+```
+
+Then choose **Turn on notifications** in a reminder's menu on each device. Pushes carry no content: the notification says "NoteFlare reminder", and the app shows which note once you open it. A cron trigger runs every minute to send them; without the secrets it does nothing.
+
 ## Changes in this copy
 
 Add a line here for each feature or change, so it's clear what differs from the base version (0.10.0).
