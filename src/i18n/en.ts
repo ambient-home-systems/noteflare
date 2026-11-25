@@ -544,7 +544,6 @@ export const en = {
   'ed.tooLong': "Too long to save: {used} of {max}. Shorten it to save.",
   'store.conflict': 'This note was changed on another device. Your version was saved as a separate note.',
   'store.merged': 'Merged your edits with changes from another device.',
-  'store.deleteFailed': "Couldn't delete the note.",
 
   'pw.title': 'Change passphrase',
   'pw.body': "Your notes stay as they are. Only the passphrase changes. Your recovery code stays the same.",
@@ -702,7 +701,6 @@ export const en = {
   'cat.new': 'New folder',
   'cat.newSub': 'New subfolder',
   'cat.edit': 'Edit folder',
-  'cat.editNamed': "Edit “{name}”",
   'cat.delete': 'Delete folder',
   'cat.deleted': "Deleted the folder “{name}”. Its notes are now outside any folder.",
   'cat.dialogHint': "A note is in one folder, and can have as many labels as you like.",

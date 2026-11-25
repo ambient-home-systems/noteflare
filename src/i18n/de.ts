@@ -546,7 +546,6 @@ export const de: Record<MessageKey, string> = {
   'ed.tooLong': "Zu lang zum Speichern: {used} von {max}. Kürze sie, um sie zu speichern.",
   'store.conflict': 'Diese Notiz wurde auf einem anderen Gerät geändert. Deine Version wurde als eigene Notiz gespeichert.',
   'store.merged': 'Deine Bearbeitungen wurden mit den Änderungen eines anderen Geräts zusammengeführt.',
-  'store.deleteFailed': 'Die Notiz konnte nicht gelöscht werden.',
 
   'pw.title': 'Passphrase ändern',
   'pw.body': "Deine Notizen bleiben, wie sie sind. Nur die Passphrase ändert sich. Dein Wiederherstellungscode bleibt derselbe.",
@@ -704,7 +703,6 @@ export const de: Record<MessageKey, string> = {
   'cat.new': 'Neuer Ordner',
   'cat.newSub': 'Neuer Unterordner',
   'cat.edit': 'Ordner bearbeiten',
-  'cat.editNamed': "„{name}“ bearbeiten",
   'cat.delete': 'Ordner löschen',
   'cat.deleted': "Ordner „{name}“ gelöscht. Seine Notizen sind jetzt in keinem Ordner.",
   'cat.dialogHint': "Eine Notiz liegt in einem Ordner und kann beliebig viele Labels haben.",

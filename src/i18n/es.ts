@@ -546,7 +546,6 @@ export const es: Record<MessageKey, string> = {
   'ed.tooLong': "Demasiado larga para guardarla: {used} de {max}. Acórtala para guardarla.",
   'store.conflict': 'Esta nota cambió en otro dispositivo. Tu versión se guardó como una nota aparte.',
   'store.merged': 'Tus ediciones se fusionaron con los cambios de otro dispositivo.',
-  'store.deleteFailed': 'No se pudo borrar la nota.',
 
   'pw.title': 'Cambiar la frase de contraseña',
   'pw.body': "Tus notas siguen como están. Solo cambia la frase de contraseña. Tu código de recuperación sigue siendo el mismo.",
@@ -704,7 +703,6 @@ export const es: Record<MessageKey, string> = {
   'cat.new': 'Nueva carpeta',
   'cat.newSub': 'Nueva subcarpeta',
   'cat.edit': 'Editar carpeta',
-  'cat.editNamed': "Editar «{name}»",
   'cat.delete': 'Eliminar carpeta',
   'cat.deleted': "Carpeta «{name}» eliminada. Sus notas quedan fuera de cualquier carpeta.",
   'cat.dialogHint': "Una nota está en una sola carpeta y puede tener todas las etiquetas que quieras.",

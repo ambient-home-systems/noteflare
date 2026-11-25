@@ -546,7 +546,6 @@ export const fr: Record<MessageKey, string> = {
   'ed.tooLong': "Trop longue pour être enregistrée : {used} sur {max}. Raccourcissez-la pour l’enregistrer.",
   'store.conflict': 'Cette note a été modifiée sur un autre appareil. Votre version a été gardée dans une note à part.',
   'store.merged': 'Vos modifications ont été fusionnées avec celles d’un autre appareil.',
-  'store.deleteFailed': 'Impossible de supprimer la note.',
 
   'pw.title': 'Changer la phrase secrète',
   'pw.body': "Vos notes restent telles quelles. Seule la phrase secrète change. Votre code de récupération reste le même.",
@@ -704,7 +703,6 @@ export const fr: Record<MessageKey, string> = {
   'cat.new': 'Nouveau dossier',
   'cat.newSub': 'Nouveau sous-dossier',
   'cat.edit': 'Modifier le dossier',
-  'cat.editNamed': "Modifier « {name} »",
   'cat.delete': 'Supprimer le dossier',
   'cat.deleted': "Dossier « {name} » supprimé. Ses notes sont maintenant hors de tout dossier.",
   'cat.dialogHint': "Une note est dans un seul dossier, et peut avoir autant de libellés que vous voulez.",

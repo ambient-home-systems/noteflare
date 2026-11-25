@@ -350,7 +350,6 @@ export const pt: Record<MessageKey, string> = {
   'ed.tooLong': "Longa demais para salvar: {used} de {max}. Encurte-a para salvar.",
   'store.conflict': 'Esta nota foi alterada em outro dispositivo. Sua versão foi salva como uma nota separada.',
   'store.merged': 'Suas edições foram mescladas com as mudanças de outro dispositivo.',
-  'store.deleteFailed': "Não foi possível excluir a nota.",
 
   'pw.title': 'Alterar passphrase',
   'pw.body': "Suas notas continuam como estão. Só a passphrase muda. Seu código de recuperação continua o mesmo.",
@@ -704,7 +703,6 @@ export const pt: Record<MessageKey, string> = {
   'cat.new': 'Nova pasta',
   'cat.newSub': 'Nova subpasta',
   'cat.edit': 'Editar pasta',
-  'cat.editNamed': "Editar “{name}”",
   'cat.delete': 'Excluir pasta',
   'cat.deleted': "Pasta “{name}” excluída. As notas dela agora estão fora de qualquer pasta.",
   'cat.dialogHint': "Uma nota fica em uma única pasta e pode ter quantos marcadores você quiser.",

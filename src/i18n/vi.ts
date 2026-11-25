@@ -546,7 +546,6 @@ export const vi: Record<MessageKey, string> = {
   'ed.tooLong': "Quá dài để lưu: {used} / {max}. Hãy rút ngắn để lưu.",
   'store.conflict': 'Note đã được sửa ở thiết bị khác. Bản của bạn được lưu thành một note riêng.',
   'store.merged': 'Đã gộp thay đổi của bạn với thay đổi từ thiết bị khác.',
-  'store.deleteFailed': 'Không xoá được note.',
 
   'pw.title': 'Đổi passphrase',
   'pw.body': "Ghi chú của bạn vẫn giữ nguyên. Chỉ passphrase thay đổi. Mã khôi phục vẫn như cũ.",
@@ -704,7 +703,6 @@ export const vi: Record<MessageKey, string> = {
   'cat.new': 'Thư mục mới',
   'cat.newSub': 'Thư mục con mới',
   'cat.edit': 'Sửa thư mục',
-  'cat.editNamed': "Sửa “{name}”",
   'cat.delete': 'Xoá thư mục',
   'cat.deleted': "Đã xoá thư mục “{name}”. Ghi chú trong đó giờ không thuộc thư mục nào.",
   'cat.dialogHint': "Mỗi ghi chú nằm trong một thư mục, và có thể có bao nhiêu nhãn tuỳ ý.",
