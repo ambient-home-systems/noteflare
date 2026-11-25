@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/segmented'
 import { Textarea } from '@/components/ui/textarea'
 import { api, ApiError } from '@/lib/api'
+import { confirmRevokeLink } from './ConfirmDialog'
 import { createFileShareLink } from '@/lib/fileShare'
 import { shareOrigin } from '@/lib/share'
 import { shortDate } from '@/lib/time'
@@ -117,6 +118,7 @@ export function FileShareDialog({ file, onOpenChange }: { file: ShareableFile | 
   }
 
   const revoke = async (id: string) => {
+    if (!(await confirmRevokeLink())) return
     try {
       await api.revokeFileShare(id)
       setLinks((l) => l.filter((s) => s.id !== id))

@@ -704,12 +704,10 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       },
     })
   }
-  /** Take a label off every note (the notes stay), after asking. One toast undoes it. */
-  const deleteLabel = async (label: string) => {
+  /** Take a label off every note (the notes stay). One toast undoes it, so nothing asks first. */
+  const deleteLabel = (label: string) => {
     const changes = bulkLabelChanges(store.notes, label, false)
     if (!changes.length) return
-    const message = changes.length === 1 ? t('labels.deleteConfirmOne', { l: label }) : t('labels.deleteConfirm', { l: label, n: changes.length })
-    if (!(await confirm({ title: t('labels.deleteTitle'), message, confirmLabel: t('labels.delete'), destructive: true }))) return
     transition(() => {
       for (const c of changes) update(c.id, { labels: c.labels }, { immediate: true })
       setView((v) => (v.kind === 'label' && v.label === label ? { kind: 'notes' } : v))
@@ -732,12 +730,10 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   }, [])
   const allPicked = selecting && picked.length === selectable.length
   const selectAll = () => setSelected(allPicked ? new Set() : new Set(selectable.map((n) => n.id)))
-  /** Move the picked notes to the trash, after asking. One toast undoes the whole batch. */
-  const trashSelected = async () => {
+  /** Move the picked notes to the trash, as one note goes from its card: no question, and one toast undoes the whole batch. */
+  const trashSelected = () => {
     const ids = picked.map((n) => n.id)
     if (!ids.length) return
-    const message = ids.length === 1 ? t('nb.trashSelectedConfirmOne') : t('nb.trashSelectedConfirm', { n: ids.length })
-    if (!(await confirm({ title: t('nb.trashSelectedTitle'), message, confirmLabel: t('nb.trashSelected') }))) return
     const trashedAt = Date.now()
     transition(() => {
       for (const id of ids) update(id, { trashedAt }, { immediate: true })
@@ -853,19 +849,17 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     upsert(c, { immediate: true })
     setScope({ kind: 'category', id: c.id })
   }
-  /** Delete a category: its notes move to its parent or out of any category, nothing is deleted. Undo puts it all back. */
-  const deleteCategory = async (id: string) => {
+  /** Delete a category: its notes move to its parent or out of any category, nothing is deleted. Undo puts it all back, so nothing asks first. */
+  const deleteCategory = (id: string) => {
     const c = cats.byId.get(id)
     if (!c) return
     const parent = cats.parentOf(id)
-    const ask = parent ? t('cat.deleteConfirmSub', { name: c.title, parent: parent.title }) : t('cat.deleteConfirm', { name: c.title })
-    if (!(await confirm({ title: t('cat.deleteTitle'), message: ask, confirmLabel: t('cat.delete'), destructive: true }))) return
     const changes = deleteCategoryChanges(id, store.items, cats)
     for (const n of changes.notes) update(n.id, { category: n.category }, { immediate: true })
     for (const s of changes.subcategories) update(s, { parentId: undefined }, { immediate: true })
     update(id, { trashedAt: Date.now() }, { immediate: true })
     if (activeScope.kind === 'category' && activeScope.id === id) setScope(parent ? { kind: 'category', id: parent.id } : { kind: 'all' })
-    toast(t('cat.deleted', { name: c.title }), {
+    toast(parent ? t('cat.deletedSub', { name: c.title, parent: parent.title }) : t('cat.deleted', { name: c.title }), {
       action: {
         label: t('common.undo'),
         onClick: () => {
@@ -1442,7 +1436,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                     <DropdownMenuItem onSelect={() => setRenaming(view.label)}>
                       <Pencil /> {t('labels.rename')}
                     </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => void deleteLabel(view.label)}>
+                    <DropdownMenuItem onSelect={() => deleteLabel(view.label)}>
                       <Trash2 /> {t('labels.delete')}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
@@ -1557,7 +1551,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 {pickedAllArchived ? <ArchiveRestore /> : <Archive />}
               </Button>
             </Tooltip>
-            <Button variant="outline" size="sm" className="max-sm:aspect-square max-sm:px-0" disabled={!picked.length} onClick={() => void trashSelected()}>
+            <Button variant="outline" size="sm" className="max-sm:aspect-square max-sm:px-0" disabled={!picked.length} onClick={trashSelected}>
               <Trash2 /> <span className="max-sm:sr-only">{t('nb.trashSelected')}</span>
             </Button>
           </div>

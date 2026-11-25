@@ -1,8 +1,8 @@
 import { useRef, useState, useSyncExternalStore } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { useI18n } from '@/i18n'
-import { confirmStore, type ConfirmRequest } from '@/lib/confirm'
+import { t as translate, useI18n } from '@/i18n'
+import { confirm, confirmStore, type ConfirmRequest } from '@/lib/confirm'
 
 /**
  * The dialog behind `confirm()` (src/lib/confirm.ts), mounted once at the root so any screen can ask.
@@ -45,3 +45,7 @@ export function ConfirmHost() {
     </Dialog>
   )
 }
+
+/** Before revoking a public link (to a note or a file): it stops working for everyone at once, for good. */
+export const confirmRevokeLink = () =>
+  confirm({ title: translate('share.revokeTitle'), message: translate('share.revokeConfirm'), confirmLabel: translate('share.revoke'), destructive: true })
