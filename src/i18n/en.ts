@@ -678,7 +678,7 @@ export const en = {
   'rem.overdue': 'Overdue',
   'rem.view': 'Reminders',
   'rem.emptyTitle': 'No reminders',
-  'rem.empty': "Notes with a reminder show up here. Reminders ring only while NoteFlare is open in a tab or window.",
+  'rem.empty': "Notes with a reminder show up here. Set one from a note's bell.",
   'rem.due': 'Reminder',
   'rem.open': 'Open',
   'rem.untitled': 'Untitled note',
@@ -994,6 +994,12 @@ export const en = {
   'fmt.link': "Link",
   'fmt.code': "Code",
   'fmt.linkText': "link text",
+  'rem.overdueTitle': "Overdue reminders ({n})",
+  'rem.overdueDismiss': "Hide overdue reminders",
+  'rem.openNamed': "Open {name}",
+  'rem.doneNamed': "Mark the reminder on {name} done",
+  'rem.snooze': "1 hour",
+  'rem.snoozeNamed': "Remind me about {name} again in 1 hour",
 } as const
 
 export type MessageKey = keyof typeof en

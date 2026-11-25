@@ -228,3 +228,14 @@ describe('push schedule', () => {
     })
   })
 })
+
+describe('overdueReminders (the panel after unlocking)', () => {
+  const n = (id: string, reminder: number | undefined, extra: Record<string, unknown> = {}) => ({ id, title: id, body: '', labels: [], reminder, ...extra }) as unknown as Note
+  it('lists reminders that came due, oldest first, without archived, trashed or dismissed ones', () => {
+    const notes = [n('late', 50), n('later', 90), n('future', 200), n('none', undefined), n('arch', 10, { archived: true }), n('bin', 10, { trashedAt: 5 }), n('seen', 20)]
+    expect(overdueReminders(notes, 100, new Set(['seen:20'])).map((x) => x.id)).toEqual(['late', 'later'])
+  })
+  it('shows a dismissed note again once its reminder moves (snoozed and due again)', () => {
+    expect(overdueReminders([n('a', 80)], 100, new Set(['a:20'])).map((x) => x.id)).toEqual(['a'])
+  })
+})

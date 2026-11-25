@@ -171,3 +171,10 @@ export function useReminderAlerts(notes: Note[], open: (id: string) => void) {
     }
   }, [notes])
 }
+
+/** Reminders that came due, waiting at the top of the board until you open, finish, snooze or dismiss them. */
+export function overdueReminders(notes: Note[], now: number, seen: ReadonlySet<string>): Note[] {
+  return notes
+    .filter((n) => typeof n.reminder === 'number' && n.reminder <= now && !n.trashedAt && !n.archived && !seen.has(`${n.id}:${n.reminder}`))
+    .sort((a, b) => a.reminder! - b.reminder!)
+}

@@ -70,7 +70,11 @@ import { EmptyState } from './EmptyState'
 import { isBookmark, isCategory, isFiled, isNote } from '@/lib/kinds'
 import { copyBookmarkFiles, hasBookmarkFiles } from '@/lib/bookmarkSave'
 import { keepUsedAttachments } from '@/lib/keepAttachments'
-import { useReminderAlerts, withReminders } from '@/lib/reminders'
+import { reminderPatch, useReminderAlerts, withReminders } from '@/lib/reminders'
+import { clearPushState, disablePush, usePushReminders, useServiceWorkerMessage } from '@/lib/push'
+import { newReminderToken } from '@/lib/crypto'
+import { NotifyPrompt } from './NotifyPrompt'
+import { OverdueReminders } from './OverdueReminders'
 import { matcher } from '@/lib/search'
 import { historyMode, pageTitle, parseRoute, PROTECTED_SEGMENT, routePath, stripBase, type Route } from '@/lib/router'
 
@@ -509,6 +513,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       !(await confirm({ title: t('nb.signOutTitle'), message: t('nb.signOutUnsynced', { n: unsaved }), confirmLabel: unsaved === 1 ? t('nb.signOutLoseOne') : t('nb.signOutLose', { n: unsaved }), destructive: true }))
     )
       return
+    void disablePush()
+    clearPushState()
     await signOut()
   }
 
@@ -552,6 +558,13 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     transition(() => setEditing(n), 'none')
   }
   useReminderAlerts(reminderNotes, openReminder)
+  // Web Push (REM-01): each reminder's opaque token and time go to the server, never the note. A
+  // reminder set before tokens existed gets one, on your own notes only.
+  usePushReminders(reminderNotes, {
+    assignToken: (n) => {
+      if (own.byId.has(n.id)) own.update(n.id, { reminderToken: newReminderToken() })
+    },
+  })
   const openFromLibrary = (id: string) => {
     const n = store.byId.get(id)
     if (n) transition(() => setEditing(n), 'none')
@@ -1151,7 +1164,9 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     }
     if (p === 'bookmarks') setBmFilter('all')
     go({ kind: p })
-  }
+  }  // A reminder notification clicked while the app is open: show Reminders (a reload would lock it).
+  useServiceWorkerMessage('open-reminders', () => goPlace('reminders'))
+
   const canCreate = view.kind !== 'trash' && !readOnly
   const newLabel = view.kind === 'bookmarks' ? t('bm.new') : t('nb.newNote')
   /** Labels filter Notes: choosing one shows its notes, choosing it again all of them. */
@@ -1172,7 +1187,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       <PlacesNav
         active={place}
         counts={{ notes: counts.notes, bookmarks: counts.bookmarks, reminders: reminderCount, images: library.images.length + library.files.length }}
-        show={{ reminders: reminderCount > 0, images: showLibrary }}
+        show={{ reminders: true, images: showLibrary }}
         onPlace={goPlace}
       />
       <CategorySidebar {...categoryNav} />
@@ -1787,6 +1802,14 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           </nav>
         )}
         {showPasskeyPrompt && <PasskeyPrompt onSetUp={() => setPkOpen(true)} onNotNow={() => closePasskeyPrompt()} />}
+        {!readOnly && (view.kind === 'notes' || view.kind === 'reminders') && (
+          <OverdueReminders
+            notes={reminderNotes}
+            onOpen={openReminder}
+            canChange={(n) => own.byId.has(n.id) || (!readOnly && store.byId.has(n.id))}
+            onReschedule={(n, at) => (own.byId.has(n.id) ? own : store).update(n.id, reminderPatch(at, n))}
+          />
+        )}
         {showStart && <GettingStarted steps={onboarding.steps!} onStep={startStep} onDismiss={onboarding.dismiss} />}
         {view.kind === 'trash' && visible.length > 0 && !readOnly && (
           <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -2259,7 +2282,12 @@ function Empty({
     )
   if (view.kind === 'trash') return <EmptyState icon={<Trash2 />} title={t('nb.emptyTrash')} body={t('nb.emptyTrashBody')} />
   if (view.kind === 'archive') return <EmptyState icon={<Archive />} title={t('nb.emptyArchiveTitle')} body={t('nb.emptyArchive')} />
-  if (view.kind === 'reminders') return <EmptyState icon={<Bell />} title={t('rem.emptyTitle')} body={t('rem.empty')} />
+  if (view.kind === 'reminders')
+    return (
+      <EmptyState icon={<Bell />} title={t('rem.emptyTitle')} body={t('rem.empty')}>
+        <NotifyPrompt />
+      </EmptyState>
+    )
   if (view.kind === 'label')
     return (
       <EmptyState icon={<Tag />} title={t('nb.emptyLabel')} body={readOnly ? undefined : t('nb.emptyLabelBody')}>
