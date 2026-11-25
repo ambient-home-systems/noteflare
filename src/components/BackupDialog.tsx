@@ -1,6 +1,6 @@
 import { useId, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
-import { BookmarkCheck, FileArchive, FileLock2, Upload } from 'lucide-react'
+import { BookmarkCheck, FileArchive, FileLock2, KeyRound, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { PassphraseInput } from './PassphraseInput'
@@ -271,6 +271,11 @@ export function BackupDialog({ open, onOpenChange, dek, items, onImport, protect
               </Row>
             )}
             <Row title={t('bk.encTitle')} body={t('bk.encBody')}>
+              {/* What restoring needs, set apart so it isn't missed. */}
+              <p role="note" className="mb-2 flex items-start gap-2 rounded-lg bg-flare/10 px-3 py-2 text-sm text-foreground">
+                <KeyRound aria-hidden className="mt-0.5 size-4 shrink-0 text-flare" />
+                {t('bk.encPassNote')}
+              </p>
               <Button variant="outline" onClick={() => void exportBackup()} disabled={busy}>
                 <FileLock2 /> {t('bk.encButton')}
               </Button>

@@ -8,13 +8,35 @@
 import type { Note } from './noteModel'
 import type { Categories } from './categories'
 
-/** Lowercase, without accents or other marks; đ/Đ become d. */
+/** Letters Unicode doesn't take apart into a base letter and a mark. */
+const FOLD: Record<string, string> = { đ: 'd', ð: 'd', ø: 'o', ß: 'ss', æ: 'ae', œ: 'oe', ł: 'l', ħ: 'h', ı: 'i' }
+const FOLD_RE = new RegExp(`[${Object.keys(FOLD).join('')}]`, 'g')
+
+/**
+ * Lowercase, without accents or any other combining mark (NFKD, so the Vietnamese horn in "ở" goes
+ * too), with đ→d, ø→o, ß→ss and the like, and runs of white space as one space.
+ */
 export function searchText(s: string): string {
   return s
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .replace(/[đĐ]/g, 'd')
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
     .toLowerCase()
+    .replace(FOLD_RE, (c) => FOLD[c])
+    .replace(/\s+/g, ' ')
+}
+
+/**
+ * The words of a search, each folded: "onion ginger" is two words to find anywhere, in any order;
+ * "fish sauce" in quotes is one phrase to find as written.
+ */
+export function searchTerms(query: string): string[] {
+  const terms: string[] = []
+  const re = /"([^"]*)"?|(\S+)/g
+  for (let m = re.exec(query); m; m = re.exec(query)) {
+    const term = searchText((m[1] ?? m[2] ?? '').trim()).trim()
+    if (term) terms.push(term)
+  }
+  return terms
 }
 
 /** The names of a note's folder and its parent, as search sees them. */
@@ -43,7 +65,13 @@ export function haystack(n: Note, cats: Pick<Categories, 'byId' | 'parentOf'> | 
 
 /** A matcher for a search: true for every note when the search is empty. */
 export function matcher(query: string, cats: Pick<Categories, 'byId' | 'parentOf'> | null = null): (n: Note) => boolean {
-  const q = searchText(query.trim())
-  if (!q) return () => true
-  return (n) => haystack(n, cats).includes(q)
+  const terms = searchTerms(query)
+  if (!terms.length) return () => true
+  return (n) => matchesTerms(haystack(n, cats), terms)
+}
+
+/** True when every term is somewhere in the (folded) text. */
+export function matchesTerms(text: string, terms: readonly string[]): boolean {
+  for (const t of terms) if (!text.includes(t)) return false
+  return true
 }

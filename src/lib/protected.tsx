@@ -11,6 +11,7 @@
  * code in it: the key that opens them is the one already in memory.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { readProtectedLock } from './autoLock'
 import { toast } from 'sonner'
 import { api } from './api'
 import { decryptPayload, encryptNote, encryptPayload } from './crypto'
@@ -28,6 +29,7 @@ import { t } from '../i18n'
 /** The board's notebook id for Protected (shared notebooks have UUIDs). */
 export const PROTECTED = 'protected'
 /** Protected locks after this long without activity... */
+/** The default; the choice per device is in src/lib/autoLock.ts (readProtectedLock). */
 export const PROTECTED_IDLE_MS = 5 * 60_000
 /** ...or after this long in the background (a file picker or a share sheet takes less). */
 export const PROTECTED_HIDDEN_MS = 60_000
@@ -129,7 +131,7 @@ export function useProtected(dek: CryptoKey, otherNotes: () => Note[]) {
     const onOnline = () => void engine.sync({ reconcile: true })
     const onOffline = () => engine.markOffline()
     // Locks after a while without activity (time asleep or in the background counts)...
-    const stopIdle = watchIdle(PROTECTED_IDLE_MS, () => {
+    const stopIdle = watchIdle(readProtectedLock() * 60_000, () => {
       setEngine(null)
       toast(t('pr.lockedIdle'))
     })

@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Segmented } from '@/components/ui/segmented'
 import { LANGS, useI18n, type Lang } from '@/i18n'
-import { AUTO_LOCK_CHOICES, type AutoLockMinutes } from '@/lib/autoLock'
+import { AUTO_LOCK_CHOICES, PROTECTED_LOCK_CHOICES, readProtectedLock, saveProtectedLock, type AutoLockMinutes } from '@/lib/autoLock'
 import { readAnimations, saveAnimations, type Animations } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 import type { SettingsTab } from '@/lib/router'
@@ -190,11 +190,14 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
                       <Select id={id} value={String(autoLock)} onChange={(v) => onAutoLock(Number(v) as AutoLockMinutes)}>
                         {AUTO_LOCK_CHOICES.map((m) => (
                           <option key={m} value={m}>
-                            {m === 240 ? t('set.hours', { n: 4 }) : m === 60 ? t('set.hour') : m === 1 ? t('set.minute') : t('set.minutes', { n: m })}
+                            {m === 0 ? t('set.lockOnClose') : m === 240 ? t('set.hours', { n: 4 }) : m === 60 ? t('set.hour') : m === 1 ? t('set.minute') : t('set.minutes', { n: m })}
                           </option>
                         ))}
                       </Select>
                     )}
+                  </Row>
+                  <Row icon={<Lock />} title={t('set.protectedLock')} body={t('set.protectedLockBody')}>
+                    {(id) => <ProtectedLockSelect id={id} />}
                   </Row>
                   {actions.identity && <Row icon={<ShieldCheck />} title={t('nb.yourKey')} body={t('set.identityBody')} onClick={actions.identity} />}
                   {actions.recoveryCode && <Row icon={<LifeBuoy />} title={t('rc.title')} body={t('set.recoveryBody')} onClick={actions.recoveryCode} />}
@@ -316,5 +319,20 @@ function Select({ id, value, onChange, children }: { id: string; value: string; 
     >
       {children}
     </select>
+  )
+}
+
+/** Protected's own auto-lock, kept on this device; it applies the next time Protected opens. */
+function ProtectedLockSelect({ id }: { id: string }) {
+  const { t } = useI18n()
+  const [value, setValue] = useState(readProtectedLock)
+  return (
+    <Select id={id} value={String(value)} onChange={(v) => setValue(saveProtectedLock(Number(v)))}>
+      {PROTECTED_LOCK_CHOICES.map((m) => (
+        <option key={m} value={m}>
+          {m === 1 ? t('set.minute') : t('set.minutes', { n: m })}
+        </option>
+      ))}
+    </Select>
   )
 }

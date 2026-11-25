@@ -11,6 +11,7 @@ import {
   encryptBlob,
   encryptNote,
   NOTE_COLORS,
+  newReminderToken,
   notePayload,
   unlockWithPassphrase,
   unlockWithRecovery,
@@ -184,7 +185,7 @@ export class NoteFlareClient {
       version: 0,
       createdAt: now,
       updatedAt: now,
-      ...(input.reminder !== undefined && input.reminder !== null ? { reminder: input.reminder } : {}),
+      ...(input.reminder !== undefined && input.reminder !== null ? { reminder: input.reminder, reminderToken: newReminderToken() } : {}),
     }
     validate(note)
     return this.push(note, 0)
@@ -205,7 +206,10 @@ export class NoteFlareClient {
         reminder: patch.reminder === null ? undefined : patch.reminder,
       }
       const next: Note = { ...current, ...definedOnly(patchClean) }
-      if (patch.reminder === null) delete next.reminder
+      if (patch.reminder === null) {
+        delete next.reminder
+        delete next.reminderToken
+      } else if (typeof patch.reminder === 'number' && !next.reminderToken) next.reminderToken = newReminderToken()
       // An imported note shows its original edit date until its content changes here.
       if (contentChanged(current, next)) delete next.importedUpdatedAt
       validate(next)
@@ -443,6 +447,7 @@ function side(n: Note): MergeSide {
     trashedAt: n.trashedAt,
     position: n.position,
     reminder: n.reminder,
+    reminderToken: n.reminderToken,
     importedCreatedAt: n.importedCreatedAt,
     importedUpdatedAt: n.importedUpdatedAt,
     kind: n.kind,

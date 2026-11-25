@@ -428,8 +428,8 @@ html.reduce-motion *::after {
   right: -10%;
   height: 2px;
   border-radius: 2px;
-  background: linear-gradient(90deg, transparent, var(--flare) 30%, #fff6 50%, var(--flare) 70%, transparent);
-  box-shadow: 0 0 14px 2px color-mix(in oklab, var(--flare) 55%, transparent);
+  /* No blur or shadow on an animated layer: it was the costliest part of the reveal (STAB-01). */
+  background: linear-gradient(90deg, transparent, var(--flare) 30%, var(--flare) 70%, transparent);
   pointer-events: none;
   animation-name: scan;
 }

@@ -48,6 +48,7 @@ export function openApiSpec(origin: string) {
             attachments: { type: 'boolean', description: 'This deployment can store encrypted attachments' },
             maxUploadBytes: { type: 'integer', description: 'Largest file this deployment takes, before encryption (MAX_UPLOAD_MB)' },
             shareOrigin: { type: 'string', description: 'Where public links point (https://<SHARE_HOST>); absent when they use this origin' },
+            iosShortcutUrl: { type: 'string', description: "An iCloud link to the owner's iPhone Shortcut for saving links (IOS_SHORTCUT_URL); absent when unset" },
           },
         },
         Vault: {

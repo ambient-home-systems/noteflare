@@ -232,3 +232,149 @@ export function tableCellJump(value: string, caret: number, back: boolean): Edit
   }
   return select(cells[i])
 }
+
+// ------------------------------------------------------------ the format bar (ED-02)
+
+/**
+ * Bold (`**`), italic (`_`) or inline code (`` ` ``) around the selection, or off again when it's
+ * already there (inside or just outside the selection). With nothing selected, an empty pair with
+ * the cursor between, or the pair around the cursor removed. A selection over several lines wraps
+ * each non-empty line on its own (Markdown's inline marks don't cross lines); code over several
+ * lines becomes a fenced block.
+ */
+export function toggleWrap(value: string, start: number, end: number, mark: string): Edit {
+  const n = mark.length
+  const sel = value.slice(start, end)
+  // Already marked just outside the selection (or around an empty cursor): take the marks off.
+  if (value.slice(start - n, start) === mark && value.slice(end, end + n) === mark) {
+    return { from: start - n, to: end + n, text: sel, selStart: start - n, selEnd: end - n }
+  }
+  if (start === end) return { from: start, to: end, text: mark + mark, selStart: start + n, selEnd: start + n }
+  // The selection holds the marks itself.
+  if (!sel.includes('\n') && sel.length >= 2 * n && sel.startsWith(mark) && sel.endsWith(mark)) {
+    const inner = sel.slice(n, sel.length - n)
+    return { from: start, to: end, text: inner, selStart: start, selEnd: start + inner.length }
+  }
+  if (sel.includes('\n')) {
+    if (mark === '`') {
+      const from = lineStart(value, start)
+      const to = lineEnd(value, end > start && value[end - 1] === '\n' ? end - 1 : end)
+      const block = value.slice(from, to)
+      const fenced = /^```[^\n]*\n[\s\S]*\n```$/.test(block)
+      const text = fenced ? block.replace(/^```[^\n]*\n/, '').replace(/\n```$/, '') : '```\n' + block + '\n```'
+      return { from, to, text, selStart: from, selEnd: from + text.length }
+    }
+    const lines = sel.split('\n')
+    const marked = lines.filter((l) => l.trim()).every((l) => {
+      const t = l.trim()
+      return t.length >= 2 * n && t.startsWith(mark) && t.endsWith(mark)
+    })
+    const text = lines
+      .map((l) => {
+        if (!l.trim()) return l
+        const lead = /^\s*/.exec(l)![0]
+        const trail = /\s*$/.exec(l)![0]
+        const core = l.slice(lead.length, l.length - trail.length)
+        return lead + (marked ? core.slice(n, core.length - n) : mark + core + mark) + trail
+      })
+      .join('\n')
+    return { from: start, to: end, text, selStart: start, selEnd: start + text.length }
+  }
+  // Spaces at the selection's edges stay outside the marks ("**word** " not "**word **").
+  const lead = /^\s*/.exec(sel)![0]
+  const trail = /\s*$/.exec(sel)![0]
+  const core = sel.slice(lead.length, sel.length - trail.length)
+  const text = lead + mark + core + mark + trail
+  return { from: start, to: end, text, selStart: start + lead.length + n, selEnd: start + lead.length + n + core.length }
+}
+
+export type LinePrefix = 'heading' | 'bullet' | 'numbered' | 'quote'
+
+const PREFIX_RE: Record<LinePrefix, RegExp> = {
+  heading: /^(\s*)#{1,6}\s+/,
+  bullet: /^(\s*)[-*+]\s+(?!\[[ xX]\])/,
+  numbered: /^(\s*)\d+[.)]\s+/,
+  quote: /^(\s*)>\s?/,
+}
+
+/**
+ * A heading, bulleted or numbered list, or quote on the selected lines, or off again when every
+ * selected line already is one. A bulleted line becomes numbered (and back), keeping its text.
+ */
+export function toggleLinePrefix(value: string, start: number, end: number, kind: LinePrefix): Edit {
+  const from = lineStart(value, start)
+  const to = lineEnd(value, end > start && value[end - 1] === '\n' ? end - 1 : end)
+  const lines = value.slice(from, to).split('\n')
+  const content = lines.filter((l) => l.trim())
+  const remove = content.length > 0 && content.every((l) => PREFIX_RE[kind].test(l))
+  let k = 0
+  const out = lines.map((l) => {
+    if (!l.trim() && lines.length > 1) return l
+    if (remove) return l.replace(PREFIX_RE[kind], '$1')
+    const indent = /^\s*/.exec(l)![0]
+    let rest = l.slice(indent.length)
+    if (kind === 'bullet' || kind === 'numbered') rest = rest.replace(/^([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?/, '')
+    if (kind === 'heading') rest = rest.replace(/^#{1,6}\s+/, '')
+    k++
+    const prefix = kind === 'heading' ? '## ' : kind === 'bullet' ? '- ' : kind === 'numbered' ? `${k}. ` : '> '
+    return indent + prefix + rest
+  })
+  const text = out.join('\n')
+  if (start === end && lines.length === 1) {
+    const pos = Math.max(from, Math.min(from + text.length, start + text.length - (to - from)))
+    return { from, to, text, selStart: pos, selEnd: pos }
+  }
+  return { from, to, text, selStart: from, selEnd: from + text.length }
+}
+
+/** True when `s` is a single web address, so Link makes it the link's target rather than its text. */
+const isUrl = (s: string) => /^(https?:\/\/|mailto:)\S+$/i.test(s.trim())
+
+/**
+ * A Markdown link. Selected text becomes the link's text with "https://" selected to type over;
+ * a selected address becomes the target, with the cursor where the text goes; with nothing
+ * selected, "link text" is selected to type over.
+ */
+export function insertLink(value: string, start: number, end: number, placeholder = 'link text'): Edit {
+  const sel = value.slice(start, end)
+  if (sel && isUrl(sel)) {
+    const text = `[](${sel.trim()})`
+    return { from: start, to: end, text, selStart: start + 1, selEnd: start + 1 }
+  }
+  const label = sel.replace(/\n+/g, ' ') || placeholder
+  const text = `[${label}](https://)`
+  if (!sel) return { from: start, to: end, text, selStart: start + 1, selEnd: start + 1 + label.length }
+  const url = start + label.length + 3
+  return { from: start, to: end, text, selStart: url, selEnd: url + 'https://'.length }
+}
+
+export type FormatAction = 'bold' | 'italic' | 'heading' | 'bullet' | 'numbered' | 'checklist' | 'quote' | 'link' | 'code'
+
+/** One format bar button (or its shortcut) as an edit of the text. */
+export function formatEdit(value: string, start: number, end: number, action: FormatAction, linkPlaceholder?: string): Edit {
+  switch (action) {
+    case 'bold':
+      return toggleWrap(value, start, end, '**')
+    case 'italic':
+      return toggleWrap(value, start, end, '_')
+    case 'code':
+      return toggleWrap(value, start, end, '`')
+    case 'link':
+      return insertLink(value, start, end, linkPlaceholder)
+    case 'checklist':
+      return toggleChecklist(value, start, end)
+    default:
+      return toggleLinePrefix(value, start, end, action)
+  }
+}
+
+/** The shortcut for a format action in a keydown, if any: Ctrl/⌘+B, I, K, E, Shift+7, Shift+8, Shift+L. */
+export function formatShortcut(e: { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }): FormatAction | null {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return null
+  const key = e.key.toLowerCase()
+  if (!e.shiftKey) return key === 'b' ? 'bold' : key === 'i' ? 'italic' : key === 'k' ? 'link' : key === 'e' ? 'code' : null
+  if (e.code === 'Digit7' || key === '7' || key === '&') return 'numbered'
+  if (e.code === 'Digit8' || key === '8' || key === '*') return 'bullet'
+  if (key === 'l') return 'checklist'
+  return null
+}

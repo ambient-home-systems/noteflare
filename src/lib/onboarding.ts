@@ -1,11 +1,12 @@
 import { useCallback, useSyncExternalStore } from 'react'
 
 /**
- * The "Get started" checklist shown after first setup: add a passkey, import notes, make a backup.
+ * The "Get started" checklist shown after first setup: install the app, import notes, invite family,
+ * make a backup (ONB-01; a passkey has its own card).
  * It's kept per device (localStorage, cleared on sign-out) and goes for good once dismissed or done.
  * Nothing about your notes is in it: just which steps are done.
  */
-export type OnboardingStep = 'passkey' | 'import' | 'backup'
+export type OnboardingStep = 'passkey' | 'import' | 'backup' | 'install' | 'family'
 export const ONBOARDING_KEY = 'noteflare:gettingStarted'
 
 export interface OnboardingState {
@@ -23,7 +24,7 @@ const local = (): Store | null => {
     return null
   }
 }
-const STEPS: readonly OnboardingStep[] = ['passkey', 'import', 'backup']
+const STEPS: readonly OnboardingStep[] = ['passkey', 'install', 'import', 'family', 'backup']
 
 /** The checklist's state on this device; null when it was never started here (not a new setup). */
 export function readOnboarding(store: Store | null = local()): OnboardingState | null {

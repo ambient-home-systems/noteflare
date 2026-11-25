@@ -85,6 +85,7 @@ D1 holds the data in these tables (plus `settings` for the app's own setup).
   - `spaces` holds the encrypted name and the current key version; `space_members` holds roles and the current space key wrapped for each member; `space_keys` is the key chain.
   - `space_items` holds shared notes, encrypted under the space key, with `updated_by` and `key_version`. `space_item_flags` holds each person's own pin, archive and order.
   - Every route checks membership. Every write checks the role and the current key version in the statement that writes.
+  - `space_invites` (`0017_space_invites.sql`) holds the owner's pending invites: email, role, who invited and when; never a key. The owner lists them (`GET /api/spaces/:id/invites`, or `GET /api/space-invites` for all their notebooks) with `ready` once the person has an identity key; adding them as a member, or deleting the notebook, removes the row. Inviting someone the deployment won't let sign in answers `403 not_allowed`.
 - **`protected_notes`** (`0009_protected.sql`): protected notes, the same columns as `notes`. Their content is encrypted with the data key under the additional data `protected:<id>`. Served only to the web app (`/api/protected`), never to API tokens.
 - **`allowed_people`** (`0015_allowed_people.sql`): the emails (or `@domain`s) an administrator let in from Settings → People, who added each and when.
 - **`files`**: one row per attachment in format v2: its encrypted size, the file key wrapped by the data key, the encrypted header, and whether its upload finished (with the R2 multipart upload id while it runs). The bytes are in R2.
@@ -215,7 +216,9 @@ The manifest declares a `share_target` (GET, so shares pass through Cloudflare A
 
 ## Scheduled work
 
-A daily cron trigger deletes notes that have been in the trash for more than 30 days. With the `ATTACHMENTS` R2 binding, it then writes each user's encrypted backup (`worker/backups.ts`, the same file the app exports) to `backups/<email>/<date>.json` and keeps the newest 14. It also deletes expired shared links and links whose note no longer exists.
+A daily cron trigger deletes notes that have been in the trash for more than 30 days. With the `ATTACHMENTS` R2 binding, it then writes each user's encrypted backup (`worker/backups.ts`, the same file the app exports) to `backups/<email>/<date>.json` and keeps the newest 14. It also deletes expired shared links and links whose note no longer exists, and reminder schedule rows sent more than 30 days ago.
+
+A second cron trigger runs every minute and sends reminder notifications (`worker/push.ts`), when the `VAPID_*` secrets are set. A reminder is a random `reminderToken` inside the encrypted note; the app (`src/lib/push.ts`, `usePushReminders`) tells the server only "token T fires at time X" or "forget T", through a small retry queue in `localStorage`, and never cancels the token of a note that isn't loaded (Protected while locked, a notebook still loading). The cron marks each due row sent and sends an empty, VAPID-signed push to every browser the person subscribed (`push_subscriptions`); a `404`/`410` from the push service removes the subscription. The service worker shows a generic notification, or, when the app is in front, posts `reminder-push` so the app alerts with the note itself. A token someone else scheduled gets `409`, so in a shared notebook only whoever set the reminder is notified.
 
 ## Versions and updates
 

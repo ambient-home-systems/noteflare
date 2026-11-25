@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyEdit, continueList, indentLines, insertTable, sourceOffset, tableCellJump, toggleChecklist, type Edit } from '../src/lib/editing'
+import { applyEdit, continueList, formatEdit, formatShortcut, indentLines, insertLink, insertTable, sourceOffset, tableCellJump, toggleChecklist, toggleLinePrefix, toggleWrap, type Edit } from '../src/lib/editing'
 
 /** Runs an edit on text with "|" marking the cursor (or two "|" a selection) and returns the result with markers. */
 function run(marked: string, fn: (v: string, s: number, e: number) => Edit | null) {
@@ -182,5 +182,70 @@ describe('tableCellJump', () => {
     expect(runTable('| a \\| b‸ | c |', tab)).toBe('| a \\| b | «c» |')
     expect(runTable('Just ‸text', tab)).toBeNull()
     expect(runTable('| a |\n| -‸-- |', tab)).toBeNull()
+  })
+})
+
+describe('the format bar (ED-02)', () => {
+  const bold = (v: string, s: number, e: number) => toggleWrap(v, s, e, '**')
+  const italic = (v: string, s: number, e: number) => toggleWrap(v, s, e, '_')
+  const code = (v: string, s: number, e: number) => toggleWrap(v, s, e, '`')
+
+  it('bold, italic and code: an empty pair at the cursor, and off again', () => {
+    expect(run('a |b', bold)).toBe('a **|**b')
+    expect(run('a **|**b', bold)).toBe('a |b')
+    expect(run('x|', italic)).toBe('x_|_')
+    expect(run('x|', code)).toBe('x`|`')
+  })
+
+  it('wrap a single-line selection, leaving edge spaces outside, and unwrap it', () => {
+    expect(run('say |hello |there', bold)).toBe('say **|hello|** there')
+    expect(run('say **|hello|** there', bold)).toBe('say |hello| there')
+    expect(run('say |**hello**| there', bold)).toBe('say |hello| there')
+    expect(run('|word|', italic)).toBe('_|word|_')
+  })
+
+  it('wrap each line of a multi-line selection, and code becomes a fenced block', () => {
+    expect(run('|one\n\ntwo|', bold)).toBe('|**one**\n\n**two**|')
+    expect(run('|**one**\n**two**|', bold)).toBe('|one\ntwo|')
+    expect(run('|a\nb|', code)).toBe('|```\na\nb\n```|')
+    expect(run('|```\na\nb\n```|', code)).toBe('|a\nb|')
+  })
+
+  it('heading, lists and quote on the cursor line, and off again', () => {
+    expect(run('Title|', (v, s, e) => toggleLinePrefix(v, s, e, 'heading'))).toBe('## Title|')
+    expect(run('## Title|', (v, s, e) => toggleLinePrefix(v, s, e, 'heading'))).toBe('Title|')
+    expect(run('milk|', (v, s, e) => toggleLinePrefix(v, s, e, 'bullet'))).toBe('- milk|')
+    expect(run('- milk|', (v, s, e) => toggleLinePrefix(v, s, e, 'bullet'))).toBe('milk|')
+    expect(run('wise words|', (v, s, e) => toggleLinePrefix(v, s, e, 'quote'))).toBe('> wise words|')
+    expect(run('> wise words|', (v, s, e) => toggleLinePrefix(v, s, e, 'quote'))).toBe('wise words|')
+  })
+
+  it('numbers the selected lines, turns bullets into numbers and back, and keeps blank lines', () => {
+    expect(run('|a\nb\n\nc|', (v, s, e) => toggleLinePrefix(v, s, e, 'numbered'))).toBe('|1. a\n2. b\n\n3. c|')
+    expect(run('|- a\n- b|', (v, s, e) => toggleLinePrefix(v, s, e, 'numbered'))).toBe('|1. a\n2. b|')
+    expect(run('|1. a\n2. b|', (v, s, e) => toggleLinePrefix(v, s, e, 'bullet'))).toBe('|- a\n- b|')
+    expect(run('|1. a\n2. b|', (v, s, e) => toggleLinePrefix(v, s, e, 'numbered'))).toBe('|a\nb|')
+    // A checklist item becomes a plain bullet.
+    expect(run('- [ ] milk|', (v, s, e) => toggleLinePrefix(v, s, e, 'bullet'))).toBe('- milk|')
+  })
+
+  it('links: selected text, a selected address, and nothing selected', () => {
+    expect(run('see |docs|', insertLink)).toBe('see [docs](|https://|)')
+    expect(run('|https://example.com|', insertLink)).toBe('[|](https://example.com)')
+    expect(run('go |', insertLink)).toBe('go [|link text|](https://)')
+  })
+
+  it('every button maps to an edit, and the shortcuts to buttons', () => {
+    expect(run('x|', (v, s, e) => formatEdit(v, s, e, 'checklist'))).toBe('- [ ] x|')
+    expect(run('x|', (v, s, e) => formatEdit(v, s, e, 'numbered'))).toBe('1. x|')
+    const k = (key: string, extra: Partial<{ shiftKey: boolean; code: string; metaKey: boolean }> = {}) =>
+      formatShortcut({ key, ctrlKey: !extra.metaKey, metaKey: !!extra.metaKey, shiftKey: !!extra.shiftKey, altKey: false, code: extra.code })
+    expect(k('b')).toBe('bold')
+    expect(k('i', { metaKey: true })).toBe('italic')
+    expect(k('k')).toBe('link')
+    expect(k('&', { shiftKey: true, code: 'Digit7' })).toBe('numbered')
+    expect(k('*', { shiftKey: true, code: 'Digit8' })).toBe('bullet')
+    expect(k('L', { shiftKey: true })).toBe('checklist')
+    expect(formatShortcut({ key: 'b', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false })).toBeNull()
   })
 })

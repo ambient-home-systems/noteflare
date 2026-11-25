@@ -10,7 +10,7 @@ import { AUTO_LOCK_KEY, autoLockMs, readAutoLock, saveAutoLock, type AutoLockMin
 import { createVault, newPasskeySalt, newRecoveryCode as wrapForNewCode, rewrapVault, unlockWithPasskey as unwrapWithPasskey, unlockWithPassphrase, unlockWithRecovery, wrapDekForPasskey, WrongSecretError } from './crypto'
 import { createPasskey, getPasskeySecret, passkeysSupported } from './passkeys'
 import { setShareOrigin } from './share'
-import { deleteSpaceStores } from './sync/spaces'
+import { setIosShortcutUrl } from './deployConfig'
 
 /** The on-device database of protected notes (protected.tsx). */
 export const PROTECTED_DB = 'noteflare-protected'
@@ -25,7 +25,7 @@ const SIGN_OUT_CHANNEL = 'noteflare:sign-out'
  */
 async function wipeDevice() {
   // Shared notebooks have a database each on this device, and protected notes one of their own; they go too.
-  const steps: Promise<unknown>[] = [localStore.destroy(), blobCache.destroy(), deleteSpaceStores(), createLocalStore(PROTECTED_DB).destroy()]
+  const steps: Promise<unknown>[] = [localStore.destroy(), blobCache.destroy(), import('./sync/spaces').then((m) => m.deleteSpaceStores()), createLocalStore(PROTECTED_DB).destroy()]
   try {
     const channel = new BroadcastChannel(SIGN_OUT_CHANNEL)
     channel.postMessage('sign-out')
@@ -139,6 +139,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
         setAttachments(!!me.attachments)
         if (Number.isSafeInteger(me.maxUploadBytes) && me.maxUploadBytes > 0) setMaxUploadBytes(me.maxUploadBytes)
         setShareOrigin(me.shareOrigin)
+        setIosShortcutUrl(me.iosShortcutUrl)
         if (!me.hasVault) return setStatus('setup')
         await keepRecord(await api.getVault())
         // The demo opens unlocked; its passphrase is shown in the banner for Lock / unlock.
@@ -203,7 +204,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('storage', onStorage)
   }, [])
   useEffect(() => {
-    if (status !== 'unlocked') return
+    // 0: "Only when I close the app": no idle lock (closing or reloading still locks).
+    if (status !== 'unlocked' || autoLock === 0) return
     return watchIdle(autoLockMs(autoLock), lock)
   }, [status, lock, autoLock])
   // "Now opens offline" waits for the first unlock instead of showing over the passphrase screen.

@@ -1,9 +1,32 @@
-import { memo, type ComponentProps } from 'react'
+import { memo, useEffect, useSyncExternalStore, type ComponentProps } from 'react'
 import { Markdown, type MarkdownComponents } from '@tanstack/markdown/react'
 import { cn } from '@/lib/utils'
 import { useI18n } from '@/i18n'
-import { highlightCode } from '@/lib/highlight'
+import type { highlightCode as HighlightCode } from '@/lib/highlight'
 import { AttachmentFile, AttachmentMedia, attachmentRef } from '@/lib/attachments'
+
+/**
+ * The syntax highlighter (≈45 KB) is fetched only when a note with a fenced code block is drawn
+ * (PERF-01); until it arrives, code shows as plain text, then it's coloured.
+ */
+let highlighter: typeof HighlightCode | null = null
+let loading: Promise<void> | null = null
+const ready = new Set<() => void>()
+const onHighlighter = (fn: () => void) => (ready.add(fn), () => void ready.delete(fn))
+/** Fetch the highlighter now (once). Resolves when it's in, or failed (then code stays plain). */
+// eslint-disable-next-line react-refresh/only-export-components -- a loader beside the component it serves
+export function preloadHighlighter(): Promise<void> {
+  loading ??= import('@/lib/highlight')
+    .then((m) => {
+      highlighter = m.highlightCode
+      ready.forEach((fn) => fn())
+    })
+    .catch(() => {
+      loading = null
+    })
+  return loading ?? Promise.resolve()
+}
+const hasCode = (source: string) => source.includes('```') || source.includes('~~~')
 
 interface Props {
   source: string
@@ -63,9 +86,15 @@ export const NoteMarkdown = memo(function NoteMarkdown({ source, onToggleTask, c
       ) : null,
   }
 
+  const code = hasCode(source)
+  const hl = useSyncExternalStore(onHighlighter, () => highlighter, () => highlighter)
+  useEffect(() => {
+    if (code && !highlighter) void preloadHighlighter()
+  }, [code])
+
   return (
     <div className={cn('md', className)}>
-      <Markdown components={components} highlighter={highlightCode}>
+      <Markdown components={components} highlighter={code && hl ? hl : undefined}>
         {source}
       </Markdown>
     </div>

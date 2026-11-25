@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { useCardTabIndex } from '@/lib/cardFocus'
-import { Archive, ArchiveRestore, Bell, BellPlus, BookUp, Palette, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, Lock, Pin, PinOff, RotateCcw, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, BellPlus, BookCopy, Palette, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, Lock, Pin, PinOff, RotateCcw, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip } from '@/components/ui/tooltip'
@@ -17,7 +17,7 @@ import { SpaceIcon } from './SpaceDialogs'
 import { CategoryOptions } from './CategoryMenu'
 import type { Categories } from '@/lib/categories'
 import { editorMoreActions, noteActions, type NoteActionId } from '@/lib/noteActions'
-import { FolderInput } from 'lucide-react'
+import { Folder } from 'lucide-react'
 import { TableGrid } from './TableMenu'
 
 interface Props {
@@ -108,6 +108,8 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
     return (
       <>
         {!readOnly && <ColorPicker value={note.color} onChange={(color) => onChange({ color })} />}
+        {/* Reminder on the toolbar itself (MOB-01): Checklist, Attach, Labels, Color, Reminder, More. */}
+        {canRemind && <ReminderMenu note={note} onChange={onChange} variant="icon" />}
         <EditorMore
           note={note}
           onChange={onChange}
@@ -136,27 +138,14 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
     )
   }
 
+  // A card on a pointer screen (CARD-01): Color and Archive, and ⋯ for the rest (Pin is in the corner).
   return (
     <>
       {has('color') && <ColorPicker value={note.color} onChange={(color) => onChange({ color })} />}
-      {canRemind && <ReminderMenu note={note} onChange={onChange} variant="icon" />}
       <Act label={note.archived ? t('act.unarchive') : t('act.archive')} onClick={archive}>
         {note.archived ? <ArchiveRestore /> : <Archive />}
       </Act>
-      {canShare && (
-        <Act label={t('act.share')} onClick={() => setSharing(true)}>
-          <Share2 />
-        </Act>
-      )}
-      <Act label={readOnly ? t('sp.copyToMine') : t('act.copy')} onClick={onCopy}>
-        <Copy />
-      </Act>
-      {has('move') && <MoveMenu note={note} />}
-      {has('trash') && (
-        <Act label={t('act.trash')} onClick={trash}>
-          <Trash2 />
-        </Act>
-      )}
+      <TouchMenu note={note} onChange={onChange} readOnly={readOnly} canShare={canShare} canRemind={canRemind} onArchive={archive} onShare={() => setSharing(true)} onCopy={onCopy} onTrash={trash} />
       {share}
     </>
   )
@@ -280,33 +269,6 @@ function TouchMenu({ note, onChange, canRemind, ...rest }: SecondaryProps & { on
   )
 }
 
-/** Move a note to another notebook: into a shared one, or back to your own. */
-function MoveMenu({ note }: { note: Note }) {
-  const { t } = useI18n()
-  const move = useNoteMove()
-  const tabIndex = useCardTabIndex()
-  if (!move?.targets.length || note.bookmark) return null
-  return (
-    <DropdownMenu>
-      <Tooltip label={t('sp.moveTo')}>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" tabIndex={tabIndex} aria-label={t('sp.moveTo')} onClick={(e) => e.stopPropagation()}>
-            <BookUp />
-          </Button>
-        </DropdownMenuTrigger>
-      </Tooltip>
-      <DropdownMenuContent align="start" className="w-56" onClick={(e) => e.stopPropagation()}>
-        <DropdownMenuLabel>{t('sp.moveTo')}</DropdownMenuLabel>
-        {move.targets.map((target) => (
-          <DropdownMenuItem key={target.id ?? 'own'} onSelect={() => move.move(note, target.id)}>
-            {target.id === PROTECTED ? <Lock /> : target.id ? <SpaceIcon color={target.color} className="size-5 [&_svg]:size-3" /> : <StickyNote />}
-            <span className="truncate">{target.name}</span>
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
-}
 
 /** In a menu: the notebooks a note can move to, listed under "Move to" (no submenu: phones have no room beside it). */
 function MoveItems({ note }: { note: Note }) {
@@ -467,20 +429,14 @@ function EditorMore({
             )}
             {has('category') && categories && onCreateCategory && (
               <DropdownMenuItem onSelect={go('folder')}>
-                <FolderInput /> <span className="flex-1">{t('act.folder')}</span>
+                <Folder /> <span className="flex-1">{t('act.folder')}</span>
                 {folder && <span className="max-w-24 truncate text-xs text-muted-foreground">{folder.title}</span>}
-                <ChevronRight className="text-muted-foreground" />
-              </DropdownMenuItem>
-            )}
-            {has('remind') && (
-              <DropdownMenuItem onSelect={go('remind')}>
-                {note.reminder ? <Bell /> : <BellPlus />} <span className="flex-1">{t('act.remind')}</span>
                 <ChevronRight className="text-muted-foreground" />
               </DropdownMenuItem>
             )}
             {has('move') && (
               <DropdownMenuItem onSelect={go('move')}>
-                <BookUp /> <span className="flex-1">{t('act.moveNotebook')}</span>
+                <BookCopy /> <span className="flex-1">{t('act.moveNotebook')}</span>
                 <ChevronRight className="text-muted-foreground" />
               </DropdownMenuItem>
             )}
@@ -538,12 +494,8 @@ export function NoteActionsPreview({ note }: { note: Note }) {
   return (
     <>
       {acts.includes('color') && icon('color', <Palette />)}
-      {acts.includes('remind') && icon('remind', note.reminder ? <Bell className="size-4" /> : <BellPlus className="size-4" />)}
       {icon('archive', note.archived ? <ArchiveRestore /> : <Archive />)}
-      {acts.includes('share') && icon('share', <Share2 />)}
-      {icon('copy', <Copy />)}
-      {acts.includes('move') && icon('move', <BookUp />)}
-      {acts.includes('trash') && icon('trash', <Trash2 />)}
+      {icon('more', <Ellipsis />)}
     </>
   )
 }

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
-import { CircleAlert, CloudCheck, CloudOff, CloudUpload, KeyRound } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactElement } from 'react'
+import { CircleAlert, CloudCheck, CloudOff, CloudUpload, KeyRound, RefreshCw } from 'lucide-react'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { dateLocale, useI18n } from '@/i18n'
 import { Tooltip } from '@/components/ui/tooltip'
 import type { SyncStatus } from '@/lib/notes'
@@ -42,7 +43,7 @@ export function useSyncLabel(status: SyncStatus): string {
  * Sync state in the header. A cloud (not a lock, so it isn't mistaken for Lock now beside it)
  * with a check when everything is saved, an upload arrow that breathes while encrypting and
  * pushing, and a spark when it's done; offline and expired-session states take over when they
- * apply. Clicking it syncs now.
+ * apply. Clicking it shows the details and Sync now (HDR-01).
  */
 export function SaveIndicator({ status, onSignIn, onSync }: Props) {
   const { t } = useI18n()
@@ -82,28 +83,48 @@ export function SaveIndicator({ status, onSignIn, onSync }: Props) {
     )
   }
 
+  // The details, and Sync now: what's waiting, what the server refused, and when it last confirmed.
+  const menu = (trigger: ReactElement, tip: string) => (
+    <DropdownMenu>
+      <Tooltip label={tip}>
+        <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+      </Tooltip>
+      <DropdownMenuContent align="end" className="w-64">
+        <DropdownMenuLabel className="font-normal">
+          <span className="block font-medium">{label}</span>
+          {!status.online && <span className="block text-xs text-muted-foreground">{t('save.offlineHint')}</span>}
+          {status.pending > 0 && <span className="block text-xs text-muted-foreground">{t('save.waiting', { n: status.pending })}</span>}
+          {rejected && <span className="block text-xs text-destructive">{t('save.notSaved', { n: status.rejected.length })}</span>}
+          <span className="block text-xs text-muted-foreground">{t('save.e2e')}</span>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={onSync} disabled={busy}>
+          <RefreshCw className={busy ? 'motion-safe:animate-spin' : undefined} /> {t('save.syncNow')}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+
   if (!status.online) {
-    return (
-      <Tooltip label={t('save.offlineHint')}>
+    return menu(
         <button
           type="button"
-          onClick={onSync}
+          aria-label={label}
           aria-live="polite"
           className="flex h-9 min-w-9 items-center justify-center gap-2 rounded-full max-sm:h-11 max-sm:min-w-11 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 bg-muted px-3 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <CloudOff className="size-4" />
           <span className="max-md:sr-only">{label}</span>
           {status.pending > 0 && <span className="tabular-nums md:hidden">{status.pending}</span>}
-        </button>
-      </Tooltip>
+        </button>,
+      t('save.offlineHint'),
     )
   }
 
-  return (
-    <Tooltip label={busy ? label : `${label} · ${t('save.syncNow')}`}>
+  return menu(
       <button
         type="button"
-        onClick={onSync}
+        aria-label={label}
         aria-live="polite"
         className="flex h-9 min-w-9 items-center justify-center gap-2 rounded-full max-sm:h-11 max-sm:min-w-11 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 px-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       >
@@ -121,8 +142,8 @@ export function SaveIndicator({ status, onSignIn, onSync }: Props) {
             </svg>
           )}
         </span>
-        <span className="max-md:sr-only">{justSaved ? t('save.saved') : label}</span>
-      </button>
-    </Tooltip>
+        <span className="max-md:sr-only" aria-hidden>{justSaved ? t('save.saved') : label}</span>
+      </button>,
+    label,
   )
 }

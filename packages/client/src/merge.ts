@@ -24,6 +24,7 @@ export function mergeNotes(base: MergeSide, ours: MergeSide, theirs: MergeSide):
   const title = live ? pick(base.title, ours.title, theirs.title) : mergeValue(base.title, ours.title, theirs.title)
   const body = live ? pick(base.body, ours.body, theirs.body) : mergeText(base.body, ours.body, theirs.body)
   if (title === CONFLICT || body === null) return null
+  const reminderSide = ours.reminder === base.reminder && ours.reminderToken === base.reminderToken ? theirs : ours
   return {
     title,
     body,
@@ -36,7 +37,9 @@ export function mergeNotes(base: MergeSide, ours: MergeSide, theirs: MergeSide):
     archived: pick(base.archived, ours.archived, theirs.archived),
     trashedAt: pick(base.trashedAt, ours.trashedAt, theirs.trashedAt),
     position: pick(base.position, ours.position, theirs.position),
-    reminder: pick(base.reminder, ours.reminder, theirs.reminder),
+    // A reminder and its token go together, from the side that changed them (this one on a clash).
+    reminder: reminderSide.reminder,
+    reminderToken: reminderSide.reminderToken,
     // Always present (maybe undefined), so spreading the result over a copy also clears them.
     importedCreatedAt: pick(base.importedCreatedAt, ours.importedCreatedAt, theirs.importedCreatedAt),
     importedUpdatedAt: pick(base.importedUpdatedAt, ours.importedUpdatedAt, theirs.importedUpdatedAt),

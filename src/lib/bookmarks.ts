@@ -133,13 +133,13 @@ export function newBookmark(f: BookmarkInput): Note {
 
 export type BookmarkFilter = 'all' | 'unread' | 'archived'
 
-/** "Read later" on a new bookmark: the last choice made on this device (on for the very first). */
+/** "Read later" on a new bookmark: off until you turn it on, then the last choice made on this device (BM-01). */
 export const READ_LATER_KEY = 'noteflare:readLater'
 export function readLaterDefault(store: Pick<Storage, 'getItem'> | null = typeof localStorage === 'undefined' ? null : localStorage): boolean {
   try {
-    return store?.getItem(READ_LATER_KEY) !== 'off'
+    return store?.getItem(READ_LATER_KEY) === 'on'
   } catch {
-    return true
+    return false
   }
 }
 export function rememberReadLater(on: boolean, store: Pick<Storage, 'setItem'> | null = typeof localStorage === 'undefined' ? null : localStorage) {

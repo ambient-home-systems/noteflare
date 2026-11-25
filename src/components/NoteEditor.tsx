@@ -1,12 +1,13 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { CloudUpload, ListChecks, Paperclip } from 'lucide-react'
+import { Bold, Camera, Code, CloudUpload, Heading2, Italic, Link2, List, ListChecks, ListOrdered, Paperclip, Quote } from 'lucide-react'
 import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Segmented } from '@/components/ui/segmented'
 import { Tooltip } from '@/components/ui/tooltip'
-import { continueList, indentLines, insertTable, sourceOffset, tableCellJump, toggleChecklist, type Edit } from '@/lib/editing'
+import { continueList, formatEdit, formatShortcut, indentLines, insertTable, sourceOffset, tableCellJump, toggleChecklist, type Edit, type FormatAction } from '@/lib/editing'
 import { isEmptyNote, toggleTask, type Note, type NotePatch } from '@/lib/notes'
 import { contentChanged, noteSize } from '@/lib/noteModel'
 import { noteDates } from '@/lib/crypto'
@@ -47,6 +48,8 @@ interface Props {
   onSave: (note: Note) => void
   onClose: (note: Note) => void
   onDeleteForever: (id: string) => void
+  /** A new note from the "Take a note…" bar: start a checklist, or open the file picker. */
+  startWith?: 'checklist' | 'attach'
   onCopy: (note: Note) => void
   /** The note as the notebook has it now: a change made elsewhere while it's open shows up here (src/lib/followNote.ts). */
   current?: Note
@@ -65,7 +68,7 @@ interface Props {
  */
 const opensInPreview = (note: Note | null) => !!note?.body && note.version > 0
 
-export function NoteEditor({ note, transitionName, allLabels, categories, onCreateCategory, saveState, onSave, onClose, onDeleteForever, onCopy, current, conflictCopy, live: liveTarget, draftSink }: Props) {
+export function NoteEditor({ note, transitionName, allLabels, categories, onCreateCategory, saveState, onSave, onClose, onDeleteForever, onCopy, startWith, current, conflictCopy, live: liveTarget, draftSink }: Props) {
   const { t } = useI18n()
   const [draft, setDraft] = useState<Note | null>(note)
   const [previewState, setPreview] = useState(() => opensInPreview(note))
@@ -92,6 +95,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   const narrow = useMediaQuery('(max-width: 639px)')
   const coarse = useMediaQuery('(pointer: coarse)')
   const fileInput = useRef<HTMLInputElement>(null)
+  const cameraInput = useRef<HTMLInputElement>(null)
   const attachments = useAttachments()
   const [uploads, setUploads] = useState<{ key: string; name: string; preview?: string; progress: number; controller: AbortController; gate: UploadGate; paused: boolean }[]>([])
   const running = useRef(new Set<AbortController>())
@@ -252,6 +256,23 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
     applyTo(el, toggleChecklist(el.value, el.selectionStart, el.selectionEnd))
   }
 
+  // The "Take a note…" bar's New checklist and Attach, once, when the new note opens.
+  const started = useRef<string | null>(null)
+  useEffect(() => {
+    if (!startWith || !draftId || started.current === draftId || note?.version !== 0) return
+    started.current = draftId
+    const timer = window.setTimeout(() => (startWith === 'attach' ? fileInput.current?.click() : checklist()), 50)
+    return () => window.clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per new note
+  }, [draftId, startWith])
+
+  /** A format bar button: Markdown around the selection, as one native edit (Ctrl+Z undoes it). */
+  const format = (action: FormatAction) => {
+    const el = bodyRef.current
+    if (!el) return
+    applyTo(el, formatEdit(el.value, el.selectionStart, el.selectionEnd, action, t('fmt.linkText')))
+  }
+
   /** A table of `cols` × `rows` (header included) at the cursor; in reading mode, at the end of the note. */
   const addTable = (cols: number, rows: number) => {
     const put = (el: HTMLTextAreaElement) =>
@@ -280,9 +301,11 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
       if (draft) onClose(draft)
       return
     }
-    if (mod && e.shiftKey && e.key.toLowerCase() === 'l') {
+    // Ctrl/⌘+B, I, K, E, Shift+7, Shift+8, Shift+L: the format bar's buttons (ED-02).
+    const action = formatShortcut(e)
+    if (action) {
       e.preventDefault()
-      return applyTo(el, toggleChecklist(el.value, el.selectionStart, el.selectionEnd))
+      return applyTo(el, formatEdit(el.value, el.selectionStart, el.selectionEnd, action, t('fmt.linkText')))
     }
     if (e.key === 'Enter' && !e.shiftKey && !mod && !e.altKey) {
       const ed = continueList(el.value, el.selectionStart, el.selectionEnd)
@@ -485,7 +508,8 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           />
           <PinButton note={draft} onChange={(p) => change(p)} />
           {/* Phones: Done sits at the top, where the thumb and the eye already are. */}
-          <Button variant="ghost" size="sm" className="-mr-2 font-semibold sm:hidden" onClick={() => onClose(draft)}>
+          {/* Editing a saved note, Done goes back to reading it (no Edit/Preview switch on phones); reading, it closes. */}
+          <Button variant="ghost" size="sm" className="-mr-2 font-semibold sm:hidden" onClick={() => (narrow && !preview && !locked && !isNew && draft.body ? setPreview(true) : onClose(draft))}>
             {t('ed.done')}
           </Button>
         </div>
@@ -503,7 +527,8 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
             </p>
             {!locked && (
               <Segmented
-                className="shrink-0"
+                // Phones: tap the text to edit, Done to read again (MOB-01).
+                className="shrink-0 max-sm:hidden"
                 label={t('ed.mode')}
                 value={preview ? 'preview' : 'edit'}
                 onChange={edit}
@@ -554,7 +579,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
                 e.preventDefault()
                 void addFiles(images)
               }}
-              aria-keyshortcuts="Control+Enter Meta+Enter Control+Shift+L Meta+Shift+L"
+              aria-keyshortcuts="Control+Enter Meta+Enter Control+Shift+L Meta+Shift+L Control+B Meta+B Control+I Meta+I Control+K Meta+K"
               value={draft.body}
               onChange={(e) => change({ body: e.target.value })}
               onSelect={(e) => selected('body', e.currentTarget)}
@@ -674,6 +699,9 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           </p>
         )}
 
+        {/* Editing: Bold, Italic, Heading, lists, Quote, Link and Code, so nobody needs to know Markdown (ED-02). */}
+        {!preview && !locked && !draft.trashedAt && <FormatBar onFormat={format} narrow={narrow} />}
+
         <div
           // One row on every screen: the everyday buttons, More, and Close at the end (Done, at the top, on phones).
           className={cn(
@@ -692,16 +720,50 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           )}
           {canAttach && (
             <>
-              <Tooltip label={t('ed.attach')}>
-                <Button variant="ghost" size="icon-sm" aria-label={t('ed.attach')} onClick={() => fileInput.current?.click()}>
-                  <Paperclip />
-                </Button>
-              </Tooltip>
+              {coarse ? (
+                // Touch screens: pick files, or take a photo with the camera (MOB-01).
+                <DropdownMenu>
+                  <Tooltip label={t('ed.attach')}>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" aria-label={t('ed.attach')}>
+                        <Paperclip />
+                      </Button>
+                    </DropdownMenuTrigger>
+                  </Tooltip>
+                  <DropdownMenuContent align="start">
+                    <DropdownMenuItem onSelect={() => fileInput.current?.click()}>
+                      <Paperclip /> {t('ed.attachFiles')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => cameraInput.current?.click()}>
+                      <Camera /> {t('ed.takePhoto')}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : (
+                <Tooltip label={t('ed.attach')}>
+                  <Button variant="ghost" size="icon-sm" aria-label={t('ed.attach')} onClick={() => fileInput.current?.click()}>
+                    <Paperclip />
+                  </Button>
+                </Tooltip>
+              )}
               <input
                 ref={fileInput}
                 type="file"
                 hidden
                 multiple
+                accept="image/*,video/*,*/*"
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? [])
+                  e.target.value = ''
+                  void addFiles(files)
+                }}
+              />
+              <input
+                ref={cameraInput}
+                type="file"
+                hidden
+                accept="image/*"
+                capture="environment"
                 onChange={(e) => {
                   const files = Array.from(e.target.files ?? [])
                   e.target.value = ''
@@ -732,6 +794,45 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+const FORMAT_BUTTONS: { action: FormatAction; icon: typeof Bold; label: 'fmt.bold' | 'fmt.italic' | 'fmt.heading' | 'fmt.bullet' | 'fmt.numbered' | 'fmt.quote' | 'fmt.link' | 'fmt.code'; keys?: string }[] = [
+  { action: 'bold', icon: Bold, label: 'fmt.bold', keys: 'Control+B Meta+B' },
+  { action: 'italic', icon: Italic, label: 'fmt.italic', keys: 'Control+I Meta+I' },
+  { action: 'heading', icon: Heading2, label: 'fmt.heading' },
+  { action: 'bullet', icon: List, label: 'fmt.bullet', keys: 'Control+Shift+8 Meta+Shift+8' },
+  { action: 'numbered', icon: ListOrdered, label: 'fmt.numbered', keys: 'Control+Shift+7 Meta+Shift+7' },
+  { action: 'quote', icon: Quote, label: 'fmt.quote' },
+  { action: 'link', icon: Link2, label: 'fmt.link', keys: 'Control+K Meta+K' },
+  { action: 'code', icon: Code, label: 'fmt.code', keys: 'Control+E Meta+E' },
+]
+
+/**
+ * The format bar, while editing. Its buttons don't take focus from the text (pointer down is
+ * prevented), so the selection they act on stays. Phones get 44px targets that share the width;
+ * Checklist is on the toolbar below, so it isn't here twice.
+ */
+function FormatBar({ onFormat, narrow }: { onFormat: (a: FormatAction) => void; narrow: boolean }) {
+  const { t } = useI18n()
+  return (
+    <div role="toolbar" aria-label={t('fmt.bar')} aria-orientation="horizontal" className={cn('flex items-center gap-0.5 px-3 pb-1', narrow && 'justify-between border-t border-foreground/10 pt-1')}>
+      {FORMAT_BUTTONS.map(({ action, icon: Icon, label, keys }) => (
+        <Tooltip key={action} label={t(label)}>
+          <Button
+            variant="ghost"
+            size={narrow ? 'icon' : 'icon-sm'}
+            className={cn('text-muted-foreground hover:text-foreground', narrow && 'size-11 min-w-0 shrink')}
+            aria-label={t(label)}
+            aria-keyshortcuts={keys}
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => onFormat(action)}
+          >
+            <Icon />
+          </Button>
+        </Tooltip>
+      ))}
+    </div>
   )
 }
 

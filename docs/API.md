@@ -195,7 +195,7 @@ never sent automatically by browsers, so this is safe).
 |---|---|---|---|
 | GET | `/health` | none | `{ "ok": true, "api": "v1", "version": "0.1.0" }` |
 | GET | `/openapi.json` | none | OpenAPI 3.1 description |
-| GET | `/me` | read | `{ email, hasVault, auth, scope, attachments, maxUploadBytes }` |
+| GET | `/me` | read | `{ email, hasVault, auth, scope, attachments, maxUploadBytes, shareOrigin?, iosShortcutUrl? }` |
 | GET | `/version` | read | `{ version, checkEnabled, latest, updateAvailable, checkedAt }`: this server's version and the newest release (`?refresh=1` skips the 6-hour cache) |
 | GET | `/vault` | read | KDF parameters and wrapped data key (needed to unlock) |
 | GET | `/notes?since=<ms>` | read | Notes with `updatedAt > since`, oldest first; `since=0` returns all. Optional `limit` (1–1000) and `after=<id>` page through them (see Syncing) |
@@ -221,6 +221,7 @@ A deleted attachment (either format) is kept, still encrypted and still readable
 Identity keys and shared notebooks (`/api/keys/…`, `/api/spaces/…`) are web-app only too: tokens get `403`. The format is in `packages/client/src/keys.ts`. Live editing adds `GET /api/spaces/{id}/live` (a WebSocket to the notebook's room) and `GET /api/spaces/{id}/items/{item}/live` (a note's encrypted live document); for your own notes, `GET /api/live/notes` and `GET /api/notes/{id}/live`, also web-app only. Snapshots go through the room. See `src/lib/live/` and `worker/spaceLive.ts`. A note's payload can carry `format: 'yjs'` with `yhash`, a fingerprint of the text its live document saved; a client that changes the text outside live editing should drop both.
 
 Settings → People (`GET /api/people`, `POST /api/people { email }`, `DELETE /api/people/{email}`) is web-app only and for administrators: tokens and everyone else get `403`. A token whose owner is no longer allowed (removed from People or from `ALLOWED_EMAILS`) gets `401 invalid_token`.
+Reminder notifications are web-app only too (tokens get `403`; see `worker/push.ts`). `GET /api/push/key` → `{ publicKey }` (the VAPID key, `null` when push is off); `POST /api/push/subscribe` with a `PushSubscription` as JSON (an https endpoint at a browser vendor's push service); `DELETE /api/push/subscribe` `{ endpoint }`; `GET /api/reminders` → `{ reminders: [{ token, fireAt }] }` (yours not yet sent); `PUT /api/reminders/{token}` `{ fireAt }` (token: 22 base64url characters; `fireAt` in ms, from a day ago to 5 years ahead; `409` when the token is someone else's; a new time sends it again); `DELETE /api/reminders/{token}`. A note's payload carries the token as `reminderToken`, set with `reminder` and removed with it.
 
 Shared links are managed by the web app only (`/api/shares`, `/api/file-shares`, `/api/share-events`; Access session; tokens get `403`). Their public side is on the share host and needs no auth:
 

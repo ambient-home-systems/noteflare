@@ -99,6 +99,7 @@ export function sameContent(a: Note, b: Note) {
     a.color === b.color &&
     a.labels.join('\u0000') === b.labels.join('\u0000') &&
     a.reminder === b.reminder &&
+    a.reminderToken === b.reminderToken &&
     a.kind === b.kind &&
     a.category === b.category &&
     a.icon === b.icon &&

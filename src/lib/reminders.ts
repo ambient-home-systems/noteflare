@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { toast } from 'sonner'
 import { t } from '@/i18n'
-import type { Note } from './notes'
+import { newReminderToken } from './crypto'
+import type { Note, NotePatch } from './notes'
+import { turnOnNotifications } from './push'
 
 /** Presets for reminder dates: later today (18:00 if before 17:00), tomorrow (08:00), next Monday (08:00). */
 export function reminderPresets(now: Date): { laterToday: number | null; tomorrowMorning: number; nextWeek: number } {
@@ -15,6 +17,16 @@ export function reminderPresets(now: Date): { laterToday: number | null; tomorro
   const daysUntilMonday = ((8 - day) % 7) || 7
   const nextWeek = new Date(y, m, d + daysUntilMonday, 8, 0, 0, 0).getTime()
   return { laterToday, tomorrowMorning, nextWeek }
+}
+
+/**
+ * The patch that sets (`at`) or clears (`null`) a note's reminder. Every place that changes a
+ * reminder uses it: a reminder keeps its token when its time moves, gets a new one when it is set,
+ * and loses it when cleared or done (see push.ts).
+ */
+export function reminderPatch(at: number | null, note: Pick<Note, 'reminderToken'>): Pick<NotePatch, 'reminder' | 'reminderToken'> {
+  if (at === null) return { reminder: undefined, reminderToken: undefined }
+  return { reminder: at, reminderToken: note.reminderToken ?? newReminderToken() }
 }
 
 export function isOverdue(at: number, now = Date.now()): boolean {
@@ -65,16 +77,24 @@ export function markNotified(keys: string[]): void {
   }
 }
 
-/** Ask browser notification permission on user action if still default. */
+/** Ask browser notification permission on user action if still default, then subscribe to pushes. */
 export function askNotifyPermission(): void {
   if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
-    void Notification.requestPermission()
+    void turnOnNotifications()
   }
+}
+
+const checks = new Set<() => void>()
+
+/** Check for due reminders now, rather than at the next tick (a push arrived, say). */
+export function checkRemindersNow(): void {
+  checks.forEach((check) => check())
 }
 
 /**
  * Alert the user when reminders are due: toast and desktop Notification.
- * Checks on mount, on a timer capped at 60 s, and when the window becomes visible.
+ * Checks on mount, on a timer capped at 60 s, when the window becomes visible, and when the
+ * service worker says a push arrived (`reminder-push`) or `checkRemindersNow()` is called.
  */
 export function useReminderAlerts(notes: Note[], open: (id: string) => void) {
   const openRef = useRef(open)
@@ -122,6 +142,17 @@ export function useReminderAlerts(notes: Note[], open: (id: string) => void) {
     }
 
     check()
+    const checkNow = () => {
+      if (timer) clearTimeout(timer)
+      check()
+    }
+    checks.add(checkNow)
+    // A push arrived while the app is in front: the service worker leaves the alert to the app.
+    const onMessage = (e: MessageEvent) => {
+      if ((e.data as { type?: unknown } | null)?.type === 'reminder-push') checkNow()
+    }
+    const sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : undefined
+    sw?.addEventListener('message', onMessage)
 
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
@@ -134,7 +165,16 @@ export function useReminderAlerts(notes: Note[], open: (id: string) => void) {
 
     return () => {
       if (timer) clearTimeout(timer)
+      checks.delete(checkNow)
+      sw?.removeEventListener('message', onMessage)
       document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [notes])
+}
+
+/** Reminders that came due, waiting at the top of the board until you open, finish, snooze or dismiss them. */
+export function overdueReminders(notes: Note[], now: number, seen: ReadonlySet<string>): Note[] {
+  return notes
+    .filter((n) => typeof n.reminder === 'number' && n.reminder <= now && !n.trashedAt && !n.archived && !seen.has(`${n.id}:${n.reminder}`))
+    .sort((a, b) => a.reminder! - b.reminder!)
 }

@@ -87,6 +87,8 @@ export interface MeResponse {
   maxUploadBytes: number
   /** Where public links point (`https://<SHARE_HOST>`); absent when links use this origin. */
   shareOrigin?: string
+  /** An iCloud link to the owner's ready-made iPhone Shortcut for saving links (IOS_SHORTCUT_URL); absent when unset. */
+  iosShortcutUrl?: string
 }
 
 // ---------------------------------------------------------------- API tokens
@@ -470,3 +472,17 @@ export interface SpaceItemFlags {
 
 export const MAX_SPACES_PER_USER = 50
 export const MAX_SPACE_MEMBERS = 50
+export const MAX_SPACE_INVITES = 50
+
+/**
+ * Someone the owner of a shared notebook invited before they had set up NoteFlare (web app only).
+ * `ready` once they have an identity key: the owner's app can then add them as a member.
+ */
+export interface SpaceInvite {
+  spaceId: string
+  email: string
+  role: 'editor' | 'viewer'
+  invitedBy: string
+  createdAt: number
+  ready: boolean
+}

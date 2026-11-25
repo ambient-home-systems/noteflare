@@ -5,10 +5,12 @@ import { useI18n } from '@/i18n'
 import type { ImportResult } from '@/lib/notes'
 import { expandZips, fileInCategories, filesFromDrop, filesFromInput, isEnexPath, isImportMediaPath, isKeepPath, MAX_EXPORT_BYTES, MAX_IMPORT_CHARS, parseMarkdown, type ParsedNote, type SourceFile } from '@/lib/importMarkdown'
 import { attachImportImages, findMedia, type ImageSkips } from '@/lib/importImages'
-import { parseKeepNote } from '@/lib/importKeep'
-import { parseEnex } from '@/lib/importEvernote'
-import { parseSimplenote } from '@/lib/importSimplenote'
-import { parseStandardNotes } from '@/lib/importStandardNotes'
+
+/** The other apps' export readers, fetched only when such a file is imported (PERF-01). */
+const exportParsers = () =>
+  Promise.all([import('@/lib/importKeep'), import('@/lib/importEvernote'), import('@/lib/importSimplenote'), import('@/lib/importStandardNotes')]).then(
+    ([keep, enex, simple, standard]) => ({ parseKeepNote: keep.parseKeepNote, parseEnex: enex.parseEnex, parseSimplenote: simple.parseSimplenote, parseStandardNotes: standard.parseStandardNotes }),
+  )
 
 export interface ImportHandle {
   pickFolder(): void
@@ -98,6 +100,7 @@ export const ImportDropzone = forwardRef<ImportHandle, Props>(function ImportDro
         }
         // A .json is a Simplenote or Standard Notes export, or one Keep note; a .txt can only be one of the first two.
         // Anything else is skipped silently.
+        const { parseEnex, parseSimplenote, parseStandardNotes, parseKeepNote } = await exportParsers()
         const notes = isEnexPath(path)
           ? parseEnex(path, text, file.lastModified)
           : (parseSimplenote(path, text, file.lastModified) ??

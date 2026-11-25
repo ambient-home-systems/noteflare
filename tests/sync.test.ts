@@ -791,6 +791,46 @@ describe('changes the server refuses', () => {
     expect((await decryptNote(dek, id, server.rows.get(id)!.ciphertext, server.rows.get(id)!.iv)).body).toBe('short')
   })
 
+  it('says nothing in a toast for a note too large to save: the editor and the banner do (SAVE-01)', async () => {
+    const { e, id } = await savedNote()
+    events.length = 0
+    e.update(id, { body: 'x'.repeat(400 * 1024) }, { immediate: true })
+    await settle(e)
+    expect(events).not.toContain('rejected')
+    expect(e.getSnapshot().status.rejected).toEqual([{ id, reason: 'too_large' }])
+  })
+
+  it('trashes a saved note that grew too large: the server copy goes to the trash, the banner clears (SAVE-01)', async () => {
+    const { e, id } = await savedNote('keep me')
+    e.update(id, { body: 'x'.repeat(400 * 1024) }, { immediate: true })
+    await settle(e)
+    expect(e.getSnapshot().status.rejected).toHaveLength(1)
+    e.update(id, { trashedAt: Date.now() }, { immediate: true })
+    await settle(e)
+    const row = server.rows.get(id)!
+    expect(row.trashedAt).not.toBeNull()
+    // The server keeps the text it last accepted.
+    expect(await titleOf(row)).toBe('keep me')
+    expect(e.getSnapshot().status.rejected).toEqual([])
+    expect(e.getSnapshot().status.pending).toBe(0)
+  })
+
+  it('trashes a never-saved note that is too large without sending it (SAVE-01)', async () => {
+    const e = newEngine()
+    await e.start()
+    const n = { ...emptyNote(), title: 'huge', body: 'x'.repeat(400 * 1024) }
+    const puts = server.puts
+    e.upsert(n, { immediate: true })
+    await settle(e)
+    expect(e.getSnapshot().status.rejected).toHaveLength(1)
+    e.update(n.id, { trashedAt: Date.now() }, { immediate: true })
+    await settle(e)
+    expect(server.puts).toBe(puts)
+    expect(server.rows.has(n.id)).toBe(false)
+    expect(e.getSnapshot().status.rejected).toEqual([])
+    expect(e.getSnapshot().notes.get(n.id)?.trashedAt).toBeTruthy()
+  })
+
   it('undoes a refused change: the saved version comes back', async () => {
     const { e, id } = await savedNote()
     server.refuse = 403

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { CircleCheck, Fingerprint, HardDriveDownload, Import, X } from 'lucide-react'
+import { CircleCheck, Fingerprint, HardDriveDownload, Import, MonitorSmartphone, Users, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useI18n } from '@/i18n'
@@ -43,6 +43,8 @@ export function GettingStarted({ steps, onStep, onDismiss }: { steps: { step: On
     passkey: { icon: <Fingerprint />, title: t('start.passkey'), body: t('start.passkeyBody') },
     import: { icon: <Import />, title: t('start.import'), body: t('start.importBody') },
     backup: { icon: <HardDriveDownload />, title: t('start.backup'), body: t('start.backupBody') },
+    install: { icon: <MonitorSmartphone />, title: t('start.install'), body: t('start.installBody') },
+    family: { icon: <Users />, title: t('start.family'), body: t('start.familyBody') },
   }
   const left = steps.filter((s) => !s.done).length
   return (
@@ -60,7 +62,7 @@ export function GettingStarted({ steps, onStep, onDismiss }: { steps: { step: On
           </Button>
         </Tooltip>
       </div>
-      <ol className="grid gap-2 sm:grid-cols-3">
+      <ol className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         {steps.map(({ step, done }) => (
           <li key={step}>
             <button

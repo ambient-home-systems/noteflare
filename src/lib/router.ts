@@ -25,6 +25,12 @@ export type SettingsTab = (typeof SETTINGS_TABS)[number]
 
 export const PROTECTED_SEGMENT = 'protected'
 
+/**
+ * Other names for Settings' tabs, so addresses written another way still land: Appearance is in
+ * General, Sharing (shared links) in Your data, and About in Advanced.
+ */
+const SETTINGS_ALIASES: Record<string, SettingsTab> = { appearance: 'general', sharing: 'data', about: 'advanced' }
+
 export interface Route {
   /** null: My notes; 'protected': Protected; otherwise a shared notebook's id. */
   notebook: string | null
@@ -64,7 +70,7 @@ export function parseRoute(pathname: string, search = ''): Route | null {
   if (!seg.length) return { notebook: null, place: 'notes' }
 
   if (seg[0] === 'settings') {
-    const tab = (seg[1] ?? 'general') as SettingsTab
+    const tab = (SETTINGS_ALIASES[seg[1] ?? ''] ?? seg[1] ?? 'general') as SettingsTab
     if (seg.length > 2 || !SETTINGS_TABS.includes(tab)) return null
     return { notebook: null, place: 'notes', settings: tab }
   }
@@ -75,6 +81,10 @@ export function parseRoute(pathname: string, search = ''): Route | null {
     if (!seg[1] || !ID.test(seg[1])) return null
     notebook = seg[1]
     i = 2
+  } else if (seg[0] === PROTECTED_SEGMENT) {
+    // /protected/notes, as the review wrote it, is /nb/protected/notes.
+    notebook = PROTECTED_SEGMENT
+    i = 1
   }
   const place = (seg[i] ?? 'notes') as RoutePlace
   if (!PLACES.includes(place)) return null
@@ -84,6 +94,10 @@ export function parseRoute(pathname: string, search = ''): Route | null {
     if (!seg[i + 1] || !ID.test(seg[i + 1])) return null
     note = seg[i + 1]
     i += 2
+  } else if (seg[i] && seg[i].length >= 16 && ID.test(seg[i]) && i === seg.length - 1) {
+    // Also read /notes/<note id> (the place, then the note; ids are UUIDs, so a short word isn't one): the same as /notes/note/<note id>.
+    note = seg[i]
+    i += 1
   }
   if (i !== seg.length) return null
 
@@ -94,7 +108,7 @@ export function parseRoute(pathname: string, search = ''): Route | null {
   if (l && place === 'notes') route.label = l
   const q = params.get('q')
   if (q) route.query = q
-  if (place === 'media' && params.get('tab') === 'files') route.files = true
+  if (place === 'media' && (params.get('tab') === 'files' || params.get('media') === 'files')) route.files = true
   const f = params.get('f')
   if (place === 'bookmarks' && (f === 'archived' || f === 'unread')) route.filter = f
   if (note) route.note = note

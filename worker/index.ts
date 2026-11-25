@@ -2,7 +2,7 @@ import { Hono, type Context, type Next } from 'hono'
 import { cors } from 'hono/cors'
 import { adminList, getAccessUser, isAccessMissing, isAdmin, isAllowed, LOCAL_HOSTS, type AccessEnv } from './auth'
 import { addPerson, listPeople, removePerson } from './people'
-import { d1Settings, isUnset, needsSetup, resolveAccess, runSetup, SetupError, TOKEN_URL } from './setup'
+import { d1Settings, iosShortcutUrl, isUnset, needsSetup, resolveAccess, runSetup, SetupError, TOKEN_URL } from './setup'
 import { generateToken, hashToken, toApiToken, tokenPrefix, verifyToken, type TokenRow } from './tokens'
 import { openApiSpec } from './openapi'
 import { backupKey, isBackupDate, listBackups, runScheduledBackups, toNote, toVault, type NoteRow, type VaultRow } from './backups'
@@ -12,6 +12,7 @@ import * as live from './spaceLive'
 const liveStore = live // inside noteRoutes, `live` is its notify helper
 import { isRateLimited, rateLimitedBody, RETRY_AFTER_S, type RateLimiter } from './rateLimit'
 import { fetchPictures, unfurl, UnfurlError } from './unfurl'
+import * as push from './push'
 import { addUsage, checkQuota, completeFile, createFile, deleteStored, getFile, keepRetired, maxUploadBytes, purgeRetired, purgeStaleUploads, putPart, recountUsage, retiredIds, retireStored, storageInfo, storageLimitBytes } from './files'
 import { countShareView, publicShare, purgeShares, revokeNoteShares, sharePage, sharePageHeaders, toShareInfo, type ShareRow } from './shares'
 import {
@@ -56,7 +57,7 @@ import {
   type VaultRecord,
 } from '../shared/types'
 
-interface Env extends AccessEnv, UpdateEnv {
+interface Env extends AccessEnv, UpdateEnv, push.PushEnv {
   DB: D1Database
   ASSETS: Fetcher
   /** Optional R2 bucket for encrypted attachments. Without it the feature is off. */
@@ -80,8 +81,12 @@ interface Env extends AccessEnv, UpdateEnv {
    * are served on this deployment's own host, as before.
    */
   SHARE_HOST?: string
+  /** An iCloud Shortcuts link (https://www.icloud.com/shortcuts/…) the iPhone capture section offers. */
+  IOS_SHORTCUT_URL?: string
   /** Per-IP limit on the public link routes. */
   SHARE_LIMITER?: RateLimiter
+  /** Per-IP limit on push subscriptions and the reminder schedule. */
+  PUSH_LIMITER?: RateLimiter
 }
 
 export { LiveSync } from './liveObject'
@@ -197,6 +202,7 @@ api.get('/me', async (c) => {
     attachments: !!c.env.ATTACHMENTS,
     maxUploadBytes: maxUploadBytes(c.env.MAX_UPLOAD_MB),
     ...(c.env.SHARE_HOST && { shareOrigin: `https://${c.env.SHARE_HOST}` }),
+    ...(iosShortcutUrl(c.env.IOS_SHORTCUT_URL) && { iosShortcutUrl: iosShortcutUrl(c.env.IOS_SHORTCUT_URL) }),
   }
   if (c.get('via') !== 'session') return c.json(me)
   // The web app only: whether Settings → People is yours to manage, and whether anyone manages it.
@@ -763,6 +769,23 @@ api.delete('/spaces/:id', sessionOnly, async (c) =>
   ),
 )
 api.post('/spaces/:id/members', sessionOnly, async (c) => spaceChange(c, async () => spaces.addMember(c.env.DB, c.get('user'), c.req.param('id') ?? '', await jsonBody(c))))
+// Pending invites: people the owner wants to add who haven't set up NoteFlare yet (owner only).
+api.get('/space-invites', sessionOnly, async (c) => c.json(await spaces.listMyInvites(c.env.DB, c.get('user'))))
+api.get('/spaces/:id/invites', sessionOnly, async (c) => send(c, await spaces.listInvites(c.env.DB, c.get('user'), c.req.param('id') ?? '')))
+api.post('/spaces/:id/invites', sessionOnly, async (c) => {
+  const input = await jsonBody(c)
+  const who = (input as { email?: unknown } | null)?.email
+  // Someone who may not sign in could never accept: say so, as looking up their key does.
+  if (typeof who === 'string' && who.includes('@') && !(await isAllowed(who.trim().toLowerCase(), c.get('access'), c.env.DB))) {
+    // Only for the space's owner, so this can't be used to probe the list.
+    const m = await spaces.memberOf(c.env.DB, c.req.param('id') ?? '', c.get('user'))
+    if (m?.role === 'owner') return c.json({ error: 'not_allowed' }, 403)
+  }
+  return send(c, await spaces.createInvite(c.env.DB, c.get('user'), c.req.param('id') ?? '', input))
+})
+api.delete('/spaces/:id/invites/:email', sessionOnly, async (c) =>
+  send(c, await spaces.deleteInvite(c.env.DB, c.get('user'), c.req.param('id') ?? '', decodeURIComponent(c.req.param('email') ?? ''))),
+)
 // Leaving is DELETE …/members/me; removing someone else is part of a key rotation.
 api.delete('/spaces/:id/members/me', sessionOnly, async (c) => spaceChange(c, () => spaces.leaveSpace(c.env.DB, c.get('user'), c.req.param('id') ?? ''), { access: true }))
 api.patch('/spaces/:id/members/:email', sessionOnly, async (c) =>
@@ -842,6 +865,22 @@ api.post('/unfurl', sessionOnly, async (c) => {
     throw e
   }
 })
+
+// ---------- Reminder notifications (web app only; see worker/push.ts) ----------
+// Content-free: a browser's push subscription, and an opaque token and a time per reminder.
+
+const pushLimit = async (c: Ctx, next: Next) => {
+  if (await isRateLimited(c.env.PUSH_LIMITER, c.req.raw)) return tooMany(c)
+  await next()
+}
+api.get('/push/key', sessionOnly, async (c) => c.json({ publicKey: await push.publicKey(c.env) }))
+api.post('/push/subscribe', sessionOnly, pushLimit, async (c) => send(c, await push.subscribe(c.env.DB, c.get('user'), await jsonBody(c))))
+api.delete('/push/subscribe', sessionOnly, pushLimit, async (c) => send(c, await push.unsubscribe(c.env.DB, c.get('user'), await jsonBody(c))))
+api.get('/reminders', sessionOnly, pushLimit, async (c) => send(c, await push.listReminders(c.env.DB, c.get('user'))))
+api.put('/reminders/:token', sessionOnly, pushLimit, async (c) =>
+  send(c, await push.putReminder(c.env.DB, c.get('user'), c.req.param('token') ?? '', await jsonBody(c))),
+)
+api.delete('/reminders/:token', sessionOnly, pushLimit, async (c) => send(c, await push.deleteReminder(c.env.DB, c.get('user'), c.req.param('token') ?? '')))
 
 // ---------- API tokens (web app only) ----------
 
@@ -1325,7 +1364,12 @@ function isB64(v: unknown, maxLen: number): v is string {
 
 export default {
   fetch: app.fetch,
-  async scheduled(_event, env) {
+  async scheduled(event, env) {
+    // Every minute: send the reminders that are due (does nothing without the VAPID secrets).
+    if (event.cron === push.PUSH_CRON) {
+      await push.runPushCron(env).catch((err) => console.error('push cron', err))
+      return
+    }
     await env.DB.prepare('DELETE FROM notes WHERE trashed_at IS NOT NULL AND trashed_at < ?')
       .bind(Date.now() - TRASH_TTL_MS)
       .run()
@@ -1337,6 +1381,7 @@ export default {
     await purgeFileShares(env.DB).catch(() => {})
     await spaces.purgeSpaceTrash(env.DB).catch(() => {})
     await live.purgeNoteUpdates(env.DB)
+    await push.purgeSentReminders(env.DB).catch(() => {}) // the table may not exist yet
     if (env.ATTACHMENTS) await purgeStaleUploads(env.DB, env.ATTACHMENTS).catch(() => {})
     if (env.ATTACHMENTS) await purgeRetired(env.DB, env.ATTACHMENTS).catch(() => {})
     await runScheduledBackups(env)

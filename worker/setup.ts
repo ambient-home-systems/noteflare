@@ -336,3 +336,9 @@ export async function runSetup(store: SettingsStore, host: string, token: string
     )
   }
 }
+
+/** IOS_SHORTCUT_URL when it is an iCloud Shortcuts link; anything else (or "todo") is ignored. */
+export function iosShortcutUrl(value: string | undefined): string | undefined {
+  const v = value?.trim()
+  return v && /^https:\/\/www\.icloud\.com\/shortcuts\/[A-Za-z0-9]+$/.test(v) ? v : undefined
+}

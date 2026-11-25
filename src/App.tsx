@@ -69,10 +69,11 @@ function SkipLink() {
   if (status !== 'unlocked') return null
   return (
     <a
-      href="#board"
+      href="#main"
       onClick={(e) => {
-        // The board of cards when there is one (the next Tab is the first card), else the main area.
-        const to = document.getElementById('board') ?? document.getElementById('main')
+        // The first card when there is one (A11Y-05), else the board, else the main area.
+        const to =
+          document.querySelector<HTMLElement>('#board [data-card-open]') ?? document.getElementById('board') ?? document.getElementById('main')
         if (!to) return
         e.preventDefault()
         to.focus()

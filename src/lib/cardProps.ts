@@ -2,7 +2,7 @@ import type { NoteCardProps, ReorderHandlers } from '@/components/NoteCard'
 import type { Note } from './noteModel'
 
 /** How many cards play the unlock "decrypt" animation. */
-export const MAX_REVEAL = 18
+export const MAX_REVEAL = 12
 
 /** What the board knows that a card's look depends on. */
 export interface BoardState {
@@ -18,6 +18,8 @@ export interface BoardState {
   revealing: boolean
   /** The category chip a note shows: its category item (the same object while it is unchanged), or none. */
   categoryOf: (note: Note) => Note | undefined
+  /** List view: one compact row per note (LIST-01). */
+  compact?: boolean
 }
 
 export type CardHandlers = Pick<NoteCardProps, 'onOpen' | 'onChange' | 'onDeleteForever' | 'onCopy'> & { onSelect: (id: string) => void }
@@ -30,7 +32,7 @@ export type CardHandlers = Pick<NoteCardProps, 'onOpen' | 'onChange' | 'onDelete
 export function cardProps(note: Note, index: number, board: BoardState, handlers: CardHandlers): NoteCardProps {
   return {
     note,
-    revealIndex: board.revealing && index < MAX_REVEAL ? index : undefined,
+    revealIndex: board.revealing && !board.compact && index < MAX_REVEAL ? index : undefined,
     lifted: board.editingId === note.id,
     focused: board.focusId === note.id,
     reorder: board.reorder,
@@ -38,6 +40,7 @@ export function cardProps(note: Note, index: number, board: BoardState, handlers
     dropTarget: board.overId === note.id,
     selecting: board.selected !== null,
     selected: board.selected?.has(note.id) ?? false,
+    compact: board.compact ?? false,
     category: board.categoryOf(note),
     ...handlers,
   }

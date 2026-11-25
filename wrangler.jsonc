@@ -108,6 +108,15 @@
 				"limit": 120,
 				"period": 60
 			}
+		},
+		{
+			// Reminder notifications: push subscriptions and the reminder schedule, per IP.
+			"name": "PUSH_LIMITER",
+			"namespace_id": "1005",
+			"simple": {
+				"limit": 120,
+				"period": 60
+			}
 		}
 	],
 	"vars": {
@@ -118,10 +127,19 @@
 		// The administrators: emails or "@domain", comma-separated. They're always allowed in, on top of
 		// the Access policy, and can let other people in from Settings → People in the app (stored in D1).
 		// Empty, with nobody added in the app: everyone the Access policy lets in may use NoteFlare.
+		// Format: "you@example.com, partner@example.com, @family.example" (commas or spaces; "@domain"
+		// lets in everyone at that domain). Family: add them in Settings → People (no redeploy), or here
+		// as more administrators — either way, the SAME people must also be in the Cloudflare Access
+		// application's Allow policy, or Access stops them before NoteFlare sees them.
+		// See README → "Add a family member". Placeholder to copy: "you@example.com, family@example.com"
 		"ALLOWED_EMAILS": "you@example.com",
 		// A public GitHub repository ("owner/repo") to check for new releases. "off" (or unset)
 		// means the Worker never contacts GitHub.
 		"UPDATE_CHECK_REPO": "off",
+		// Optional: an iCloud link to an iPhone Shortcut you made once for saving links
+		// (https://www.icloud.com/shortcuts/…). Bookmarks → Save links from anywhere then offers
+		// "Get the Shortcut" instead of the build-it-yourself steps. See README → "iPhone Shortcut".
+		// "IOS_SHORTCUT_URL": "https://www.icloud.com/shortcuts/…",
 		// Largest attachment, in MB before encryption. Uploads go in parts of about 8 MB, so this
 		// isn't bound by Cloudflare's 100 MB request limit; R2's free tier holds 10 GB in all.
 		"MAX_UPLOAD_MB": "250",
@@ -133,10 +151,13 @@
 		// on the main host instead.
 		"SHARE_HOST": "share.mallownetwork.com"
 	},
-	// Empty the trash: permanently delete notes trashed more than 30 days ago
+	// Daily at 03:17: empty the trash (notes trashed more than 30 days ago), backups and clean-up.
+	// Every minute: send due reminder notifications (worker/push.ts); it does nothing until the
+	// VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT secrets are set (scripts/vapid.mjs).
 	"triggers": {
 		"crons": [
-			"17 3 * * *"
+			"17 3 * * *",
+			"* * * * *"
 		]
 	},
 	"observability": {
