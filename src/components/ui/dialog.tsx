@@ -36,7 +36,7 @@ function DialogContent({
       >
         {children}
         {showClose && (
-          <DialogPrimitive.Close className="absolute top-3 right-3 grid size-9 place-items-center rounded-md opacity-70 transition-opacity hover:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&_svg]:size-4 [@media(pointer:coarse)]:size-11 rounded-control">
+          <DialogPrimitive.Close className="absolute top-3 right-3 grid size-9 place-items-center rounded-control opacity-70 transition-opacity hover:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&_svg]:size-4 [@media(pointer:coarse)]:size-11">
             <XIcon />
             <span className="sr-only">Close</span>
           </DialogPrimitive.Close>

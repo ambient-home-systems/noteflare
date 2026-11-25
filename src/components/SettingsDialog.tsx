@@ -64,7 +64,14 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[min(40rem,calc(var(--vvh,100dvh)-2rem))] gap-0 overflow-hidden p-0 sm:max-w-2xl max-sm:p-0">
+      <DialogContent
+        className="max-h-[min(40rem,calc(var(--vvh,100dvh)-2rem))] gap-0 overflow-hidden p-0 sm:max-w-2xl max-sm:p-0"
+        // Focus the dialog itself (its title is read out); Tab goes on to the sections, then the rows.
+        onOpenAutoFocus={(e) => {
+          e.preventDefault()
+          ;(e.currentTarget as HTMLElement | null)?.focus()
+        }}
+      >
         <DialogHeader className="border-b px-6 py-4 max-sm:px-5">
           <DialogTitle>{t('set.title')}</DialogTitle>
           <DialogDescription className="sr-only">{t('set.description')}</DialogDescription>
