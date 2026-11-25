@@ -309,3 +309,61 @@ describe('share routes', () => {
     expect(html).not.toContain('innerHTML')
   })
 })
+
+describe('the shared note page shows Markdown formatted', () => {
+  const RENDERER = '(function(){window.noteflareMarkdown=function(){}})()'
+  const served: string[] = []
+  const env = (assets: 'built' | 'missing' | 'none', shareHost?: string) =>
+    ({
+      ACCESS_TEAM_DOMAIN: '',
+      ACCESS_AUD: '',
+      SHARE_HOST: shareHost,
+      ...(assets !== 'none' && {
+        ASSETS: {
+          fetch: async (r: Request) => {
+            const path = new URL(r.url).pathname
+            served.push(path)
+            // A built deployment has the file; without it, the single-page fallback answers with the app's HTML.
+            return assets === 'built' && path === '/share/markdown.js'
+              ? new Response(RENDERER, { headers: { 'Content-Type': 'application/javascript' } })
+              : new Response('<!doctype html>app', { headers: { 'Content-Type': 'text/html' } })
+          },
+        },
+      }),
+    }) as never
+  const get = (e: never, url: string) => worker.fetch(new Request(url) as never, e, { waitUntil: () => {}, passThroughOnException: () => {} } as never)
+
+  afterEach(() => void (served.length = 0))
+
+  it('loads the renderer with the page’s nonce, and keeps plain text as the fallback', async () => {
+    const res = await get(env('built'), `http://notes.example.com/s/${'A'.repeat(22)}`)
+    const html = await res.text()
+    const nonce = /script-src 'nonce-([\w-]+)'/.exec(res.headers.get('Content-Security-Policy') ?? '')![1]
+    expect(html).toContain(`<script nonce="${nonce}" src="/s/markdown.js"></script>`)
+    expect(html).toContain('window.noteflareMarkdown')
+    expect(html).toContain("$('body').textContent = body")
+    expect(html).not.toContain('innerHTML')
+  })
+
+  it('serves the renderer from the build on the share host, and only that file of the build', async () => {
+    const res = await get(env('built', 'share.example.com'), 'http://share.example.com/s/markdown.js')
+    expect(res.status).toBe(200)
+    expect(res.headers.get('Content-Type')).toBe('text/javascript; charset=utf-8')
+    expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff')
+    expect(await res.text()).toBe(RENDERER)
+    expect(served).toEqual(['/share/markdown.js'])
+    // The share host still serves nothing else of the app, the build's own path included.
+    for (const path of ['/share/markdown.js', '/s/other.js', '/index.html']) {
+      expect((await get(env('built', 'share.example.com'), `http://share.example.com${path}`)).status, path).toBe(404)
+    }
+    expect(served).toEqual(['/share/markdown.js'])
+  })
+
+  it('answers 404, never the app’s HTML, when the renderer isn’t built', async () => {
+    for (const e of [env('missing'), env('none')]) {
+      const res = await get(e, 'http://notes.example.com/s/markdown.js')
+      expect(res.status).toBe(404)
+      expect(await res.text()).not.toContain('<!doctype html>')
+    }
+  })
+})

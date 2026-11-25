@@ -1088,7 +1088,7 @@ const app = new Hono<{ Bindings: Env; Variables: Vars }>()
 // The share host serves shared links and nothing else: not the app, its service worker or the
 // API, so a page there can never reach the vault, and Access needs no exceptions on the main host.
 const isShareHost = (c: Ctx) => !!c.env.SHARE_HOST && new URL(c.req.url).hostname === c.env.SHARE_HOST.toLowerCase()
-const PUBLIC_PATH = /^\/(?:f\/[A-Za-z0-9_-]{11}(?:\/(?:info|start|data))?|f\/sw\.js|s\/[A-Za-z0-9_-]{11,22}|api\/share\/[A-Za-z0-9_-]{11,22})$/
+const PUBLIC_PATH = /^\/(?:f\/[A-Za-z0-9_-]{11}(?:\/(?:info|start|data))?|f\/sw\.js|s\/markdown\.js|s\/[A-Za-z0-9_-]{11,22}|api\/share\/[A-Za-z0-9_-]{11,22})$/
 app.use('*', async (c, next) => {
   if (isShareHost(c) && !PUBLIC_PATH.test(c.req.path)) {
     return c.text('Not found', 404, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex, nofollow' })
@@ -1188,6 +1188,23 @@ app.get('/api/share/:id', async (c) => {
   if (!shared) return c.json({ error: 'not_found' }, 404)
   await countShareView(c.env.DB, id, visitOf(c)).catch(() => {}) // before the views column exists, still serve the link
   return c.json(shared)
+})
+
+// The shared note page's Markdown renderer (src/share/markdown.ts, built to dist/share/markdown.js).
+// Registered before /s/:id, which would take it for a link. Without it (no build yet, tests) the
+// page shows the note as plain text, as it always did.
+app.get('/s/markdown.js', async (c) => {
+  const asset = c.env.ASSETS ? await c.env.ASSETS.fetch(new Request(new URL('/share/markdown.js', c.req.url))) : null
+  // A missing file comes back as the app's index.html (single-page fallback): never serve that as script.
+  if (!asset?.ok || !/javascript/.test(asset.headers.get('Content-Type') ?? '')) return c.text('Not found', 404, { 'Cache-Control': 'no-store' })
+  return new Response(asset.body, {
+    headers: {
+      'Content-Type': 'text/javascript; charset=utf-8',
+      'Cache-Control': 'public, max-age=300',
+      'X-Content-Type-Options': 'nosniff',
+      'Cross-Origin-Resource-Policy': 'same-origin',
+    },
+  })
 })
 
 app.get('/s/:id', (c) => {

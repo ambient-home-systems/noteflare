@@ -141,7 +141,9 @@ const STRINGS = {
 }
 
 /**
- * The share page. Plain text only (textContent), so a note can't inject markup.
+ * The share page. The note's Markdown is shown formatted by /s/markdown.js (src/share/renderMarkdown.ts),
+ * which builds the page from an allowlist of elements with textContent, never innerHTML, so a note
+ * can't inject markup. If that script didn't load, the note shows as plain text (textContent).
  * The decryption mirrors src/lib/share.ts: AES-256-GCM, AAD "share:<id>", JSON {title, body}.
  */
 export function sharePage(nonce: string): string {
@@ -153,13 +155,36 @@ export function sharePage(nonce: string): string {
 <meta name="robots" content="noindex, nofollow">
 <title>NoteFlare</title>
 <style nonce="${nonce}">
-  :root { color-scheme: light dark; --bg: #faf8f4; --fg: #22201c; --muted: #77716a; --card: #fff; --line: #e7e2da; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #161513; --fg: #ece8e1; --muted: #9a948b; --card: #201f1c; --line: #34312c; } }
+  :root { color-scheme: light dark; --bg: #faf8f4; --fg: #22201c; --muted: #77716a; --card: #fff; --line: #e7e2da; --link: #a54200; --code: rgb(28 27 26 / 0.06); }
+  @media (prefers-color-scheme: dark) { :root { --bg: #161513; --fg: #ece8e1; --muted: #9a948b; --card: #201f1c; --line: #34312c; --link: #fbad41; --code: rgb(237 235 232 / 0.08); } }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
   main { max-width: 720px; margin: 0 auto; padding: 48px 20px; }
   article { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 24px 28px; }
   h1 { font-size: 1.5rem; line-height: 1.3; margin: 0 0 12px; overflow-wrap: anywhere; }
-  #body { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+  #body { overflow-wrap: anywhere; margin: 0; }
+  #body:not(.md) { white-space: pre-wrap; }
+  .md > :first-child { margin-top: 0; }
+  .md > :last-child { margin-bottom: 0; }
+  .md p, .md ul, .md ol, .md pre, .md blockquote, .md .table { margin: 0 0 0.75em; }
+  .md h2, .md h3, .md h4, .md h5, .md h6 { line-height: 1.3; margin: 1.1em 0 0.4em; }
+  .md h2 { font-size: 1.3rem; } .md h3 { font-size: 1.15rem; } .md h4, .md h5, .md h6 { font-size: 1rem; }
+  .md ul, .md ol { padding-left: 1.4em; }
+  .md li + li { margin-top: 0.15em; }
+  .md li > ul, .md li > ol { margin: 0.15em 0 0; }
+  .md li.task { list-style: none; margin-left: -1.4em; }
+  .md li.task input { margin: 0 0.4em 0 0; vertical-align: -0.1em; accent-color: #f6821f; }
+  .md a { color: var(--link); text-underline-offset: 2px; }
+  .md code { font: 0.875em/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; background: var(--code); border-radius: 4px; padding: 0.1em 0.3em; }
+  .md pre { background: var(--code); border-radius: 8px; padding: 0.75em 1em; overflow-x: auto; }
+  .md pre code { background: none; padding: 0; white-space: pre; }
+  .md blockquote { border-left: 3px solid var(--line); padding-left: 0.9em; color: var(--muted); }
+  .md hr { border: 0; border-top: 1px solid var(--line); margin: 1.25em 0; }
+  .md .table { overflow-x: auto; }
+  .md table { border-collapse: collapse; font-size: 0.95em; }
+  .md th, .md td { border: 1px solid var(--line); padding: 0.35em 0.7em; text-align: left; vertical-align: top; }
+  .md th { background: var(--code); font-weight: 600; }
+  .md .align-center { text-align: center; } .md .align-right { text-align: right; }
+  .md .img { color: var(--muted); }
   #status { color: var(--muted); }
   footer { color: var(--muted); font-size: 0.85rem; margin-top: 20px; text-align: center; }
 </style>
@@ -169,6 +194,7 @@ export function sharePage(nonce: string): string {
   <article><h1 id="title"></h1><p id="status"></p><div id="body"></div></article>
   <footer id="foot"></footer>
 </main>
+<script nonce="${nonce}" src="/s/markdown.js"></script>
 <script nonce="${nonce}">
 (async () => {
   const S = ${JSON.stringify(STRINGS)};
@@ -196,7 +222,12 @@ export function sharePage(nonce: string): string {
     const title = typeof note.title === 'string' ? note.title : '';
     $('title').textContent = title || t.title;
     document.title = (title || t.title) + ' · NoteFlare';
-    $('body').textContent = typeof note.body === 'string' ? note.body : '';
+    const body = typeof note.body === 'string' ? note.body : '';
+    let formatted = false;
+    if (typeof window.noteflareMarkdown === 'function') {
+      try { $('body').replaceChildren(window.noteflareMarkdown(body)); $('body').className = 'md'; formatted = true; } catch {}
+    }
+    if (!formatted) $('body').textContent = body;
     $('status').remove();
   } catch { fail(t.bad); }
 })();
