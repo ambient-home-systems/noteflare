@@ -984,4 +984,5 @@ export const es: Record<MessageKey, string> = {
   'bm.unreadDot': "Sin leer",
   'bm.unreadLegend': "Sin leer: guardado para leer después. Márcalo como leído desde su menú ⋯.",
   'bm.gotIt': "Entendido",
+  'nb.decryptingProgress': "Descifrando… {done} de {total}",
 }

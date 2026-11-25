@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
-import { Check } from 'lucide-react'
+import { Check, Pin } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { Note, NotePatch } from '@/lib/notes'
 import { toggleTask } from '@/lib/notes'
@@ -7,7 +7,7 @@ import { cipherNoise, VT_CLASS, vtName } from '@/lib/motion'
 import { remeasure, skipWhenOffscreen } from '@/lib/offscreen'
 import { NoteMarkdown } from './NoteMarkdown'
 import { hostOf } from '@/lib/bookmarks'
-import { NoteActions, PinButton } from './NoteActions'
+import { NoteActions, NoteActionsPreview, PinButton } from './NoteActions'
 import { ReminderMenu } from './ReminderMenu'
 import { colorVar } from './noteColors'
 import { CategoryIcon } from './CategoryIcon'
@@ -68,6 +68,9 @@ export function cardName(note: Pick<Note, 'title' | 'body' | 'bookmark'>, untitl
   return note.bookmark ? hostOf(note.bookmark.url) : untitled
 }
 
+/** Touch screens: no hover to reach a card first, so its pin is a working button from the start. */
+const HOVERLESS = typeof matchMedia === 'function' && matchMedia('(hover: none)').matches
+
 /** Move focus to the next or previous card's open button, in board order. */
 function focusNeighbour(from: HTMLElement, delta: 1 | -1) {
   const all = Array.from(document.querySelectorAll<HTMLElement>('[data-card-open]'))
@@ -101,6 +104,9 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
   const name = cardName(note, t('card.untitled'))
   // The card's own buttons are Tab stops only while focus is inside it (src/lib/cardFocus.ts).
   const [active, setActive] = useState(false)
+  // Its menus and tooltips are built once it's reached: by the pointer, or by focus (NoteActionsPreview until then).
+  const [reached, setReached] = useState(false)
+  const live = reached || active
   /** A click anywhere on the card that isn't on one of its controls opens it (or picks it). */
   const clickCard = (e: MouseEvent) => {
     if ((e.target as HTMLElement).closest('a, button, input, label, select, textarea, [role=button], [role=menu], [role=menuitem]')) return
@@ -123,7 +129,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
     const content = el?.lastElementChild as HTMLElement | null
     if (!el || !content) return
     const check = () => setClipped(content.offsetHeight > el.clientHeight + 1)
-    check()
+    // The observer reports the first size itself, after layout: measuring here would force a layout per card.
     const ro = new ResizeObserver(check)
     ro.observe(el)
     ro.observe(content)
@@ -152,6 +158,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
       // A click on the card itself (its content not drawn yet, just scrolled in) opens it too.
       onClick={(e) => e.target === e.currentTarget && activate()}
       onFocus={() => setActive(true)}
+      onPointerEnter={(e) => e.pointerType === 'mouse' && setReached(true)}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setActive(false)
       }}
@@ -221,7 +228,15 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
           <div className="absolute top-2 right-2 z-10 flex max-sm:top-1 max-sm:right-1">
             {/* Pointer screens: Pin shows on hover (always, once pinned). Touch screens: a pinned note shows its pin, and ⋯ holds the rest. */}
             <div className={cn(note.pinned ? '' : cn(reveal, touchActions && '[@media(hover:none)]:hidden'))}>
-              <PinButton note={note} onChange={change} />
+              {live || HOVERLESS ? (
+                <PinButton note={note} onChange={change} />
+              ) : (
+                note.pinned && (
+                  <span aria-hidden className="grid size-8 place-items-center [&_svg]:size-4 [@media(pointer:coarse)]:size-11">
+                    <Pin className="fill-current" />
+                  </span>
+                )
+              )}
             </div>
             {touchActions && (
               <div className="hidden [@media(hover:none)]:block">
@@ -300,7 +315,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
         ) : (
           // Pointer screens: the actions' row, faint until hover or keyboard focus. Touch screens use ⋯ (above), except in the trash.
           <div className={cn('-ml-2 mt-1 flex h-8 items-center gap-0.5', dim, touchActions && '[@media(hover:none)]:hidden', clipped && 'mt-0')}>
-            <NoteActions note={note} onChange={change} onDeleteForever={() => onDeleteForever(note.id)} onCopy={() => onCopy(note)} />
+            {live ? <NoteActions note={note} onChange={change} onDeleteForever={() => onDeleteForever(note.id)} onCopy={() => onCopy(note)} /> : <NoteActionsPreview note={note} />}
           </div>
         )}
       </div>

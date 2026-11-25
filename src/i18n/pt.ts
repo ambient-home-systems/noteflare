@@ -984,4 +984,5 @@ export const pt: Record<MessageKey, string> = {
   'bm.unreadDot': "Não lido",
   'bm.unreadLegend': "Não lido: salvo para ler depois. Marque como lido no menu ⋯.",
   'bm.gotIt': "Entendi",
+  'nb.decryptingProgress': "Descriptografando… {done} de {total}",
 }

@@ -486,10 +486,10 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     ...shared.spaces.flatMap((v) => [...(v.snapshot?.notes.values() ?? [])]),
   ]
   useEffect(() => {
-    if (own.loading || import.meta.env.VITE_DEMO === '1') return
+    if (own.loading || own.decrypting || import.meta.env.VITE_DEMO === '1') return
     const timer = window.setTimeout(() => void keepUsedAttachments(keepItemsRef.current()), 8000)
     return () => window.clearTimeout(timer)
-  }, [own.loading, prot.isOpen])
+  }, [own.loading, !own.decrypting, prot.isOpen]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSignOut = async () => {
     flush()
@@ -1379,21 +1379,21 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     const want = pendingNote.current
     if (!want) return
     // Wait for that notebook's notes: yours, Protected once it's open, or the shared one once it's here.
-    if (want.notebook !== notebookId || store.loading) return
+    if (want.notebook !== notebookId || store.loading || store.decrypting) return
     if (want.notebook && want.notebook !== PROTECTED && !activeSpace) return
     pendingNote.current = null
     const n = store.byId.get(want.id)
     if (n && !isBookmark(n) && !isCategory(n)) setEditing(n)
     else toast(t('route.missingNote'))
-  }, [store.loading, store.byId, notebookId, activeSpace]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [store.loading, store.decrypting, store.byId, notebookId, activeSpace]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // A folder that's gone (deleted, or never in this notebook): the whole place instead, and say so.
   useEffect(() => {
-    if (store.loading || scope.kind !== 'category' || cats.byId.get(scope.id)) return
+    if (store.loading || store.decrypting || scope.kind !== 'category' || cats.byId.get(scope.id)) return
     if (spaceId && spaceId !== PROTECTED && !activeSpace) return
     setScopeState({ kind: 'all' })
     toast(t('route.missingFolder'))
-  }, [store.loading, scope, cats, spaceId, activeSpace]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [store.loading, store.decrypting, scope, cats, spaceId, activeSpace]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The search box says what it searches: the place, or the notebook you're in.
   const searchPlaceholder = activeName
@@ -1782,6 +1782,12 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             </Button>
           </div>
         )}
+        {/* The first notes show at once; the rest are still being decrypted. */}
+        {store.decrypting && (
+          <p role="status" className="mb-4 px-1 text-sm text-muted-foreground tabular-nums">
+            {t('nb.decryptingProgress', { done: store.decrypting.done, total: store.decrypting.total })}
+          </p>
+        )}
         {appliedQuery.trim() && visible.length > 0 && (
           <p key={visible.length} role="status" className="mb-5 px-1 text-sm text-muted-foreground animate-in fade-in-0 duration-200">
             {visible.length === 1 ? t('nb.resultOne') : t('nb.results', { n: visible.length })}
@@ -1789,7 +1795,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         )}
         </div>
 
-        {store.loading ? (
+        {store.loading || (store.decrypting && !visible.length && view.kind !== 'bookmarks' && view.kind !== 'images') ? (
           <Skeleton label={t('nb.decryptingNotes')} />
         ) : view.kind === 'bookmarks' ? (
           <Bookmarks

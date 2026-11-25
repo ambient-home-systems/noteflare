@@ -79,6 +79,11 @@ export interface Snapshot {
   notes: Map<string, Note>
   loading: boolean
   status: SyncStatus
+  /**
+   * While the notes kept on this device are still being decrypted after the first ones were shown:
+   * how many of how many. Absent (or null) once all are in `notes`.
+   */
+  decrypting?: { done: number; total: number } | null
 }
 
 export interface SyncHooks {
@@ -111,6 +116,18 @@ const MAX_FLUSH_ROUNDS = 8
 export const PULL_PAGE = 500
 /** Repairing more notes than this one by one costs more than pulling everything once. */
 const REPAIR_ONE_BY_ONE = 40
+/** Notes decrypted before the board first shows: more than a first screen holds. */
+export const FIRST_BATCH = 60
+/** Then the rest, this many at a time, giving the page a turn between batches. */
+const BATCH = 150
+
+/** The order the first screen needs notes in: in the trash or archive last, then pinned, then by position. */
+export function firstScreenOrder(a: Pick<EncryptedNote, 'pinned' | 'archived' | 'trashedAt' | 'position'>, b: typeof a): number {
+  const away = (r: typeof a) => (r.trashedAt ? 2 : r.archived ? 1 : 0)
+  return away(a) - away(b) || Number(b.pinned) - Number(a.pinned) || b.position - a.position
+}
+
+const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 export class NoteSync {
   private snap: Snapshot = {
@@ -217,19 +234,44 @@ export class NoteSync {
     for (const e of entries) this.outbox.set(e.id, e)
     this.seq = entries.reduce((max, e) => Math.max(max, e.seq), 0)
 
-    const notes = new Map<string, Note>()
+    const queue: EncryptedNote[] = []
     for (const row of rows) {
       const entry = this.outbox.get(row.id)
       if (entry?.kind === 'delete') continue
       if (!entry) this.synced.set(row.id, row) // no local edits: the cached row is the server copy
-      const n = await this.decryptRow(row)
-      if (!n) continue
-      // A queued push carries the version it builds on (it may have been rebased).
-      if (entry?.kind === 'put') n.version = entry.body.baseVersion
-      notes.set(n.id, n)
+      queue.push(row)
     }
-    this.emit({ notes, loading: notes.size === 0 })
+    // What the first screen shows comes first (pinned, then the highest places, in the open notes), and
+    // is shown as soon as it's decrypted; the rest follow in batches, each shown as it's done. The first
+    // sync waits for all of them (start), so it never takes a note still decrypting for a missing one.
+    queue.sort(firstScreenOrder)
+    const open = async (batch: EncryptedNote[]) => {
+      const out = await Promise.all(batch.map((row) => this.decryptRow(row)))
+      return out.flatMap((n) => {
+        if (!n) return []
+        // A queued push carries the version it builds on (it may have been rebased).
+        const entry = this.outbox.get(n.id)
+        if (entry?.kind === 'put') n.version = entry.body.baseVersion
+        return [n]
+      })
+    }
+    // Notes that arrived meanwhile (an edit, a pull) are newer than the cached copy: they stay.
+    const add = (found: Note[]) => this.setNotes((m) => {
+      const next = new Map(m)
+      for (const n of found) if (!next.has(n.id)) next.set(n.id, n)
+      return next
+    })
+    const first = await open(queue.slice(0, FIRST_BATCH))
+    const notes = new Map(first.map((n) => [n.id, n] as const))
+    const rest = queue.length - Math.min(queue.length, FIRST_BATCH)
+    this.emit({ notes, loading: queue.length === 0, decrypting: rest ? { done: notes.size, total: queue.length } : null })
     this.refreshPending()
+    for (let at = FIRST_BATCH; at < queue.length; at += BATCH) {
+      await nextTask()
+      add(await open(queue.slice(at, at + BATCH)))
+      const done = Math.min(queue.length, at + BATCH)
+      this.emit({ decrypting: done < queue.length ? { done, total: queue.length } : null })
+    }
   }
 
   /** Push queued changes, then pull what changed elsewhere. */

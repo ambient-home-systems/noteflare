@@ -984,4 +984,5 @@ export const vi: Record<MessageKey, string> = {
   'bm.unreadDot': "Chưa đọc",
   'bm.unreadLegend': "Chưa đọc: đã lưu để đọc sau. Đánh dấu đã đọc từ menu ⋯.",
   'bm.gotIt': "Đã hiểu",
+  'nb.decryptingProgress': "Đang giải mã… {done} / {total}",
 }

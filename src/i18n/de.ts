@@ -984,4 +984,5 @@ export const de: Record<MessageKey, string> = {
   'bm.unreadDot': "Ungelesen",
   'bm.unreadLegend': "Ungelesen: zum späteren Lesen gespeichert. Markiere eines über sein ⋯-Menü als gelesen.",
   'bm.gotIt': "Verstanden",
+  'nb.decryptingProgress': "Wird entschlüsselt … {done} von {total}",
 }

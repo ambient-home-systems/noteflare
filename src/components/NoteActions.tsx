@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { useCardTabIndex } from '@/lib/cardFocus'
-import { Archive, ArchiveRestore, Bell, BellPlus, BookUp, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, Lock, Pin, PinOff, RotateCcw, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, BellPlus, BookUp, Palette, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, Lock, Pin, PinOff, RotateCcw, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip } from '@/components/ui/tooltip'
@@ -510,5 +510,40 @@ function EditorMore({
         )}
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+/**
+ * A card's action row as it looks before you reach for it: the same icons in the same places, drawn
+ * without menus or tooltips. A board of hundreds of cards would otherwise build every card's menus
+ * up front; the card swaps in NoteActions as soon as the pointer enters it or focus reaches it.
+ */
+export function NoteActionsPreview({ note }: { note: Note }) {
+  const inProtected = useInProtected()
+  const readOnly = useReadOnly()
+  const move = useNoteMove()
+  const acts = noteActions({
+    trashed: !!note.trashedAt,
+    readOnly,
+    inProtected,
+    demo: import.meta.env.VITE_DEMO === '1',
+    canMove: !!move?.targets.length && !note.bookmark,
+  })
+  const icon = (key: string, svg: ReactNode) => (
+    <span key={key} aria-hidden className="grid size-8 place-items-center rounded-control [&_svg]:size-4 [@media(pointer:coarse)]:size-11">
+      {svg}
+    </span>
+  )
+  if (note.trashedAt) return acts.length ? <>{[icon('restore', <RotateCcw />), icon('delete', <Trash2 />)]}</> : null
+  return (
+    <>
+      {acts.includes('color') && icon('color', <Palette />)}
+      {acts.includes('remind') && icon('remind', note.reminder ? <Bell className="size-4" /> : <BellPlus className="size-4" />)}
+      {icon('archive', note.archived ? <ArchiveRestore /> : <Archive />)}
+      {acts.includes('share') && icon('share', <Share2 />)}
+      {icon('copy', <Copy />)}
+      {acts.includes('move') && icon('move', <BookUp />)}
+      {acts.includes('trash') && icon('trash', <Trash2 />)}
+    </>
   )
 }

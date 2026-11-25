@@ -982,6 +982,7 @@ export const en = {
   'bm.unreadDot': "Unread",
   'bm.unreadLegend': "Unread: saved to read later. Mark one read from its ⋯ menu.",
   'bm.gotIt': "Got it",
+  'nb.decryptingProgress': "Decrypting… {done} of {total}",
 } as const
 
 export type MessageKey = keyof typeof en
