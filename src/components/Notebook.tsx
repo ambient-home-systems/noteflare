@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Archive, ArchiveRestore, Bell, Check, Circle, CircleCheck, ChevronLeft, ChevronRight, Download, FileInput, Fingerprint, FileUp, FolderTree, FolderUp, HardDrive, HardDriveDownload, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, LifeBuoy, Link2, Lock, LogOut, Menu, Moon, Pencil, Pin, PinOff, Plug, Plus, RefreshCw, Rows3, Search, SearchX, ShieldCheck, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, Circle, CircleCheck, FileInput, FileUp, FolderTree, FolderUp, Keyboard, LayoutGrid, Lock, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Plus, RefreshCw, Rows3, Search, SearchX, Settings, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipProvider } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { confirm } from '@/lib/confirm'
 import { useVault } from '@/lib/vault'
 import { copyNote, emptyNote, isEmptyNote, useNotes, type Note, type NotePatch } from '@/lib/notes'
 import { prefersReducedMotion, transition, VT_CLASS, vtName } from '@/lib/motion'
-import { LANGS, useI18n } from '@/i18n'
+import { useI18n } from '@/i18n'
 import { useTheme } from '@/hooks/useTheme'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { useInstallPrompt } from '@/lib/pwa'
@@ -23,6 +23,7 @@ import { bulkLabelChanges, commonLabels, labelChoices, renameLabelChanges, resol
 import { RenameLabelDialog } from './RenameLabelDialog'
 import { ChangePassphraseDialog } from './ChangePassphraseDialog'
 import { NewRecoveryCodeDialog } from './RecoveryCode'
+import { SettingsDialog, type SettingsSection } from './SettingsDialog'
 import { PasskeysDialog } from './PasskeysDialog'
 import { StorageDialog } from './StorageDialog'
 import { FileShareContext, FileShareDialog, type ShareableFile } from './FileShareDialog'
@@ -57,6 +58,7 @@ import { CategorySidebar } from './CategoryNav'
 import { CategoryDialog, type CategoryDialogMode, type CategoryValues } from './CategoryDialog'
 import { CategoryMenu } from './CategoryMenu'
 import { Bookmarks } from './Bookmarks'
+import type { BookmarkFilter } from '@/lib/bookmarks'
 import { BookmarkDialog, type BookmarkDialogMode } from './BookmarkDialog'
 import { CaptureDialog } from './CaptureDialog'
 import { EmptyState } from './EmptyState'
@@ -90,8 +92,8 @@ function readLayout(): Layout {
 }
 
 export function Notebook({ dek }: { dek: CryptoKey }) {
-  const { t, lang, setLang } = useI18n()
-  const { email, lock, signOut, attachments, maxUploadBytes, passkeySupport } = useVault()
+  const { t } = useI18n()
+  const { email, lock, signOut, attachments, maxUploadBytes, passkeySupport, autoLock, setAutoLock } = useVault()
   // Decrypted images live only while the notebook is unlocked.
   useEffect(() => clearAttachments, [dek])
   const { canInstall, install, needsIosHelp } = useInstallPrompt()
@@ -120,6 +122,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const [focusId, setFocusId] = useState<string | null>(null)
   const [pwOpen, setPwOpen] = useState(false)
   const [rcOpen, setRcOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('security')
   const [pkOpen, setPkOpen] = useState(false)
   const [intOpen, setIntOpen] = useState(false)
   const [backupOpen, setBackupOpen] = useState(false)
@@ -167,6 +171,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const [sidebar, setSidebarState] = useState(readSidebar)
   const [catDialog, setCatDialog] = useState<CategoryDialogMode>(null)
   const [bmDialog, setBmDialog] = useState<BookmarkDialogMode>(null)
+  const [bmFilter, setBmFilter] = useState<BookmarkFilter>('all')
   const [captureOpen, setCaptureOpen] = useState(false)
   const headerRef = useRef<HTMLElement>(null)
   const [headerHeight, setHeaderHeight] = useState(0)
@@ -263,12 +268,13 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     const live = scoped.filter((n) => !n.trashedAt)
     return {
       notes: live.filter((n) => !n.archived).length,
-      archive: live.filter((n) => n.archived).length,
       // The trash is one place for every category.
       trash: trashed.length,
       bookmarks: scopedBookmarks.filter((b) => !b.archived).length,
+      // Archive counts what the view lists: archived bookmarks while you're in Bookmarks.
+      archive: bookmarkView ? scopedBookmarks.filter((b) => b.archived).length : live.filter((n) => n.archived).length,
     }
-  }, [scoped, trashed, scopedBookmarks])
+  }, [scoped, trashed, scopedBookmarks, bookmarkView])
 
   const reminderCount = useMemo(() => withReminders(scoped).length, [scoped])
 
@@ -965,7 +971,6 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     categories: cats,
     counts: catCounts,
     allLabel: bookmarkView ? t('bm.allBookmarks') : undefined,
-    emptyHint: bookmarkView ? t('cat.emptyHintBookmarks') : undefined,
     scope: activeScope,
     // The trash and the images are one place for every category; Archive is a bin, like Trash.
     scopeApplies: view.kind !== 'archive' && view.kind !== 'trash' && view.kind !== 'images',
@@ -991,10 +996,16 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     onRename: (id: string) => (setDrawerOpen(false), renameSpace(id)),
     onExit: (id: string) => (setDrawerOpen(false), leaveSpace(id)),
   }
-  // Where you are, for the sidebar: a label is a filter on Notes.
-  const place: Place = view.kind === 'label' ? 'notes' : view.kind
+  // Where you are, for the sidebar: a label is a filter on Notes, and archived bookmarks are Bookmarks' Archive.
+  const place: Place = view.kind === 'label' ? 'notes' : view.kind === 'bookmarks' && bmFilter === 'archived' ? 'archive' : view.kind
   const goPlace = (p: Place) => {
     setDrawerOpen(false)
+    // In Bookmarks, Archive is the archived bookmarks (the count beside it says so); Bookmarks again is all of them.
+    if (bookmarkView && (p === 'archive' || p === 'bookmarks')) {
+      setSelected(null)
+      return setBmFilter(p === 'archive' ? 'archived' : 'all')
+    }
+    if (p === 'bookmarks') setBmFilter('all')
     go({ kind: p })
   }
   const sidebarContent = (
@@ -1096,24 +1107,21 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
   const isNewDraft = !!editing && editing.version === 0 && !store.byId.has(editing.id)
 
-  // The account menu's two lists. Wide screens show them as submenus beside it; on phones there's
-  // no room beside it, so they open in its place, with Back.
-  const narrow = useMediaQuery('(max-width: 639px)')
-  const [menuPanel, setMenuPanel] = useState<'main' | 'import' | 'language'>('main')
-  const currentLang = LANGS.find((l) => l.code === lang)?.name
+  // Import starts from Settings → Your data: each choice opens a file picker, and Settings closes for the import.
   const importItems = (
     <>
-      <DropdownMenuItem onSelect={() => importer.current?.pickFolder()}>
+      <DropdownMenuItem onSelect={() => (setSettingsOpen(false), importer.current?.pickFolder())}>
         <FolderUp /> {t('nb.importFolder')}
       </DropdownMenuItem>
-      <DropdownMenuItem onSelect={() => importer.current?.pickFolderAsCategories()}>
+      <DropdownMenuItem onSelect={() => (setSettingsOpen(false), importer.current?.pickFolderAsCategories())}>
         <FolderTree /> {t('nb.importFolderCategories')}
       </DropdownMenuItem>
-      <DropdownMenuItem onSelect={() => importer.current?.pickFiles()}>
+      <DropdownMenuItem onSelect={() => (setSettingsOpen(false), importer.current?.pickFiles())}>
         <FileUp /> {t('nb.importFiles')}
       </DropdownMenuItem>
       <DropdownMenuItem
         onSelect={() => {
+          setSettingsOpen(false)
           toast(t('imp.keepHint'))
           importer.current?.pickFolder()
         }}
@@ -1122,6 +1130,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       </DropdownMenuItem>
       <DropdownMenuItem
         onSelect={() => {
+          setSettingsOpen(false)
           toast(t('imp.otherHint'))
           importer.current?.pickFiles()
         }}
@@ -1130,12 +1139,27 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       </DropdownMenuItem>
     </>
   )
-  const languageItems = LANGS.map((l) => (
-    <DropdownMenuItem key={l.code} onSelect={() => setLang(l.code)} lang={l.code}>
-      <span className="grid size-4 place-items-center">{lang === l.code && <Check />}</span>
-      {l.name}
-    </DropdownMenuItem>
-  ))
+  const openSettings = (section: SettingsSection = 'security') => {
+    setSettingsSection(section)
+    setSettingsOpen(true)
+  }
+  // The demo has no server for tokens, keys or links, and its passphrase is fixed (shown in the banner).
+  const demo = import.meta.env.VITE_DEMO === '1'
+  const settingsActions = {
+    passkeys: passkeySupport ? () => setPkOpen(true) : undefined,
+    changePassphrase: demo ? undefined : () => setPwOpen(true),
+    recoveryCode: demo ? undefined : () => setRcOpen(true),
+    identity: demo ? undefined : () => setKeyOpen(true),
+    backup: () => (flush(), own.flush(), setBackupOpen(true)),
+    storage: attachments && !demo ? () => setStorageOpen(true) : undefined,
+    sharedLinks: demo ? undefined : () => setLinksOpen(true),
+    apiTokens: demo ? undefined : () => setIntOpen(true),
+    install: canInstall || needsIosHelp ? () => (canInstall ? void install() : setIosHelpOpen(true)) : undefined,
+    about: () => openAbout('updates'),
+  }
+  // Wide screens show or hide the sidebar; narrower ones open it as a drawer. The button says which.
+  const wide = useMediaQuery('(min-width: 1024px)')
+  const navLabel = wide ? (sidebar ? t('nav.hideSidebar') : t('nav.showSidebar')) : t('nav.menu')
 
   return (
     <AttachmentsContext.Provider value={attachmentsState}>
@@ -1148,16 +1172,16 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     <div className="min-h-dvh">
       <header ref={headerRef} className="sticky top-0 z-30 border-b bg-background/85 pt-[env(safe-area-inset-top)] backdrop-blur-md" style={{ viewTransitionName: 'site-header' }}>
         <div className="mx-auto flex h-16 max-w-[84rem] items-center gap-3 px-3 sm:px-6">
-          <Tooltip label={t('nav.menu')}>
+          <Tooltip label={navLabel}>
             <Button
               variant="ghost"
               size="icon"
               className="-mr-1.5 shrink-0"
-              aria-label={t('nav.menu')}
-              aria-expanded={drawerOpen || undefined}
+              aria-label={navLabel}
+              aria-expanded={wide ? sidebar : drawerOpen}
               onClick={toggleNav}
             >
-              <Menu />
+              {wide ? sidebar ? <PanelLeftClose /> : <PanelLeftOpen /> : <Menu />}
             </Button>
           </Tooltip>
           <a
@@ -1221,6 +1245,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
               <Button
                 variant="ghost"
                 size="icon"
+                // Phones keep the header for search; the theme is in Settings → App.
+                className="max-sm:hidden"
                 aria-label={t('nb.toggleTheme')}
                 onClick={(e) => themeTransition(e.currentTarget, () => setTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark'))}
               >
@@ -1233,7 +1259,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 <Lock />
               </Button>
             </Tooltip>
-            <DropdownMenu onOpenChange={(o) => !o && setMenuPanel('main')}>
+            <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
@@ -1250,144 +1276,36 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="max-h-[calc(var(--radix-dropdown-menu-content-available-height)-0.5rem)] w-64 overflow-y-auto">
-                {narrow && menuPanel !== 'main' ? (
-                  <>
-                    <DropdownMenuItem
-                      onSelect={(e) => {
-                        e.preventDefault()
-                        setMenuPanel('main')
-                      }}
-                      className="text-muted-foreground"
-                    >
-                      <ChevronLeft /> {t('nb.back')}
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuLabel>{menuPanel === 'import' ? t('nb.import') : t('nb.language')}</DropdownMenuLabel>
-                    {menuPanel === 'import' ? importItems : languageItems}
-                  </>
-                ) : (
-                <>
                 <DropdownMenuLabel className="truncate">{email}</DropdownMenuLabel>
                 {/* The sync state in words: on a phone the header only has room for its icon. */}
                 <DropdownMenuItem onSelect={syncNow} className="text-xs text-muted-foreground">
                   <RefreshCw /> <span className="truncate">{syncLabel}</span>
                 </DropdownMenuItem>
-
-                <MenuHeading>{t('menu.data')}</MenuHeading>
-                {narrow ? (
-                  <PanelItem icon={<Import />} label={t('nb.import')} onOpen={() => setMenuPanel('import')} />
-                ) : (
-                  <DropdownMenuSub>
-                    <DropdownMenuSubTrigger>
-                      <Import /> {t('nb.import')}
-                    </DropdownMenuSubTrigger>
-                    <DropdownMenuSubContent>{importItems}</DropdownMenuSubContent>
-                  </DropdownMenuSub>
-                )}
-                <DropdownMenuItem onSelect={() => (flush(), own.flush(), setBackupOpen(true))}>
-                  <HardDriveDownload /> {t('nb.backup')}
-                </DropdownMenuItem>
-                {attachments && import.meta.env.VITE_DEMO !== '1' && (
-                  <DropdownMenuItem onSelect={() => setStorageOpen(true)}>
-                    <HardDrive /> {t('st.title')}
-                  </DropdownMenuItem>
-                )}
-                {import.meta.env.VITE_DEMO !== '1' && (
-                  <DropdownMenuItem onSelect={() => setLinksOpen(true)}>
-                    <Link2 /> {t('links.title')}
-                  </DropdownMenuItem>
-                )}
-
-                {/* The demo has no server for tokens or keys, and its passphrase is fixed (shown in the banner). */}
-                {(import.meta.env.VITE_DEMO !== '1' || passkeySupport) && <MenuHeading>{t('menu.security')}</MenuHeading>}
-                {passkeySupport && (
-                  <DropdownMenuItem onSelect={() => setPkOpen(true)}>
-                    <Fingerprint /> {t('nb.passkeys')}
-                  </DropdownMenuItem>
-                )}
-                {import.meta.env.VITE_DEMO !== '1' && (
-                  <>
-                    <DropdownMenuItem onSelect={() => setPwOpen(true)}>
-                      <KeyRound /> {t('nb.changePassphrase')}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => setRcOpen(true)}>
-                      <LifeBuoy /> {t('rc.title')}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => setKeyOpen(true)}>
-                      <ShieldCheck /> {t('nb.yourKey')}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => setIntOpen(true)}>
-                      <Plug /> {t('nb.integrations')}
-                    </DropdownMenuItem>
-                  </>
-                )}
-
-                <MenuHeading>{t('menu.app')}</MenuHeading>
-                {narrow ? (
-                  <PanelItem icon={<Languages />} label={t('nb.language')} value={currentLang} onOpen={() => setMenuPanel('language')} />
-                ) : (
-                  <DropdownMenuSub>
-                    <DropdownMenuSubTrigger>
-                      <Languages /> <span className="flex-1">{t('nb.language')}</span>
-                      <span className="text-xs text-muted-foreground" lang={lang}>{currentLang}</span>
-                    </DropdownMenuSubTrigger>
-                    <DropdownMenuSubContent>{languageItems}</DropdownMenuSubContent>
-                  </DropdownMenuSub>
-                )}
-                {(canInstall || needsIosHelp) && (
-                  <DropdownMenuItem onSelect={() => (canInstall ? void install() : setIosHelpOpen(true))}>
-                    <Download /> {t('nb.install')}
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuItem onSelect={() => setKeysOpen(true)} className="max-md:hidden">
-                  <Keyboard /> {t('nb.shortcuts')}
-                  <kbd className="ml-auto font-mono text-xs text-muted-foreground">?</kbd>
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => openAbout('updates')}>
-                  <Info /> {t('nb.about')}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => openSettings(updates.updateAvailable ? 'app' : 'security')}>
+                  <Settings /> {t('set.title')}
                   {updates.updateAvailable && (
                     <span className="ml-auto rounded-full bg-primary/15 px-1.5 py-0.5 text-[11px] font-medium text-link">{t('nb.updateReady')}</span>
                   )}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setKeysOpen(true)} className="max-md:hidden">
+                  <Keyboard /> {t('nb.shortcuts')}
+                  <kbd className="ml-auto font-mono text-xs text-muted-foreground">?</kbd>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => transition(lock)}>
                   <Lock /> {t('nb.lockNow')}
                 </DropdownMenuItem>
-                {import.meta.env.VITE_DEMO !== '1' && (
+                {!demo && (
                   <DropdownMenuItem onSelect={() => void handleSignOut()}>
                     <LogOut /> {t('nb.signOut')}
                   </DropdownMenuItem>
-                )}
-                </>
                 )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
         </div>
 
-        {/* Labels filter Notes; they scroll sideways. Places, notebooks and categories are in the sidebar. */}
-        {showLabelRow && (
-          <nav aria-label={t('nb.filters')} className={cn('mx-auto flex max-w-[84rem] px-3 pb-3 sm:px-6', sidebar && 'lg:pl-[17.5rem]')}>
-            <div
-              ref={navRef}
-              className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]"
-              style={{
-                maskImage: `linear-gradient(to right, ${edges.start ? 'transparent, black 2.5rem' : 'black, black'}, ${edges.end ? 'black calc(100% - 2.5rem), transparent' : 'black, black'})`,
-              }}
-            >
-              <ul className="flex w-max gap-2">
-                <Chip active={view.kind === 'notes'} onClick={() => go({ kind: 'notes' })} count={counts.notes}>
-                  {t('nav.allLabels')}
-                </Chip>
-                {scopedLabels.map((l) => (
-                  <Chip key={l} active={view.kind === 'label' && view.label === l} onClick={() => go({ kind: 'label', label: l })} title={l}>
-                    <span className="block max-w-[14rem] truncate">#{l}</span>
-                  </Chip>
-                ))}
-              </ul>
-            </div>
-          </nav>
-        )}
       </header>
 
       <div className="mx-auto flex max-w-[84rem] gap-8 px-3 sm:px-6">
@@ -1450,6 +1368,29 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             </div>
           )}
         </div>
+        {/* Labels filter Notes, under the page title; they scroll sideways. Places, notebooks and folders are in the sidebar. */}
+        {showLabelRow && (
+          <nav aria-label={t('nb.filters')} className="mb-5 flex">
+            <div
+              ref={navRef}
+              className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]"
+              style={{
+                maskImage: `linear-gradient(to right, ${edges.start ? 'transparent, black 2.5rem' : 'black, black'}, ${edges.end ? 'black calc(100% - 2.5rem), transparent' : 'black, black'})`,
+              }}
+            >
+              <ul className="flex w-max gap-2">
+                <Chip active={view.kind === 'notes'} quiet onClick={() => go({ kind: 'notes' })}>
+                  {t('nav.allLabels')}
+                </Chip>
+                {scopedLabels.map((l) => (
+                  <Chip key={l} active={view.kind === 'label' && view.label === l} onClick={() => go({ kind: 'label', label: l })} title={l}>
+                    <span className="block max-w-[14rem] truncate">#{l}</span>
+                  </Chip>
+                ))}
+              </ul>
+            </div>
+          </nav>
+        )}
         {view.kind === 'trash' && visible.length > 0 && !readOnly && (
           <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <p className="text-sm text-muted-foreground">{t('nb.trashNotice')}</p>
@@ -1480,6 +1421,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             onCapture={() => setCaptureOpen(true)}
             onShown={setBookmarksShown}
             onClearSearch={() => setQuery('')}
+            filter={bmFilter}
+            onFilter={setBmFilter}
             selection={selecting ? { selected: selected!, onSelect: toggleSelected } : undefined}
           />
         ) : view.kind === 'images' ? (
@@ -1584,7 +1527,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
       <ImportDropzone
         ref={importer}
-        enabled={!editing && !readOnly && !unlockOpen && !drawerOpen && !pwOpen && !rcOpen && !pkOpen && !intOpen && !backupOpen && !aboutOpen && !keysOpen && !storageOpen && !linksOpen && !shareFile && !keyOpen && !spaceDialog && !membersOf}
+        enabled={!editing && !readOnly && !unlockOpen && !drawerOpen && !settingsOpen && !pwOpen && !rcOpen && !pkOpen && !intOpen && !backupOpen && !aboutOpen && !keysOpen && !storageOpen && !linksOpen && !shareFile && !keyOpen && !spaceDialog && !membersOf}
         // Imports go to the notebook that's open: yours, Protected, or a shared one you can edit (its images
         // stored as the notebook's). From a notebook you can only read, they go to your own notes.
         images={{ enabled: attachments, upload: (file) => uploadAttachment(dek, file, { maxBytes: maxUploadBytes, space: importsHere ? spaceTarget : undefined }) }}
@@ -1642,6 +1585,19 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       <RenameLabelDialog label={renaming} labels={labels} onClose={() => setRenaming(null)} onRename={renameLabel} />
       <ChangePassphraseDialog open={pwOpen} onOpenChange={setPwOpen} />
       <NewRecoveryCodeDialog open={rcOpen} onOpenChange={setRcOpen} />
+      <SettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        section={settingsSection}
+        onSection={setSettingsSection}
+        actions={settingsActions}
+        importItems={importItems}
+        autoLock={autoLock}
+        onAutoLock={setAutoLock}
+        theme={theme}
+        onTheme={setTheme}
+        updateReady={updates.updateAvailable}
+      />
       <PasskeysDialog open={pkOpen} onOpenChange={setPkOpen} />
       <StorageDialog open={storageOpen} onOpenChange={setStorageOpen} maxUploadBytes={maxUploadBytes} />
       <FileShareDialog file={shareFile} onOpenChange={(o) => !o && setShareFile(null)} />
@@ -1704,6 +1660,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
 interface ChipProps {
   active: boolean
+  /** "All": when it's the active one it's marked lightly, not filled: it's the default, not a filter you chose. */
+  quiet?: boolean
   onClick: () => void
   count?: number
   title?: string
@@ -1713,7 +1671,7 @@ interface ChipProps {
   label?: string
 }
 
-function Chip({ active, onClick, count, title, children, icon, label }: ChipProps) {
+function Chip({ active, quiet, onClick, count, title, children, icon, label }: ChipProps) {
   return (
     <li>
       <button
@@ -1723,13 +1681,13 @@ function Chip({ active, onClick, count, title, children, icon, label }: ChipProp
         aria-label={label}
         // A label filters Notes: the sidebar's place row is the page.
         aria-current={active ? 'true' : undefined}
-        style={active ? { viewTransitionName: 'chip-active' } : undefined}
+        style={active && !quiet ? { viewTransitionName: 'chip-active' } : undefined}
         className={cn(
           'relative flex h-9 items-center gap-2 rounded-full px-4 text-sm outline-none max-sm:px-3 focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:h-10',
-          active ? 'font-medium text-primary-foreground' : 'text-foreground/75 hover:bg-accent hover:text-foreground',
+          active ? (quiet ? 'bg-foreground/[0.07] font-medium text-foreground' : 'font-medium text-primary-foreground') : 'text-foreground/75 hover:bg-accent hover:text-foreground',
         )}
       >
-        {active && <span aria-hidden className="absolute inset-0 rounded-full bg-primary" />}
+        {active && !quiet && <span aria-hidden className="absolute inset-0 rounded-full bg-primary" />}
         {icon && <span className="relative [&_svg]:size-4">{icon}</span>}
         <span className={cn('relative', icon && 'max-sm:hidden')}>{children ?? label}</span>
         {!!count && <span className={cn('relative text-xs tabular-nums', active ? 'opacity-75' : 'text-muted-foreground')}>{count}</span>}
@@ -1848,16 +1806,6 @@ function SpaceBanner({ space, me, onPeople, onRename, onExit }: { space: SpaceVi
   )
 }
 
-/** A group heading in the account menu. */
-function MenuHeading({ children }: { children: ReactNode }) {
-  return (
-    <>
-      <DropdownMenuSeparator />
-      <DropdownMenuLabel className="pt-1 pb-0.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">{children}</DropdownMenuLabel>
-    </>
-  )
-}
-
 /** Where you are: the place, after the category it's narrowed to. */
 function PageTitle({ as: Tag, scope, place }: { as: 'h1' | 'h2'; scope: string | null; place: string }) {
   return (
@@ -1870,21 +1818,5 @@ function PageTitle({ as: Tag, scope, place }: { as: 'h1' | 'h2'; scope: string |
       )}
       <span className="min-w-0 truncate">{place}</span>
     </Tag>
-  )
-}
-
-/** A row that opens a list in the menu's place (phones), with what's chosen now on the right. */
-function PanelItem({ icon, label, value, onOpen }: { icon: ReactNode; label: string; value?: string; onOpen: () => void }) {
-  return (
-    <DropdownMenuItem
-      onSelect={(e) => {
-        e.preventDefault()
-        onOpen()
-      }}
-    >
-      {icon} <span className="flex-1">{label}</span>
-      {value && <span className="text-xs text-muted-foreground">{value}</span>}
-      <ChevronRight className="size-4 text-muted-foreground" />
-    </DropdownMenuItem>
   )
 }

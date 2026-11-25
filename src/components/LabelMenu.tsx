@@ -48,7 +48,8 @@ export function LabelMenu({ value, allLabels, onChange, onToggle, disabled, text
         </DropdownMenuTrigger>
       </Tooltip>
       <DropdownMenuContent className="w-60" align="start" side="top" collisionPadding={8}>
-        <DropdownMenuLabel>{t('labels.title')}</DropdownMenuLabel>
+        <DropdownMenuLabel className="pb-0.5">{t('labels.title')}</DropdownMenuLabel>
+        <p className="px-2 pb-2 text-xs text-pretty text-muted-foreground">{t('labels.hint')}</p>
         <div className="px-1 pb-1">
           <Input
             // On phones, don't pop the keyboard just for picking an existing label.

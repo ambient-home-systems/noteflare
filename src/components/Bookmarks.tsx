@@ -71,12 +71,14 @@ interface Props {
   selection?: { selected: ReadonlySet<string>; onSelect: (id: string) => void }
   /** Empty the search box (offered when a search finds nothing). */
   onClearSearch?: () => void
+  /** All, To read or Archived: kept by the notebook, so the sidebar's Archive can open archived bookmarks. */
+  filter: BookmarkFilter
+  onFilter: (filter: BookmarkFilter) => void
 }
 
 /** The bookmark list: newest first, with read-later, archive, tags, sites and search, as rows or cards. */
-export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit, onChange, onTrash, onCapture, onShown, selection, onClearSearch }: Props) {
+export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit, onChange, onTrash, onCapture, onShown, selection, onClearSearch, filter, onFilter: setFilter }: Props) {
   const { t } = useI18n()
-  const [filter, setFilter] = useState<BookmarkFilter>('all')
   const [tag, setTag] = useState<string | undefined>()
   const [site, setSite] = useState<string | undefined>()
   const [layout, setLayoutState] = useState<Layout>(readLayout)
@@ -104,7 +106,7 @@ export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit
     return (
       <EmptyState icon={<BookmarkPlus />} title={t('bm.emptyTitle')} body={t('bm.emptyBody')}>
         <Button onClick={onAdd}>
-          <BookmarkPlus /> {t('bm.add')}
+          <BookmarkPlus /> {t('bm.new')}
         </Button>
         <Button variant="outline" onClick={onCapture}>
           <MousePointerClick /> {t('bm.capture')}

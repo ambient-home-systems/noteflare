@@ -1,0 +1,265 @@
+import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { ChevronRight, Download, Fingerprint, HardDrive, HardDriveDownload, Import, Info, KeyRound, Languages, LifeBuoy, Link2, Lock, MonitorSmartphone, Palette, Plug, ShieldCheck } from 'lucide-react'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Segmented } from '@/components/ui/segmented'
+import { LANGS, useI18n, type Lang } from '@/i18n'
+import { AUTO_LOCK_CHOICES, type AutoLockMinutes } from '@/lib/autoLock'
+import { cn } from '@/lib/utils'
+
+export type SettingsSection = 'security' | 'data' | 'app'
+type Theme = 'light' | 'dark' | 'system'
+
+/** What Settings can open. A missing one isn't offered (the demo, a browser without passkeys, no attachments). */
+export interface SettingsActions {
+  passkeys?: () => void
+  changePassphrase?: () => void
+  recoveryCode?: () => void
+  identity?: () => void
+  backup: () => void
+  storage?: () => void
+  sharedLinks?: () => void
+  apiTokens?: () => void
+  install?: () => void
+  about: () => void
+}
+
+interface Props {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  section: SettingsSection
+  onSection: (section: SettingsSection) => void
+  actions: SettingsActions
+  /** The import choices, as menu items (they open a file picker). */
+  importItems: ReactNode
+  autoLock: AutoLockMinutes
+  onAutoLock: (minutes: AutoLockMinutes) => void
+  theme: Theme
+  onTheme: (theme: Theme) => void
+  updateReady: boolean
+}
+
+/**
+ * One place for what the account menu used to list: Security, Your data and App. Each row opens the
+ * dialog it always did (on top of Settings, so closing it comes back here); auto-lock, theme and
+ * language are set right here. Wide screens list the sections down the side; phones across the top.
+ */
+export function SettingsDialog({ open, onOpenChange, section, onSection, actions, importItems, autoLock, onAutoLock, theme, onTheme, updateReady }: Props) {
+  const { t, lang, setLang } = useI18n()
+  const sections: { id: SettingsSection; label: string }[] = [
+    { id: 'security', label: t('menu.security') },
+    { id: 'data', label: t('menu.data') },
+    { id: 'app', label: t('menu.app') },
+  ]
+  const tabsId = useId()
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
+  const onTabKey = (e: KeyboardEvent, i: number) => {
+    const delta = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0
+    if (!delta && e.key !== 'Home' && e.key !== 'End') return
+    e.preventDefault()
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? sections.length - 1 : (i + delta + sections.length) % sections.length
+    onSection(sections[next].id)
+    tabRefs.current[next]?.focus()
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[min(40rem,calc(var(--vvh,100dvh)-2rem))] gap-0 overflow-hidden p-0 sm:max-w-2xl max-sm:p-0">
+        <DialogHeader className="border-b px-6 py-4 max-sm:px-5">
+          <DialogTitle>{t('set.title')}</DialogTitle>
+          <DialogDescription className="sr-only">{t('set.description')}</DialogDescription>
+        </DialogHeader>
+        <div className="grid min-h-0 sm:grid-cols-[11rem_minmax(0,1fr)]">
+          <div
+            role="tablist"
+            aria-orientation="vertical"
+            aria-label={t('set.title')}
+            className="flex gap-1 border-b p-2 sm:flex-col sm:border-r sm:border-b-0 sm:p-3"
+          >
+            {sections.map((s, i) => (
+              <button
+                key={s.id}
+                ref={(el) => {
+                  tabRefs.current[i] = el
+                }}
+                type="button"
+                role="tab"
+                id={`${tabsId}-${s.id}`}
+                aria-selected={section === s.id}
+                aria-controls={`${tabsId}-${s.id}-panel`}
+                tabIndex={section === s.id ? 0 : -1}
+                onClick={() => onSection(s.id)}
+                onKeyDown={(e) => onTabKey(e, i)}
+                className={cn(
+                  'flex h-9 items-center rounded-lg px-3 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring max-sm:flex-1 max-sm:justify-center [@media(pointer:coarse)]:h-11',
+                  section === s.id ? 'bg-primary/15 font-medium text-foreground' : 'text-foreground/80 hover:bg-accent hover:text-foreground',
+                )}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+          <div
+            role="tabpanel"
+            id={`${tabsId}-${section}-panel`}
+            aria-labelledby={`${tabsId}-${section}`}
+            className="max-h-[min(32rem,calc(var(--vvh,100dvh)-10rem))] overflow-y-auto overscroll-contain p-3 sm:p-4"
+          >
+            <ul className="grid gap-1">
+              {section === 'security' && (
+                <>
+                  {actions.passkeys && <Row icon={<Fingerprint />} title={t('nb.passkeys')} body={t('set.passkeysBody')} onClick={actions.passkeys} />}
+                  {actions.changePassphrase && <Row icon={<KeyRound />} title={t('nb.changePassphrase')} body={t('set.passphraseBody')} onClick={actions.changePassphrase} />}
+                  {actions.recoveryCode && <Row icon={<LifeBuoy />} title={t('rc.title')} body={t('set.recoveryBody')} onClick={actions.recoveryCode} />}
+                  {actions.identity && <Row icon={<ShieldCheck />} title={t('nb.yourKey')} body={t('set.identityBody')} onClick={actions.identity} />}
+                  <Row icon={<Lock />} title={t('set.autoLock')} body={t('set.autoLockBody')}>
+                    {(id) => (
+                      <Select id={id} value={String(autoLock)} onChange={(v) => onAutoLock(Number(v) as AutoLockMinutes)}>
+                        {AUTO_LOCK_CHOICES.map((m) => (
+                          <option key={m} value={m}>
+                            {m === 60 ? t('set.hour') : m === 1 ? t('set.minute') : t('set.minutes', { n: m })}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+                  </Row>
+                </>
+              )}
+              {section === 'data' && (
+                <>
+                  <li>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <RowButton icon={<Import />} title={t('nb.import')} body={t('set.importBody')} />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-72">
+                        {importItems}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </li>
+                  <Row icon={<HardDriveDownload />} title={t('nb.backup')} body={t('set.backupBody')} onClick={actions.backup} />
+                  {actions.storage && <Row icon={<HardDrive />} title={t('st.title')} body={t('set.storageBody')} onClick={actions.storage} />}
+                  {actions.sharedLinks && <Row icon={<Link2 />} title={t('links.title')} body={t('set.linksBody')} onClick={actions.sharedLinks} />}
+                  {actions.apiTokens && <Row icon={<Plug />} title={t('nb.integrations')} body={t('set.tokensBody')} onClick={actions.apiTokens} />}
+                </>
+              )}
+              {section === 'app' && (
+                <>
+                  <Row icon={<Languages />} title={t('nb.language')}>
+                    {(id) => (
+                      <Select id={id} value={lang} onChange={(v) => setLang(v as Lang)}>
+                        {LANGS.map((l) => (
+                          <option key={l.code} value={l.code} lang={l.code}>
+                            {l.name}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+                  </Row>
+                  <Row icon={<Palette />} title={t('set.theme')}>
+                    {() => (
+                      <Segmented
+                        label={t('set.theme')}
+                        value={theme}
+                        onChange={onTheme}
+                        options={[
+                          { value: 'light', label: t('set.themeLight') },
+                          { value: 'dark', label: t('set.themeDark') },
+                          { value: 'system', label: t('set.themeSystem') },
+                        ]}
+                      />
+                    )}
+                  </Row>
+                  {actions.install && <Row icon={<Download />} title={t('nb.install')} body={t('set.installBody')} onClick={actions.install} />}
+                  <Row
+                    icon={<Info />}
+                    title={t('nb.about')}
+                    body={t('set.aboutBody')}
+                    onClick={actions.about}
+                    badge={updateReady ? t('nb.updateReady') : undefined}
+                  />
+                  <li className="flex items-center gap-2 px-3 pt-3 text-xs text-muted-foreground">
+                    <MonitorSmartphone className="size-4 shrink-0" aria-hidden /> {t('set.perDevice')}
+                  </li>
+                </>
+              )}
+            </ul>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+const rowClass = 'flex w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:py-3'
+
+/** One setting: opens its dialog (onClick), or holds its control on the right (children). */
+function Row({
+  icon,
+  title,
+  body,
+  onClick,
+  badge,
+  children,
+}: {
+  icon: ReactNode
+  title: string
+  body?: string
+  onClick?: () => void
+  badge?: string
+  children?: (id: string) => ReactNode
+}) {
+  const id = useId()
+  if (children)
+    return (
+      <li className={cn(rowClass, 'max-sm:flex-wrap')}>
+        <RowText icon={icon} title={title} body={body} labelFor={id} />
+        <div className="ml-auto shrink-0 max-sm:w-full max-sm:pl-9">{children(id)}</div>
+      </li>
+    )
+  return (
+    <li>
+      <RowButton icon={icon} title={title} body={body} badge={badge} onClick={onClick} />
+    </li>
+  )
+}
+
+function RowButton({ icon, title, body, badge, ...props }: { icon: ReactNode; title: string; body?: string; badge?: string } & React.ComponentProps<'button'>) {
+  return (
+    <button type="button" className={cn(rowClass, 'hover:bg-accent')} {...props}>
+      <RowText icon={icon} title={title} body={body} />
+      {badge && <span className="ml-auto shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-link">{badge}</span>}
+      <ChevronRight className={cn('size-4 shrink-0 text-muted-foreground', !badge && 'ml-auto')} aria-hidden />
+    </button>
+  )
+}
+
+function RowText({ icon, title, body, labelFor }: { icon: ReactNode; title: string; body?: string; labelFor?: string }) {
+  const Title = labelFor ? 'label' : 'span'
+  return (
+    <span className="flex min-w-0 flex-1 items-start gap-3">
+      <span aria-hidden className="mt-0.5 grid size-6 shrink-0 place-items-center text-muted-foreground [&_svg]:size-4.5">
+        {icon}
+      </span>
+      <span className="grid min-w-0 gap-0.5">
+        <Title htmlFor={labelFor} className="text-sm font-medium">
+          {title}
+        </Title>
+        {body && <span className="text-xs text-pretty text-muted-foreground">{body}</span>}
+      </span>
+    </span>
+  )
+}
+
+function Select({ id, value, onChange, children }: { id: string; value: string; onChange: (value: string) => void; children: ReactNode }) {
+  return (
+    <select
+      id={id}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="h-9 min-w-36 rounded-lg border border-input bg-surface px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring max-sm:w-full [@media(pointer:coarse)]:h-11"
+    >
+      {children}
+    </select>
+  )
+}

@@ -6,6 +6,7 @@ import { blobCache } from './blobCache'
 import { keepOfflineCopy } from './pwa'
 import { transition } from './motion'
 import { watchIdle } from './idleLock'
+import { AUTO_LOCK_KEY, autoLockMs, readAutoLock, saveAutoLock, type AutoLockMinutes } from './autoLock'
 import { createVault, newPasskeySalt, newRecoveryCode as wrapForNewCode, rewrapVault, unlockWithPasskey as unwrapWithPasskey, unlockWithPassphrase, unlockWithRecovery, wrapDekForPasskey, WrongSecretError } from './crypto'
 import { createPasskey, getPasskeySecret, passkeysSupported } from './passkeys'
 import { setShareOrigin } from './share'
@@ -14,7 +15,6 @@ import { deleteSpaceStores } from './sync/spaces'
 /** The on-device database of protected notes (protected.tsx). */
 export const PROTECTED_DB = 'noteflare-protected'
 
-const IDLE_LOCK_MS = 15 * 60 * 1000
 const SIGN_OUT_CHANNEL = 'noteflare:sign-out'
 
 /**
@@ -87,6 +87,9 @@ interface VaultState {
    */
   verify(passphrase?: string): Promise<void>
   lock(): void
+  /** Minutes without activity before the notebook locks, on this device (Settings → Security). */
+  autoLock: AutoLockMinutes
+  setAutoLock(minutes: AutoLockMinutes): void
   /** Sign out of Cloudflare Access and remove everything NoteFlare stored on this device. */
   signOut(): Promise<void>
 }
@@ -165,11 +168,18 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     setStatus((s) => (s === 'unlocked' ? 'locked' : s))
   }, [])
 
-  // Auto-lock when idle.
+  // Auto-lock when idle, after the time chosen on this device; a change in another tab applies here too.
+  const [autoLock, setAutoLockState] = useState(readAutoLock)
+  const setAutoLock = useCallback((minutes: AutoLockMinutes) => setAutoLockState(saveAutoLock(minutes)), [])
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => e.key === AUTO_LOCK_KEY && setAutoLockState(readAutoLock())
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
   useEffect(() => {
     if (status !== 'unlocked') return
-    return watchIdle(IDLE_LOCK_MS, lock)
-  }, [status, lock])
+    return watchIdle(autoLockMs(autoLock), lock)
+  }, [status, lock, autoLock])
 
   const setup = useCallback(async (passphrase: string) => {
     const created = await createVault(passphrase)
@@ -324,7 +334,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
 
   return (
     <VaultContext.Provider
-      value={{ status, email, offline, attachments, maxUploadBytes, dek, setup, finishSetup, unlock, passkeySupport, passkeys, unlockWithPasskey, addPasskey, removePasskey, recover, changePassphrase, newRecoveryCode, verify, lock, signOut }}
+      value={{ status, email, offline, attachments, maxUploadBytes, dek, setup, finishSetup, unlock, passkeySupport, passkeys, unlockWithPasskey, addPasskey, removePasskey, recover, changePassphrase, newRecoveryCode, verify, lock, autoLock, setAutoLock, signOut }}
     >
       {children}
     </VaultContext.Provider>

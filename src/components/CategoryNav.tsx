@@ -26,8 +26,6 @@ export interface CategoryNavProps {
   scope: Scope
   /** Whether the category narrows the place you're in; where it doesn't (Archive, Trash, Images) no row is marked. */
   scopeApplies?: boolean
-  /** The hint under an empty list ("Group your notes: make a category"). */
-  emptyHint?: string
   onScope: (scope: Scope) => void
   onNew: (parentId?: string) => void
   onEdit: (id: string) => void
@@ -47,7 +45,7 @@ const CATEGORY_DRAG_TYPE = 'application/x-noteflare-category'
 const sameScope = (a: Scope, b: Scope) => a.kind === b.kind && (a.kind !== 'category' || a.id === (b as { id: string }).id)
 
 /** The categories of the notebook that's open, in the sidebar (and the drawer on phones). */
-export function CategorySidebar({ categories, counts, allLabel, scope, scopeApplies = true, emptyHint, onScope, onNew, onEdit, onDelete, readOnly, onDropNote, onReorder, onMove }: CategoryNavProps) {
+export function CategorySidebar({ categories, counts, allLabel, scope, scopeApplies = true, onScope, onNew, onEdit, onDelete, readOnly, onDropNote, onReorder, onMove }: CategoryNavProps) {
   const { t } = useI18n()
   /** The row a card (or a category) is being dragged over. */
   const [dropOn, setDropOn] = useState<string | null>(null)
@@ -103,7 +101,8 @@ export function CategorySidebar({ categories, counts, allLabel, scope, scopeAppl
       : {}
   const row = (target: Scope, content: ReactNode, count: number, menu?: Note, indent = false) => {
     // The category is a filter on the place you're in: marked lighter than that place, never as the page.
-    const mark = scopeApplies && sameScope(scope, target) ? ('chosen' as const) : undefined
+    // "All" is no filter at all, so it's never marked: the place in the sidebar is the one thing marked.
+    const mark = scopeApplies && target.kind !== 'all' && sameScope(scope, target) ? ('chosen' as const) : undefined
     return (
       <li className={cn('group/row relative flex items-center', dragging === keyOf(target) && 'opacity-50')} {...dropProps(target)} {...dragProps(target)}>
         <button
@@ -142,14 +141,16 @@ export function CategorySidebar({ categories, counts, allLabel, scope, scopeAppl
         )}
       </div>
       <ul className="grid gap-0.5">
-        {row(
-          { kind: 'all' },
-          <>
-            <span className="grid size-6 place-items-center [&_svg]:size-4"><Layers /></span>
-            <span className="truncate">{allLabel ?? t('cat.all')}</span>
-          </>,
-          counts.all,
-        )}
+        {/* "All" only means something once there's a folder to leave; its count is the place's, already in the sidebar. */}
+        {categories.tree.length > 0 &&
+          row(
+            { kind: 'all' },
+            <>
+              <span className="grid size-6 place-items-center [&_svg]:size-4"><Layers /></span>
+              <span className="truncate">{allLabel ?? t('cat.all')}</span>
+            </>,
+            0,
+          )}
         {categories.tree.map((node) => (
           <Fragment key={node.category.id}>
             {row(
@@ -194,7 +195,7 @@ export function CategorySidebar({ categories, counts, allLabel, scope, scopeAppl
           className="mt-1 flex items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <FolderPlus className="size-4 shrink-0" />
-          {emptyHint ?? t('cat.emptyHint')}
+          {t('cat.new')}
         </button>
       )}
     </nav>
