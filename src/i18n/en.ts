@@ -885,6 +885,17 @@ export const en = {
   'nav.hideSidebar': "Hide sidebar",
   'nav.showSidebar': "Show sidebar",
   'labels.hint': "A note can have many labels, and is in one folder.",
+  'start.title': "Get started",
+  'start.left': "{n} steps to keep your notes safe and close at hand.",
+  'start.leftOne': "One step left.",
+  'start.dismiss': "Hide this list",
+  'start.done': "done",
+  'start.passkey': "Add a passkey",
+  'start.passkeyBody': "Unlock with your face, fingerprint or device PIN instead of typing.",
+  'start.import': "Import your notes",
+  'start.importBody': "From Google Keep, Evernote, Simplenote, Standard Notes or Markdown.",
+  'start.backup': "Make a backup",
+  'start.backupBody': "Download an encrypted copy of your notes to keep somewhere else.",
 } as const
 
 export type MessageKey = keyof typeof en

@@ -46,6 +46,8 @@ interface Props {
   spacesBackup: (() => Promise<SpacesBackup | null>) | null
   /** Restores one shared notebook from a backup: into it if you can still edit it, else into your notes. */
   onImportSpace: ((space: RestoredSpace) => Promise<ImportResult>) | null
+  /** An encrypted backup was downloaded. */
+  onBackedUp?: () => void
 }
 
 /** Files larger than this, and any past this total, stay out of a Markdown export. */
@@ -53,7 +55,7 @@ const EXPORT_MAX_FILE = 100 * 1024 * 1024
 const EXPORT_MAX_TOTAL = 500 * 1024 * 1024
 
 /** Export as Markdown, download an encrypted backup, or restore one. */
-export function BackupDialog({ open, onOpenChange, dek, items, onImport, protectedRows, onImportProtected, spacesBackup, onImportSpace }: Props) {
+export function BackupDialog({ open, onOpenChange, dek, items, onImport, protectedRows, onImportProtected, spacesBackup, onImportSpace, onBackedUp }: Props) {
   const { t } = useI18n()
   const [busy, setBusy] = useState(false)
   // A backup made with another key (another deployment, or before a reset) waits here for its passphrase.
@@ -158,6 +160,7 @@ export function BackupDialog({ open, onOpenChange, dek, items, onImport, protect
         }),
       )
       downloadFile(`noteflare-backup-${exportStamp()}.json`, JSON.stringify(buildBackup(vault, rows, undefined, prot, shared)), 'application/json')
+      onBackedUp?.()
       const extra = [prot.length ? t('pr.backupIncluded', { n: prot.length }) : null, sharedCount ? t('bk.sharedIncluded', { n: sharedCount }) : null].filter(Boolean).join(' · ')
       toast.success(t('bk.backedUp', { n: rows.length }), { description: extra || undefined })
     })

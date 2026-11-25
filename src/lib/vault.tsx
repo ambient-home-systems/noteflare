@@ -6,6 +6,7 @@ import { blobCache } from './blobCache'
 import { keepOfflineCopy } from './pwa'
 import { transition } from './motion'
 import { watchIdle } from './idleLock'
+import { startOnboarding } from './onboarding'
 import { AUTO_LOCK_KEY, autoLockMs, readAutoLock, saveAutoLock, type AutoLockMinutes } from './autoLock'
 import { createVault, newPasskeySalt, newRecoveryCode as wrapForNewCode, rewrapVault, unlockWithPasskey as unwrapWithPasskey, unlockWithPassphrase, unlockWithRecovery, wrapDekForPasskey, WrongSecretError } from './crypto'
 import { createPasskey, getPasskeySecret, passkeysSupported } from './passkeys'
@@ -187,6 +188,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     record.current = { ...created.record, version }
     await localStore.setVault(record.current)
     await localStore.setMeta({ hasVault: true })
+    startOnboarding() // a new setup: the board offers a short "Get started" list
     keepOfflineCopy()
     pendingDek.current = created.dek
     return created.recoveryCode

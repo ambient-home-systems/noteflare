@@ -24,6 +24,8 @@ import { RenameLabelDialog } from './RenameLabelDialog'
 import { ChangePassphraseDialog } from './ChangePassphraseDialog'
 import { NewRecoveryCodeDialog } from './RecoveryCode'
 import { SettingsDialog, type SettingsSection } from './SettingsDialog'
+import { GettingStarted } from './GettingStarted'
+import { useOnboarding, type OnboardingStep } from '@/lib/onboarding'
 import { PasskeysDialog } from './PasskeysDialog'
 import { StorageDialog } from './StorageDialog'
 import { FileShareContext, FileShareDialog, type ShareableFile } from './FileShareDialog'
@@ -93,7 +95,7 @@ function readLayout(): Layout {
 
 export function Notebook({ dek }: { dek: CryptoKey }) {
   const { t } = useI18n()
-  const { email, lock, signOut, attachments, maxUploadBytes, passkeySupport, autoLock, setAutoLock } = useVault()
+  const { email, lock, signOut, attachments, maxUploadBytes, passkeySupport, passkeys, autoLock, setAutoLock } = useVault()
   // Decrypted images live only while the notebook is unlocked.
   useEffect(() => clearAttachments, [dek])
   const { canInstall, install, needsIosHelp } = useInstallPrompt()
@@ -1157,6 +1159,16 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     install: canInstall || needsIosHelp ? () => (canInstall ? void install() : setIosHelpOpen(true)) : undefined,
     about: () => openAbout('updates'),
   }
+  // After first setup, "Get started" sits at the top of Notes until each step is done or it's dismissed.
+  const onboarding = useOnboarding(passkeySupport ? ['passkey', 'import', 'backup'] : ['import', 'backup'])
+  const { complete: completeStep } = onboarding
+  useEffect(() => {
+    if (passkeys.length) completeStep('passkey')
+  }, [passkeys.length, completeStep])
+  const startStep = (step: OnboardingStep) =>
+    step === 'passkey' ? setPkOpen(true) : step === 'import' ? openSettings('data') : settingsActions.backup()
+  const showStart = !!onboarding.steps && isOwn && view.kind === 'notes' && !appliedQuery.trim() && !selecting && !store.loading
+
   // Wide screens show or hide the sidebar; narrower ones open it as a drawer. The button says which.
   const wide = useMediaQuery('(min-width: 1024px)')
   const navLabel = wide ? (sidebar ? t('nav.hideSidebar') : t('nav.showSidebar')) : t('nav.menu')
@@ -1391,6 +1403,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             </div>
           </nav>
         )}
+        {showStart && <GettingStarted steps={onboarding.steps!} onStep={startStep} onDismiss={onboarding.dismiss} />}
         {view.kind === 'trash' && visible.length > 0 && !readOnly && (
           <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <p className="text-sm text-muted-foreground">{t('nb.trashNotice')}</p>
@@ -1533,6 +1546,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         images={{ enabled: attachments, upload: (file) => uploadAttachment(dek, file, { maxBytes: maxUploadBytes, space: importsHere ? spaceTarget : undefined }) }}
         onImport={importsHere ? store.importMany : own.importMany}
         onDone={() => {
+          completeStep('import')
           setQuery('')
           if (!importsHere) pickNotebook(null)
           go({ kind: 'notes' })
@@ -1635,6 +1649,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         onImportProtected={prot.isOpen ? (found) => prot.store.importMany(found) : null}
         spacesBackup={import.meta.env.VITE_DEMO !== '1' ? api.backupSpaces : null}
         onImportSpace={import.meta.env.VITE_DEMO !== '1' ? restoreSpace : null}
+        onBackedUp={() => completeStep('backup')}
       />
       <AboutDialog
         open={aboutOpen}
