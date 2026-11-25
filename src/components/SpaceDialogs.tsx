@@ -598,15 +598,17 @@ export function SpaceMembersDialog({
                 </h3>
                 <ul className="-mx-2 grid">
                   {invites.map((i) => (
-                    <li key={i.email} className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-2 py-1.5">
-                      <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full border border-dashed text-xs font-semibold text-muted-foreground">
-                        {i.email[0]?.toUpperCase()}
+                    <li key={i.email} className="grid gap-1 rounded-lg px-2 py-1.5">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full border border-dashed text-xs font-semibold text-muted-foreground">
+                          {i.email[0]?.toUpperCase()}
+                        </span>
+                        <span className="min-w-0 flex-1 text-sm text-pretty">
+                          {i.ready ? t('sp.isReady', { email: i.email }) : t('sp.waitingFor', { email: i.email })}
+                          <span className="text-muted-foreground"> · {roleName(i.role)}</span>
+                        </span>
                       </span>
-                      <span className="min-w-0 flex-1 text-sm text-pretty">
-                        {i.ready ? t('sp.isReady', { email: i.email }) : t('sp.waitingFor', { email: i.email })}
-                        <span className="text-muted-foreground"> · {roleName(i.role)}</span>
-                      </span>
-                      <span className="flex gap-1">
+                      <span className="ml-9 flex flex-wrap gap-1">
                         {i.ready && space.meta ? (
                           <Button size="sm" onClick={() => addInvited(i)}>
                             <UserPlus /> {t('sp.addNow')}
