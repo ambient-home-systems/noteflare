@@ -134,7 +134,11 @@ export function newBookmark(f: BookmarkInput): Note {
 
 export type BookmarkFilter = 'all' | 'unread' | 'archived'
 
-/** The bookmarks a list shows: by filter (all and unread leave out archived ones), tag and search, newest first. */
+/**
+ * The bookmarks a list shows: by filter (all and unread leave out archived ones), tag and search, in
+ * your order: by position, highest first, as notes are. A new bookmark's position is when it was
+ * saved, so until you move one this is newest first.
+ */
 export function filterBookmarks(
   items: Iterable<Note>,
   opts: { filter: BookmarkFilter; tag?: string; site?: string; query?: string; inScope?: (n: Note) => boolean },
@@ -150,7 +154,7 @@ export function filterBookmarks(
     if (opts.query && !bookmarkMatches(n, opts.query)) continue
     out.push(n)
   }
-  return out.sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1))
+  return out.sort((a, b) => b.position - a.position || b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1))
 }
 
 /** The Wayback Machine's list of saved copies of a page (it can save a new one from there). */

@@ -189,3 +189,20 @@ describe('bookmarks as a browser bookmarks file', () => {
     expect(html.match(/<DL><p>/g)!.length).toBe(html.match(/<\/DL><p>/g)!.length)
   })
 })
+
+describe('bookmarks in your own order', () => {
+  it('lists by position, newest first until one is moved, and a moved one stays where it was put', async () => {
+    const { reorderPosition } = await import('../src/lib/reorder')
+    const at = (n: number, title: string) => ({ ...newBookmark({ url: `https://example.com/${title}`, title }), position: n, createdAt: n })
+    const items = [at(1000, 'old'), at(3000, 'new'), at(2000, 'mid')]
+    const order = () => filterBookmarks(items, { filter: 'all' }).map((b) => b.title)
+    expect(order()).toEqual(['new', 'mid', 'old'])
+    // Drag "old" onto "new": it takes the top place, and the rest keep theirs.
+    const shown = filterBookmarks(items, { filter: 'all' })
+    items[0].position = reorderPosition(shown, items[0].id, items[1].id)!
+    expect(order()).toEqual(['old', 'new', 'mid'])
+    // Equal positions fall back to newest first.
+    const tie = [at(5000, 'a'), { ...at(5000, 'b'), createdAt: 6000 }]
+    expect(filterBookmarks(tie, { filter: 'all' }).map((b) => b.title)).toEqual(['b', 'a'])
+  })
+})
