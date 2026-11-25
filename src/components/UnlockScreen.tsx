@@ -16,13 +16,16 @@ import type { MessageKey } from '@/i18n/en'
 import { PassphraseInput } from './PassphraseInput'
 import { RecoveryCodeSave } from './RecoveryCode'
 
-/** The backdrop is a faint wall of ciphertext — exactly what the server sees. */
+/**
+ * The backdrop is a faint wall of ciphertext — exactly what the server sees. It stays in the
+ * margins: a wide clear oval around the form, and only a whisper of contrast where it shows.
+ */
 function CipherWall() {
   const text = useMemo(() => cipherNoise(9000), [])
   return (
     <div
       aria-hidden
-      className="pointer-events-none fixed inset-0 overflow-hidden font-mono text-[13px] leading-[1.6] break-all text-foreground/[0.07] select-none [mask-image:radial-gradient(ellipse_at_center,transparent_22%,black_75%)]"
+      className="pointer-events-none fixed inset-0 overflow-hidden font-mono text-[13px] leading-[1.6] break-all text-foreground/[0.045] select-none [mask-image:radial-gradient(ellipse_75%_70%_at_center,transparent_45%,black_100%)] dark:text-foreground/[0.04]"
     >
       {text}
     </div>
