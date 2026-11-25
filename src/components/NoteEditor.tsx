@@ -398,7 +398,8 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         onOpenAutoFocus={(e) => {
           // A new note starts at its title; an existing one opens to read, with nothing focused.
           e.preventDefault()
-          if (isNew) titleRef.current?.focus()
+          // A new note with its title given (from a search, or shared to the app) goes straight to the text.
+          if (isNew) (draft.title && !draft.body ? bodyRef.current : titleRef.current)?.focus()
         }}
       >
         <DialogTitle className="sr-only">{draft.title || t('ed.srTitle')}</DialogTitle>

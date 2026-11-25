@@ -863,4 +863,5 @@ export const vi: Record<MessageKey, string> = {
   'cat.deletedSub': "Đã xoá thư mục “{name}”. Ghi chú trong đó giờ ở “{parent}”.",
   'act.moreShort': "Thêm",
   'rem.whileOpen': "Lời nhắc chỉ báo khi NoteFlare đang mở trong một thẻ hoặc cửa sổ.",
+  'nb.createTitled': "Tạo ghi chú có tiêu đề “{q}”",
 }

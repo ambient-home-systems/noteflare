@@ -863,4 +863,5 @@ export const de: Record<MessageKey, string> = {
   'cat.deletedSub': "Ordner „{name}“ gelöscht. Seine Notizen sind jetzt in „{parent}“.",
   'act.moreShort': "Mehr",
   'rem.whileOpen': "Erinnerungen melden sich nur, solange NoteFlare in einem Tab oder Fenster geöffnet ist.",
+  'nb.createTitled': "Notiz „{q}“ erstellen",
 }

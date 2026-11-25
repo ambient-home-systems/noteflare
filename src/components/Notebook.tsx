@@ -341,10 +341,12 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const picked = selecting ? selectable.filter((n) => selected.has(n.id)) : []
   const canReorder = view.kind !== 'trash' && !selecting
 
-  const newNote = () => {
+  /** A new note where you are: in the folder, label or archive the board shows, and with a title when one is given (from a search). */
+  const newNote = (title?: string) => {
     if (readOnly) return
     if (view.kind === 'bookmarks') return setBmDialog({ kind: 'new' })
     const n = emptyNote()
+    if (title) n.title = title
     if (activeScope.kind === 'category') n.category = activeScope.id
     if (view.kind === 'label') n.labels = [view.label]
     if (view.kind === 'archive') n.archived = true
@@ -1486,7 +1488,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           <Empty
             view={view}
             query={appliedQuery}
-            onNew={newNote}
+            onNew={() => newNote()}
+            onCreateTitled={view.kind === 'trash' || view.kind === 'reminders' ? undefined : () => newNote(appliedQuery.trim())}
             onClearSearch={() => setQuery('')}
             space={inProtected ? t('pr.empty') : activeName && t('sp.emptyNotes', { name: activeName })}
             readOnly={readOnly}
@@ -1561,7 +1564,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       {view.kind !== 'trash' && !selecting && !readOnly && (
         <button
           type="button"
-          onClick={newNote}
+          onClick={() => newNote()}
           aria-keyshortcuts="c"
           style={{ viewTransitionName: isNewDraft ? 'none' : 'composer', viewTransitionClass: VT_CLASS.fab }}
           className={cn(
@@ -1760,11 +1763,33 @@ function Skeleton({ label }: { label: string }) {
 }
 
 /** An empty board. `space` is what an empty other notebook (shared, or Protected) says instead of the welcome. */
-function Empty({ view, query, onNew, onClearSearch, space, readOnly }: { view: View; query: string; onNew: () => void; onClearSearch: () => void; space: string | null; readOnly: boolean }) {
+function Empty({
+  view,
+  query,
+  onNew,
+  onCreateTitled,
+  onClearSearch,
+  space,
+  readOnly,
+}: {
+  view: View
+  query: string
+  onNew: () => void
+  /** Where a note can be written: make one titled with the search. */
+  onCreateTitled?: () => void
+  onClearSearch: () => void
+  space: string | null
+  readOnly: boolean
+}) {
   const { t } = useI18n()
   if (query)
     return (
       <EmptyState icon={<SearchX />} title={t('nb.emptySearch', { q: query })} body={t('nb.emptySearchBody')}>
+        {onCreateTitled && !readOnly && (
+          <Button onClick={onCreateTitled} className="max-w-full">
+            <Plus /> <span className="truncate">{t('nb.createTitled', { q: query.trim() })}</span>
+          </Button>
+        )}
         <Button variant="outline" onClick={onClearSearch}>
           <X /> {t('nb.clearSearch')}
         </Button>

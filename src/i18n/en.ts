@@ -861,6 +861,7 @@ export const en = {
   'cat.deletedSub': "Deleted the folder “{name}”. Its notes are in “{parent}” now.",
   'act.moreShort': "More",
   'rem.whileOpen': "Reminders ring only while NoteFlare is open in a tab or window.",
+  'nb.createTitled': "Create a note titled “{q}”",
 } as const
 
 export type MessageKey = keyof typeof en

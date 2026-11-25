@@ -863,4 +863,5 @@ export const fr: Record<MessageKey, string> = {
   'cat.deletedSub': "Dossier « {name} » supprimé. Ses notes sont maintenant dans « {parent} ».",
   'act.moreShort': "Plus",
   'rem.whileOpen': "Les rappels ne sonnent que si NoteFlare est ouvert dans un onglet ou une fenêtre.",
+  'nb.createTitled': "Créer une note intitulée « {q} »",
 }
