@@ -950,4 +950,9 @@ export const vi: Record<MessageKey, string> = {
   'search.groupBookmarks': "Dấu trang ({n})",
   'search.groupArchive': "Trong Lưu trữ ({n})",
   'nb.emptySearchArchiveOne': "Có một ghi chú lưu trữ khớp. Hãy xem trong Lưu trữ.",
+  'start.passkeyPrompt': "Mở khoá nhanh hơn với Face ID, Touch ID hoặc Windows Hello",
+  'start.notNow': "Để sau",
+  'start.setUp': "Thiết lập",
+  'set.hours': "{n} giờ",
+  'unlock.or': "hoặc",
 }

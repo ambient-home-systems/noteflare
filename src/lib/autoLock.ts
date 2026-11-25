@@ -2,7 +2,7 @@
  * How long NoteFlare waits without activity before it locks, chosen in Settings and kept per device
  * (localStorage). Protected notes keep their own, shorter lock (src/lib/protected.tsx).
  */
-export const AUTO_LOCK_CHOICES = [1, 5, 15, 30, 60] as const
+export const AUTO_LOCK_CHOICES = [1, 5, 15, 30, 60, 240] as const
 export type AutoLockMinutes = (typeof AUTO_LOCK_CHOICES)[number]
 export const DEFAULT_AUTO_LOCK: AutoLockMinutes = 15
 export const AUTO_LOCK_KEY = 'noteflare:autoLock'

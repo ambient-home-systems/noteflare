@@ -7,6 +7,33 @@ import type { OnboardingStep } from '@/lib/onboarding'
 import { cn } from '@/lib/utils'
 
 /**
+ * After first setup, where passkeys work: "Unlock faster with Face ID, Touch ID or Windows Hello", once.
+ * Set up opens Passkeys; Not now puts it away for good on this device.
+ */
+export function PasskeyPrompt({ onSetUp, onNotNow }: { onSetUp: () => void; onNotNow: () => void }) {
+  const { t } = useI18n()
+  return (
+    <section aria-labelledby="passkey-prompt" className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-surface border bg-surface p-4 shadow-card animate-in fade-in-0 duration-300 sm:p-5">
+      <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/15 text-link [&_svg]:size-5">
+        <Fingerprint />
+      </span>
+      <div className="min-w-0 flex-1">
+        <h2 id="passkey-prompt" className="font-semibold">
+          {t('start.passkeyPrompt')}
+        </h2>
+        <p className="text-sm text-pretty text-muted-foreground">{t('start.passkeyBody')}</p>
+      </div>
+      <div className="flex shrink-0 gap-2 max-sm:w-full max-sm:justify-end">
+        <Button variant="ghost" onClick={onNotNow}>
+          {t('start.notNow')}
+        </Button>
+        <Button onClick={onSetUp}>{t('start.setUp')}</Button>
+      </div>
+    </section>
+  )
+}
+
+/**
  * "Get started", at the top of Notes after first setup: add a passkey, import notes, make a backup.
  * Each step opens what it names; done ones are ticked. ✕ hides it for good, and so does finishing.
  */

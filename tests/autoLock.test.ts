@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { watchIdle } from '../src/lib/idleLock'
 import { AUTO_LOCK_KEY, autoLockMs, DEFAULT_AUTO_LOCK, readAutoLock, saveAutoLock } from '../src/lib/autoLock'
 
 const memory = (initial: Record<string, string> = {}) => {
@@ -14,7 +15,7 @@ describe('auto-lock setting', () => {
   })
 
   it('keeps each of the choices on the device', () => {
-    for (const m of [1, 5, 15, 30, 60]) {
+    for (const m of [1, 5, 15, 30, 60, 240]) {
       const store = memory()
       expect(saveAutoLock(m, store)).toBe(m)
       expect(store.data.get(AUTO_LOCK_KEY)).toBe(String(m))
@@ -47,5 +48,29 @@ describe('auto-lock setting', () => {
   it('converts minutes to the milliseconds watchIdle takes', () => {
     expect(autoLockMs(1)).toBe(60_000)
     expect(autoLockMs(60)).toBe(3_600_000)
+  })
+})
+
+describe('the chosen time drives the idle lock', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+  it('locks after 4 hours when that is chosen, and not before', () => {
+    vi.useFakeTimers()
+    let clock = 0
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { setInterval, clearInterval }))
+    vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }))
+    const store = memory()
+    const minutes = saveAutoLock(240, store)
+    expect(autoLockMs(minutes)).toBe(4 * 60 * 60_000)
+    const onIdle = vi.fn()
+    watchIdle(autoLockMs(readAutoLock(store)), onIdle, () => clock)
+    const tick = (ms: number) => ((clock += ms), vi.advanceTimersByTime(ms))
+    tick(60 * 60_000) // the old longest choice: still open
+    tick(2 * 60 * 60_000)
+    expect(onIdle).not.toHaveBeenCalled()
+    tick(61 * 60_000)
+    expect(onIdle).toHaveBeenCalledTimes(1)
   })
 })

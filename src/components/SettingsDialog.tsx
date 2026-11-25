@@ -130,7 +130,7 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
                       <Select id={id} value={String(autoLock)} onChange={(v) => onAutoLock(Number(v) as AutoLockMinutes)}>
                         {AUTO_LOCK_CHOICES.map((m) => (
                           <option key={m} value={m}>
-                            {m === 60 ? t('set.hour') : m === 1 ? t('set.minute') : t('set.minutes', { n: m })}
+                            {m === 240 ? t('set.hours', { n: 4 }) : m === 60 ? t('set.hour') : m === 1 ? t('set.minute') : t('set.minutes', { n: m })}
                           </option>
                         ))}
                       </Select>

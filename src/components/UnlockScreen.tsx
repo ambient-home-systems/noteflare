@@ -307,6 +307,7 @@ function LockedFlow() {
     }
   }
 
+  const passkeyFirst = mode === 'pass' && passkeySupport && passkeys.length > 0
   const withPasskey = async () => {
     setBusy(true)
     setError(null)
@@ -329,6 +330,18 @@ function LockedFlow() {
         </p>
       )}
       <form onSubmit={submit} className="mt-8 grid gap-5">
+        {/* A passkey on this device is the quicker way in: it comes first, the passphrase after it. */}
+        {passkeyFirst && (
+          <>
+            <Button size="lg" type="button" disabled={busy} onClick={() => void withPasskey()}>
+              <Fingerprint />
+              {t('unlock.usePasskey')}
+            </Button>
+            <p aria-hidden className="flex items-center gap-3 text-xs text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
+              {t('unlock.or')}
+            </p>
+          </>
+        )}
         {mode === 'pass' ? (
           <Field
             label={t('unlock.passphrase')}
@@ -368,16 +381,10 @@ function LockedFlow() {
           </>
         )}
         {error && <ErrorText>{error}</ErrorText>}
-        <Button aria-busy={busy || undefined} size="lg" type="submit" disabled={busy}>
+        <Button aria-busy={busy || undefined} size="lg" type="submit" variant={passkeyFirst ? 'outline' : 'default'} disabled={busy}>
           <LockKeyhole />
           {busy ? t('unlock.decrypting') : mode === 'pass' ? t('unlock.unlock') : t('unlock.resetAndUnlock')}
         </Button>
-        {mode === 'pass' && passkeySupport && passkeys.length > 0 && (
-          <Button size="lg" type="button" variant="outline" disabled={busy} onClick={() => void withPasskey()}>
-            <Fingerprint />
-            {t('unlock.usePasskey')}
-          </Button>
-        )}
       </form>
       <div className="mt-6 flex items-center justify-between gap-4 text-sm">
         <span className="truncate text-muted-foreground">{email ? maskEmail(email) : null}</span>

@@ -25,8 +25,8 @@ import { RenameLabelDialog } from './RenameLabelDialog'
 import { ChangePassphraseDialog } from './ChangePassphraseDialog'
 import { NewRecoveryCodeDialog } from './RecoveryCode'
 import { SettingsDialog, type SettingsSection } from './SettingsDialog'
-import { GettingStarted } from './GettingStarted'
-import { useOnboarding, type OnboardingStep } from '@/lib/onboarding'
+import { GettingStarted, PasskeyPrompt } from './GettingStarted'
+import { closePasskeyPrompt, useOnboarding, usePasskeyPrompt, type OnboardingStep } from '@/lib/onboarding'
 import { PasskeysDialog } from './PasskeysDialog'
 import { StorageDialog } from './StorageDialog'
 import { FileShareContext, FileShareDialog, type ShareableFile } from './FileShareDialog'
@@ -1422,11 +1422,14 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     about: () => openAbout('updates'),
   }
   // After first setup, "Get started" sits at the top of Notes until each step is done or it's dismissed.
-  const onboarding = useOnboarding(passkeySupport ? ['passkey', 'import', 'backup'] : ['import', 'backup'])
+  // A passkey has its own card (PasskeyPrompt), above the list.
+  const onboarding = useOnboarding(['import', 'backup'])
   const { complete: completeStep } = onboarding
+  const passkeyPending = usePasskeyPrompt()
   useEffect(() => {
-    if (passkeys.length) completeStep('passkey')
-  }, [passkeys.length, completeStep])
+    if (passkeys.length && passkeyPending) closePasskeyPrompt()
+  }, [passkeys.length, passkeyPending])
+  const showPasskeyPrompt = passkeyPending && passkeySupport && !passkeys.length && isOwn && view.kind === 'notes' && !appliedQuery.trim() && !selecting && !store.loading
   const startStep = (step: OnboardingStep) =>
     step === 'passkey' ? setPkOpen(true) : step === 'import' ? openSettings('data') : settingsActions.backup()
   const showStart = !!onboarding.steps && isOwn && view.kind === 'notes' && !appliedQuery.trim() && !selecting && !store.loading
@@ -1666,6 +1669,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             </div>
           </nav>
         )}
+        {showPasskeyPrompt && <PasskeyPrompt onSetUp={() => setPkOpen(true)} onNotNow={() => closePasskeyPrompt()} />}
         {showStart && <GettingStarted steps={onboarding.steps!} onStep={startStep} onDismiss={onboarding.dismiss} />}
         {view.kind === 'trash' && visible.length > 0 && !readOnly && (
           <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">

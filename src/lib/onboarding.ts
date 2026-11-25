@@ -99,3 +99,42 @@ export function useOnboarding(applies: readonly OnboardingStep[]) {
   const complete = useCallback((step: OnboardingStep) => completeStep(step, key.split(',') as OnboardingStep[]), [key])
   return { steps: checklist(state, applies), complete, dismiss: () => dismissOnboarding() }
 }
+
+/**
+ * "Unlock faster with Face ID, Touch ID or Windows Hello": a card offered once, on the device where
+ * the vault was just made, until a passkey is added or it's put off with "Not now" (for good).
+ */
+export const PASSKEY_PROMPT_KEY = 'noteflare:passkeyPrompt'
+
+/** A new vault on this device: offer a passkey on the board. Does nothing once it was offered here. */
+export function offerPasskey(store: Store | null = local()) {
+  try {
+    if (!store?.getItem(PASSKEY_PROMPT_KEY)) store?.setItem(PASSKEY_PROMPT_KEY, 'pending')
+  } catch {
+    /* storage blocked: no card */
+  }
+  listeners.forEach((l) => l())
+}
+
+/** Not now, or a passkey was added: the card doesn't come back on this device. */
+export function closePasskeyPrompt(store: Store | null = local()) {
+  try {
+    store?.setItem(PASSKEY_PROMPT_KEY, 'closed')
+  } catch {
+    /* storage blocked */
+  }
+  listeners.forEach((l) => l())
+}
+
+/** Whether the card is waiting on this device. */
+export function passkeyPromptPending(store: Store | null = local()): boolean {
+  try {
+    return store?.getItem(PASSKEY_PROMPT_KEY) === 'pending'
+  } catch {
+    return false
+  }
+}
+
+export function usePasskeyPrompt(): boolean {
+  return useSyncExternalStore(subscribe, () => passkeyPromptPending(), () => false)
+}

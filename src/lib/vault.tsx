@@ -5,7 +5,7 @@ import { createLocalStore, localStore } from './sync/localStore'
 import { blobCache } from './blobCache'
 import { keepOfflineCopy } from './pwa'
 import { watchIdle } from './idleLock'
-import { startOnboarding } from './onboarding'
+import { offerPasskey, startOnboarding } from './onboarding'
 import { AUTO_LOCK_KEY, autoLockMs, readAutoLock, saveAutoLock, type AutoLockMinutes } from './autoLock'
 import { createVault, newPasskeySalt, newRecoveryCode as wrapForNewCode, rewrapVault, unlockWithPasskey as unwrapWithPasskey, unlockWithPassphrase, unlockWithRecovery, wrapDekForPasskey, WrongSecretError } from './crypto'
 import { createPasskey, getPasskeySecret, passkeysSupported } from './passkeys'
@@ -214,6 +214,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     await localStore.setVault(record.current)
     await localStore.setMeta({ hasVault: true })
     startOnboarding() // a new setup: the board offers a short "Get started" list
+    offerPasskey() // and, where passkeys work, a card to set one up
     keepOfflineCopy()
     pendingDek.current = created.dek
     return created.recoveryCode

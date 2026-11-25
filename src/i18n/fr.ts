@@ -950,4 +950,9 @@ export const fr: Record<MessageKey, string> = {
   'search.groupBookmarks': "Favoris ({n})",
   'search.groupArchive': "Dans l'archive ({n})",
   'nb.emptySearchArchiveOne': "Une note archivée correspond. Regardez dans l'archive.",
+  'start.passkeyPrompt': "Déverrouillez plus vite avec Face ID, Touch ID ou Windows Hello",
+  'start.notNow': "Pas maintenant",
+  'start.setUp': "Configurer",
+  'set.hours': "{n} heures",
+  'unlock.or': "ou",
 }

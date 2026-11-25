@@ -948,6 +948,11 @@ export const en = {
   'search.groupBookmarks': "Bookmarks ({n})",
   'search.groupArchive': "In Archive ({n})",
   'nb.emptySearchArchiveOne': "An archived note matches it. Look in the Archive.",
+  'start.passkeyPrompt': "Unlock faster with Face ID, Touch ID or Windows Hello",
+  'start.notNow': "Not now",
+  'start.setUp': "Set up",
+  'set.hours': "{n} hours",
+  'unlock.or': "or",
 } as const
 
 export type MessageKey = keyof typeof en
