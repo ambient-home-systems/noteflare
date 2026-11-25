@@ -203,7 +203,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('storage', onStorage)
   }, [])
   useEffect(() => {
-    if (status !== 'unlocked') return
+    // 0: "Only when I close the app": no idle lock (closing or reloading still locks).
+    if (status !== 'unlocked' || autoLock === 0) return
     return watchIdle(autoLockMs(autoLock), lock)
   }, [status, lock, autoLock])
   // "Now opens offline" waits for the first unlock instead of showing over the passphrase screen.

@@ -1045,4 +1045,7 @@ export const es: Record<MessageKey, string> = {
   'search.onlyIn': "Buscando solo en {scope}, en {book}.",
   'search.everywhere': "Buscar en todo {book} ({n})",
   'search.allNotebooks': "Buscar en todos los cuadernos ({n})",
+  'set.lockOnClose': "Solo al cerrar la app",
+  'set.protectedLock': "Bloquear Protegido tras",
+  'set.protectedLockBody': "Sin actividad, en este dispositivo. También se bloquea al salir.",
 }

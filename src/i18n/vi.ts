@@ -1045,4 +1045,7 @@ export const vi: Record<MessageKey, string> = {
   'search.onlyIn': "Chỉ tìm trong {scope}, ở {book}.",
   'search.everywhere': "Tìm khắp {book} ({n})",
   'search.allNotebooks': "Tìm trong mọi sổ ghi chú ({n})",
+  'set.lockOnClose': "Chỉ khi tôi đóng ứng dụng",
+  'set.protectedLock': "Khóa Được bảo vệ sau",
+  'set.protectedLockBody': "Khi không hoạt động, trên thiết bị này. Cũng khóa khi bạn rời đi.",
 }

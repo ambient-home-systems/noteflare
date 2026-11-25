@@ -1043,6 +1043,9 @@ export const en = {
   'search.onlyIn': "Searching only in {scope}, in {book}.",
   'search.everywhere': "Search everywhere in {book} ({n})",
   'search.allNotebooks': "Search all notebooks ({n})",
+  'set.lockOnClose': "Only when I close the app",
+  'set.protectedLock': "Lock Protected after",
+  'set.protectedLockBody': "Without activity, on this device. It also locks when you leave it.",
 } as const
 
 export type MessageKey = keyof typeof en

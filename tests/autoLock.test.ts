@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { watchIdle } from '../src/lib/idleLock'
-import { AUTO_LOCK_KEY, autoLockMs, DEFAULT_AUTO_LOCK, readAutoLock, saveAutoLock } from '../src/lib/autoLock'
+import { AUTO_LOCK_KEY, autoLockMs, DEFAULT_AUTO_LOCK, PROTECTED_LOCK_KEY, readAutoLock, readProtectedLock, saveAutoLock, saveProtectedLock } from '../src/lib/autoLock'
 
 const memory = (initial: Record<string, string> = {}) => {
   const data = new Map(Object.entries(initial))
@@ -25,11 +25,11 @@ describe('auto-lock setting', () => {
 
   it('ignores anything that is not one of the choices', () => {
     const store = memory({ [AUTO_LOCK_KEY]: '30' })
-    expect(saveAutoLock(0, store)).toBe(30)
+    expect(saveAutoLock(-1, store)).toBe(30)
     expect(saveAutoLock(7, store)).toBe(30)
     expect(saveAutoLock(Number.NaN, store)).toBe(30)
     expect(store.data.get(AUTO_LOCK_KEY)).toBe('30')
-    for (const bad of ['0', '7', '', 'never', '-5', '1e9']) expect(readAutoLock(memory({ [AUTO_LOCK_KEY]: bad }))).toBe(15)
+    for (const bad of ['7', '', 'never', '-5', '1e9']) expect(readAutoLock(memory({ [AUTO_LOCK_KEY]: bad }))).toBe(15)
   })
 
   it('falls back to the default when storage throws', () => {
@@ -72,5 +72,21 @@ describe('the chosen time drives the idle lock', () => {
     expect(onIdle).not.toHaveBeenCalled()
     tick(61 * 60_000)
     expect(onIdle).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('LOCK-01: "only when I close the app" and Protected\'s own lock', () => {
+  it('keeps 0 as "only when I close the app"', () => {
+    const store = memory()
+    expect(saveAutoLock(0, store)).toBe(0)
+    expect(readAutoLock(store)).toBe(0)
+  })
+  it('keeps Protected at 1, 5 or 15 minutes, 5 by default', () => {
+    const store = memory()
+    expect(readProtectedLock(store)).toBe(5)
+    expect(saveProtectedLock(15, store)).toBe(15)
+    expect(readProtectedLock(store)).toBe(15)
+    expect(saveProtectedLock(240, store)).toBe(15)
+    expect(readProtectedLock(memory({ [PROTECTED_LOCK_KEY]: '60' }))).toBe(5)
   })
 })
