@@ -1042,4 +1042,7 @@ export const vi: Record<MessageKey, string> = {
   'rem.snoozeNamed': "Nhắc lại {name} sau 1 giờ",
   'ed.attachFiles': "Chọn tệp",
   'ed.takePhoto': "Chụp ảnh",
+  'search.onlyIn': "Chỉ tìm trong {scope}, ở {book}.",
+  'search.everywhere': "Tìm khắp {book} ({n})",
+  'search.allNotebooks': "Tìm trong mọi sổ ghi chú ({n})",
 }

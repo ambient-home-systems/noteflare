@@ -1040,6 +1040,9 @@ export const en = {
   'rem.snoozeNamed': "Remind me about {name} again in 1 hour",
   'ed.attachFiles': "Choose files",
   'ed.takePhoto': "Take a photo",
+  'search.onlyIn': "Searching only in {scope}, in {book}.",
+  'search.everywhere': "Search everywhere in {book} ({n})",
+  'search.allNotebooks': "Search all notebooks ({n})",
 } as const
 
 export type MessageKey = keyof typeof en

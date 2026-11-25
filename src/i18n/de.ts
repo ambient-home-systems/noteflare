@@ -1042,4 +1042,7 @@ export const de: Record<MessageKey, string> = {
   'rem.snoozeNamed': "In 1 Stunde erneut an {name} erinnern",
   'ed.attachFiles': "Dateien auswählen",
   'ed.takePhoto': "Foto aufnehmen",
+  'search.onlyIn': "Suche nur in {scope}, in {book}.",
+  'search.everywhere': "Überall in {book} suchen ({n})",
+  'search.allNotebooks': "In allen Notizbüchern suchen ({n})",
 }

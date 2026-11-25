@@ -1,5 +1,5 @@
 import type { Note } from './noteModel'
-import { matcher, searchText } from './search'
+import { matcher, matchesTerms, searchTerms, searchText } from './search'
 
 export interface LibraryItem {
   /** Blob id of the attachment itself (lower case). */
@@ -97,15 +97,15 @@ export function filterLibrary(
   items: readonly LibraryItem[],
   filter: { query?: string; label?: string | null },
 ): LibraryItem[] {
-  const q = searchText((filter.query ?? '').trim())
+  const terms = searchTerms(filter.query ?? '')
   const label = filter.label
   const inNote = matcher(filter.query ?? '')
 
   return items.filter((item) => {
     const notes = label ? item.notes.filter((n) => n.labels.includes(label)) : item.notes
     if (!notes.length) return false
-    if (!q) return true
-    if (searchText(item.name).includes(q)) return true
+    if (!terms.length) return true
+    if (matchesTerms(searchText(item.name), terms)) return true
     return notes.some(inNote)
   })
 }

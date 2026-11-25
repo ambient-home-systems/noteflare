@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { emptyNote, type Note } from '../src/lib/noteModel'
 import { buildCategories } from '../src/lib/categories'
-import { haystack, matcher, searchText } from '../src/lib/search'
+import { haystack, matcher, searchTerms, searchText } from '../src/lib/search'
 
 const note = (fields: Partial<Note>): Note => ({ ...emptyNote(), version: 1, ...fields })
 
@@ -12,7 +12,7 @@ describe('searchText', () => {
     expect(searchText('Đà Nẵng')).toBe('da nang')
     expect(searchText('đường')).toBe('duong')
     expect(searchText('Crème brûlée à la française')).toBe('creme brulee a la francaise')
-    expect(searchText('Ärger über Größe')).toBe('arger uber große')
+    expect(searchText('Ärger über Größe')).toBe('arger uber grosse')
   })
 })
 
@@ -48,5 +48,45 @@ describe('matcher', () => {
     const n = note({ title: 'Café' })
     expect(haystack(n)).toBe(haystack(n))
     expect(haystack(n)).toContain('cafe')
+  })
+})
+
+describe('search words and phrases (SRCH-01)', () => {
+  it('folds the horn in ở, đ, ø, ß and white space', () => {
+    expect(searchText('Phở'.normalize('NFD'))).toBe('pho')
+    expect(searchText('Ørsted  Straße\tĐà')).toBe('orsted strasse da')
+  })
+
+  it('finds every word anywhere, in any order', () => {
+    const n = note({ title: 'Stock', body: 'Char the onion.\n\nSlice the ginger thinly.' })
+    expect(matcher('onion ginger')(n)).toBe(true)
+    expect(matcher('ginger onion')(n)).toBe(true)
+    expect(matcher('onion garlic')(n)).toBe(false)
+  })
+
+  it('keeps a quoted phrase together', () => {
+    const a = note({ body: 'Add fish sauce to taste' })
+    const b = note({ body: 'fish, then sauce' })
+    expect(matcher('"fish sauce"')(a)).toBe(true)
+    expect(matcher('"fish sauce"')(b)).toBe(false)
+    expect(matcher('fish sauce')(b)).toBe(true)
+    expect(searchTerms('"fish sauce" Phở "unclosed phrase')).toEqual(['fish sauce', 'pho', 'unclosed phrase'])
+  })
+
+  it('stays quick: 2 000 notes per keystroke well under 30 ms once folded', () => {
+    const words = 'onion ginger garlic fish sauce lime basil rice noodle broth beef chicken soup market school'.split(' ')
+    const notes = Array.from({ length: 2000 }, (_, i) =>
+      note({ title: `Note ${i}`, body: Array.from({ length: 120 }, (_, j) => words[(i * 7 + j * 3) % words.length]).join(' '), labels: ['family'] }),
+    )
+    // The first pass folds and caches each note's text, as the board does when it first searches.
+    notes.filter(matcher('warm'))
+    const times: number[] = []
+    for (const q of ['o', 'on', 'oni', 'onio', 'onion', 'onion g', 'onion gi', 'onion ginger', '"fish sauce"']) {
+      const start = performance.now()
+      notes.filter(matcher(q))
+      times.push(performance.now() - start)
+    }
+    // Generous: a shared CI machine can be slow, but this is ~1–3 ms on a laptop.
+    expect(Math.max(...times)).toBeLessThan(30)
   })
 })

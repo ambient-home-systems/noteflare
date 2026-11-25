@@ -15,7 +15,7 @@ import { useI18n } from '@/i18n'
 import { useTheme } from '@/hooks/useTheme'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { useInstallPrompt } from '@/lib/pwa'
-import { NoteCard, type ReorderHandlers } from './NoteCard'
+import { cardName, NoteCard, type ReorderHandlers } from './NoteCard'
 import { cardProps, MAX_REVEAL, stableHandlers, type BoardState, type CardHandlers } from '@/lib/cardProps'
 import { neighbourId, reorderPosition } from '@/lib/reorder'
 import { NoteEditor } from './NoteEditor'
@@ -420,6 +420,30 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     return groups.filter((g) => g.items.length)
   }, [appliedQuery, view.kind, scoped, scopedBookmarks, matches])
   const archiveHits = searchGroups.find((g) => g.place === 'archive')?.items.length ?? 0
+  // A folder or label narrows the search: say so, with a way to search the whole notebook (SRCH-01).
+  const narrowedBy = !appliedQuery.trim()
+    ? []
+    : [
+        ...(activeScope.kind === 'category' ? [cats.byId.get(activeScope.id)?.title ?? ''] : activeScope.kind === 'none' ? [t('cat.none')] : []),
+        ...(view.kind === 'label' ? [`#${view.label}`] : []),
+      ].filter(Boolean)
+  const widerHits = useMemo(
+    () => (narrowedBy.length ? store.notes.filter((n) => !n.trashedAt && !n.archived && matches(n)).length : 0),
+    [narrowedBy.length, store.notes, matches],
+  )
+  /** Search all notebooks: your notes and every shared notebook you're in, never Protected (SRCH-01). */
+  const [allBooks, setAllBooks] = useState(false)
+  const otherHits = useMemo(() => {
+    if (!appliedQuery.trim()) return []
+    const out: { note: Note; book: string }[] = []
+    const live = (n: Note) => isNote(n) && !n.trashedAt && !n.archived && matches(n)
+    if (!isOwn) for (const n of own.notes) if (live(n)) out.push({ note: n, book: t('sp.myNotes') })
+    for (const v of shared.spaces) {
+      if (v.id === notebookId) continue
+      for (const n of v.snapshot?.notes.values() ?? []) if (live(n)) out.push({ note: n, book: spaceName(v) })
+    }
+    return out
+  }, [appliedQuery, isOwn, own.notes, shared.spaces, notebookId, matches, t])
   /** Jump to another place's results, keeping the search. */
   const showGroup = (place: 'notes' | 'bookmarks' | 'archive') => {
     if (place === 'bookmarks') setBmFilter('all')
@@ -1850,6 +1874,21 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             {visible.length === 1 ? t('nb.resultOne') : t('nb.results', { n: visible.length })}
           </p>
         )}
+        {narrowedBy.length > 0 && view.kind !== 'bookmarks' && view.kind !== 'images' && (
+          <p className="-mt-3 mb-5 flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-sm text-muted-foreground">
+            <span>{t('search.onlyIn', { scope: narrowedBy.join(' › '), book: notebookName(notebookId) })}</span>
+            <button
+              type="button"
+              className="font-medium text-link underline-offset-4 hover:underline"
+              onClick={() => {
+                setScope({ kind: 'all' })
+                if (view.kind === 'label') go({ kind: 'notes' })
+              }}
+            >
+              {t('search.everywhere', { book: notebookName(notebookId), n: widerHits })}
+            </button>
+          </p>
+        )}
         </div>
 
         {store.loading || (store.decrypting && !visible.length && view.kind !== 'bookmarks' && view.kind !== 'images') ? (
@@ -1955,6 +1994,27 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
               )}
             </section>
           ))}
+        {!store.loading && otherHits.length > 0 && (
+          <section className="mb-8" aria-labelledby="all-books">
+            <h2 id="all-books" className="mb-3 px-1">
+              <button type="button" aria-expanded={allBooks} className="text-sm font-medium text-link underline-offset-4 hover:underline" onClick={() => setAllBooks((v) => !v)}>
+                {t('search.allNotebooks', { n: otherHits.length })} {allBooks ? '↑' : '→'}
+              </button>
+            </h2>
+            {allBooks && (
+              <ul className="grid gap-1">
+                {otherHits.slice(0, 50).map(({ note: n, book }) => (
+                  <li key={n.id}>
+                    <button type="button" className="flex w-full min-w-0 items-baseline gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-accent" onClick={() => openReminder(n.id)}>
+                      <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium">{book}</span>
+                      <span className="truncate text-sm font-medium">{cardName(n, t('card.untitled'))}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
       </main>
       </div>
 
