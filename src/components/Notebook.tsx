@@ -35,8 +35,8 @@ import { YourKeyDialog } from './YourKeyDialog'
 import { IdentityContext, useIdentitySetup } from '@/lib/identity'
 import { NoteMoveContext, personName, SpaceBoardContext, spaceName, useSpaces, useSpaceStore, type SpaceBoard } from '@/lib/spaces'
 import { exitSpace, SpaceDialog, SpaceIcon, SpaceMembersDialog, SpaceMenu, type SpaceDialogMode } from './SpaceDialogs'
-import { NotebookSidebar } from './SpaceNav'
-import { BinsNav, NavDrawer, PlacesNav, type Place } from './Sidebar'
+import { NotebookSwitcher } from './SpaceNav'
+import { BinsNav, LabelsNav, NavDrawer, PlacesNav, type Place } from './Sidebar'
 import { ProtectedBanner, ProtectedUnlockDialog } from './ProtectedDialogs'
 import { lockedProtectedPending, moveOnServer, PROTECTED, ProtectedBoardContext, protectedBackupRows, useProtected } from '@/lib/protected'
 import { api, ApiError } from '@/lib/api'
@@ -1031,7 +1031,6 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const categoryNav = {
     categories: cats,
     counts: catCounts,
-    allLabel: bookmarkView ? t('bm.allBookmarks') : undefined,
     scope: activeScope,
     // The trash and the images are one place for every category; Archive is a bin, like Trash.
     scopeApplies: view.kind !== 'archive' && view.kind !== 'trash' && view.kind !== 'images',
@@ -1069,16 +1068,31 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     if (p === 'bookmarks') setBmFilter('all')
     go({ kind: p })
   }
-  const sidebarContent = (
+  const canCreate = view.kind !== 'trash' && !readOnly
+  const newLabel = view.kind === 'bookmarks' ? t('bm.new') : t('nb.newNote')
+  /** Labels filter Notes: choosing one shows its notes, choosing it again all of them. */
+  const pickLabel = (l: string | null) => {
+    setDrawerOpen(false)
+    go(l ? { kind: 'label', label: l } : { kind: 'notes' })
+  }
+  // The same sidebar on wide screens and in the phone drawer: the notebook, then its places, folders,
+  // labels, and Archive and Trash. Wide screens also get a New button (the floating one stays).
+  const sidebarContent = (withNew: boolean) => (
     <>
+      {(shared.manager || protectedAvailable) && <NotebookSwitcher {...notebookNav} />}
+      {withNew && canCreate && (
+        <Button className="mb-4 w-full justify-start" onClick={() => newNote()}>
+          <Plus /> {newLabel}
+        </Button>
+      )}
       <PlacesNav
         active={place}
         counts={{ notes: counts.notes, bookmarks: counts.bookmarks, reminders: reminderCount, images: library.images.length + library.files.length }}
         show={{ reminders: reminderCount > 0, images: showLibrary }}
         onPlace={goPlace}
       />
-      {(shared.manager || protectedAvailable) && <NotebookSidebar {...notebookNav} />}
       <CategorySidebar {...categoryNav} />
+      <LabelsNav labels={scopedLabels} active={view.kind === 'label' ? view.label : null} onLabel={pickLabel} />
       <BinsNav active={place} counts={{ archive: counts.archive, trash: counts.trash }} onPlace={goPlace} />
     </>
   )
@@ -1318,12 +1332,29 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
               : t('nb.searchPlaceholder')
 
   const showLabelRow = (view.kind === 'notes' || view.kind === 'label') && scopedLabels.length > 0
-  // The page title: where you are, and the category it's narrowed to.
-  const placeTitle =
-    view.kind === 'label'
-      ? `#${view.label}`
-      : { notes: t('nb.notes'), bookmarks: t('bm.view'), reminders: t('rem.view'), images: t('nb.images'), archive: t('nb.archive'), trash: t('nb.trash') }[view.kind]
-  const scopeTitle = activeScope.kind === 'category' ? (cats.byId.get(activeScope.id)?.title ?? null) : activeScope.kind === 'none' ? t('cat.none') : null
+  /**
+   * The page title is where you are, as a breadcrumb: the place, the folder (after its parent), the
+   * label ("Notes › Work › #dev"). Choosing a part leaves what's narrower than it.
+   */
+  const placeTitle = { notes: t('nb.notes'), label: t('nb.notes'), bookmarks: t('bm.view'), reminders: t('rem.view'), images: t('nb.images'), archive: t('nb.archive'), trash: t('nb.trash') }[view.kind]
+  const crumbs: { label: string; onClick?: () => void }[] = []
+  {
+    const labelled = view.kind === 'label'
+    const toPlace = () =>
+      transition(() => {
+        setSelected(null)
+        setScopeState({ kind: 'all' })
+        if (labelled) setView({ kind: 'notes' })
+      })
+    const narrowed = activeScope.kind !== 'all' || labelled
+    crumbs.push({ label: placeTitle, onClick: narrowed ? toPlace : undefined })
+    if (activeScope.kind === 'category') {
+      const parent = cats.parentOf(activeScope.id)
+      if (parent) crumbs.push({ label: parent.title, onClick: () => setScope({ kind: 'category', id: parent.id }) })
+      crumbs.push({ label: cats.byId.get(activeScope.id)?.title ?? '', onClick: labelled ? () => go({ kind: 'notes' }) : undefined })
+    } else if (activeScope.kind === 'none') crumbs.push({ label: t('cat.none'), onClick: labelled ? () => go({ kind: 'notes' }) : undefined })
+    if (labelled) crumbs.push({ label: `#${view.label}` })
+  }
   // Keep the active filter chip in view when the row scrolls sideways (phones, many labels).
   useEffect(() => {
     const nav = navRef.current
@@ -1592,11 +1623,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           className="sticky hidden w-56 shrink-0 self-start overflow-y-auto overscroll-contain pt-6 pb-8 lg:block"
           style={{ top: headerHeight, maxHeight: `calc(100dvh - ${headerHeight}px)` }}
         >
-          {sidebarContent}
+          {sidebarContent(true)}
         </aside>
       )}
       <NavDrawer open={drawerOpen} onOpenChange={setDrawerOpen}>
-        {sidebarContent}
+        {sidebarContent(false)}
       </NavDrawer>
       {/* Room at the bottom so the last card scrolls clear of the New note button, and of the selection bar (two rows on phones). */}
       <main id="main" tabIndex={-1} className="min-w-0 flex-1 pt-6 pb-[calc(8.5rem+env(safe-area-inset-bottom))] outline-none">
@@ -1620,7 +1651,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           onUndo={(id) => void store.discardRejected(id)}
         />
         <div className="mb-4 flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1">
-          <PageTitle as={activeSpace || inProtected ? 'h2' : 'h1'} scope={scopeTitle} place={placeTitle} />
+          <PageTitle as={activeSpace || inProtected ? 'h2' : 'h1'} crumbs={crumbs} />
           {!selecting && !readOnly && view.kind !== 'trash' && view.kind !== 'images' && !store.loading && (view.kind === 'bookmarks' ? bookmarksShown.length > 0 : visible.length > 0) && (
             <div className="ml-auto flex gap-1">
               {view.kind === 'label' && (
@@ -1647,7 +1678,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           )}
         </div>
         {/* Labels filter Notes, under the page title; they scroll sideways. Places, notebooks and folders are in the sidebar. */}
-        {showLabelRow && (
+        {showLabelRow && !wide && (
           <nav aria-label={t('nb.filters')} className="mb-5 flex">
             <div
               ref={navRef}
@@ -1657,14 +1688,17 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
               }}
             >
               <ul className="flex w-max gap-2">
-                <Chip active={view.kind === 'notes'} quiet onClick={() => go({ kind: 'notes' })}>
-                  {t('nav.allLabels')}
-                </Chip>
-                {scopedLabels.map((l) => (
-                  <Chip key={l} active={view.kind === 'label' && view.label === l} onClick={() => go({ kind: 'label', label: l })} title={l}>
-                    <span className="block max-w-[14rem] truncate">#{l}</span>
-                  </Chip>
-                ))}
+                {scopedLabels.map((l) => {
+                  const on = view.kind === 'label' && view.label === l
+                  return (
+                    <Chip key={l} active={on} onClick={() => pickLabel(on ? null : l)} title={on ? t('nav.clearLabel', { l }) : l}>
+                      <span className="flex max-w-[14rem] items-center gap-1">
+                        <span className="truncate">#{l}</span>
+                        {on && <X aria-hidden className="size-3.5 shrink-0" />}
+                      </span>
+                    </Chip>
+                  )
+                })}
               </ul>
             </div>
           </nav>
@@ -2147,17 +2181,29 @@ function SpaceBanner({ space, me, onPeople, onRename, onExit }: { space: SpaceVi
   )
 }
 
-/** Where you are: the place, after the category it's narrowed to. */
-function PageTitle({ as: Tag, scope, place }: { as: 'h1' | 'h2'; scope: string | null; place: string }) {
+/** Where you are, as a breadcrumb ("Notes › Work › #dev"). Each part but the last leaves what's narrower than it. */
+function PageTitle({ as: Tag, crumbs }: { as: 'h1' | 'h2'; crumbs: { label: string; onClick?: () => void }[] }) {
   return (
-    <Tag className="flex min-w-0 items-baseline gap-1.5 px-1 text-xl font-semibold tracking-tight">
-      {scope && (
-        <>
-          <span className="min-w-0 truncate font-normal text-muted-foreground">{scope}</span>
-          <span aria-hidden className="font-normal text-muted-foreground/60">/</span>
-        </>
-      )}
-      <span className="min-w-0 truncate">{place}</span>
+    <Tag className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 px-1 text-xl font-semibold tracking-tight">
+      {crumbs.map((c, i) => {
+        const last = i === crumbs.length - 1
+        return (
+          <span key={i} className={cn('flex min-w-0 items-baseline gap-1.5', !last && 'font-normal')}>
+            {c.onClick && !last ? (
+              <button type="button" onClick={c.onClick} className="min-w-0 truncate rounded text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+                {c.label}
+              </button>
+            ) : (
+              <span className={cn('min-w-0 truncate', !last && 'text-muted-foreground')}>{c.label}</span>
+            )}
+            {!last && (
+              <span aria-hidden className="text-muted-foreground/60">
+                ›
+              </span>
+            )}
+          </span>
+        )
+      })}
     </Tag>
   )
 }

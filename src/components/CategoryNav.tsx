@@ -1,5 +1,5 @@
 import { Fragment, useState, type DragEvent, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Ellipsis, FolderPlus, Inbox, Layers, Pencil, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Ellipsis, FolderPlus, Inbox, Pencil, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -21,8 +21,6 @@ export interface CategoryNavProps {
   categories: Categories
   /** What the view lists in each category (a parent counts its subcategories'), and in none. */
   counts: { byId: Map<string, number>; none: number; all: number }
-  /** Names the "everything" row when the view isn't notes ("All bookmarks"). */
-  allLabel?: string
   scope: Scope
   /** Whether the category narrows the place you're in; where it doesn't (Archive, Trash, Images) no row is marked. */
   scopeApplies?: boolean
@@ -45,7 +43,7 @@ const CATEGORY_DRAG_TYPE = 'application/x-noteflare-category'
 const sameScope = (a: Scope, b: Scope) => a.kind === b.kind && (a.kind !== 'category' || a.id === (b as { id: string }).id)
 
 /** The categories of the notebook that's open, in the sidebar (and the drawer on phones). */
-export function CategorySidebar({ categories, counts, allLabel, scope, scopeApplies = true, onScope, onNew, onEdit, onDelete, readOnly, onDropNote, onReorder, onMove }: CategoryNavProps) {
+export function CategorySidebar({ categories, counts, scope, scopeApplies = true, onScope, onNew, onEdit, onDelete, readOnly, onDropNote, onReorder, onMove }: CategoryNavProps) {
   const { t } = useI18n()
   /** The row a card (or a category) is being dragged over. */
   const [dropOn, setDropOn] = useState<string | null>(null)
@@ -107,7 +105,8 @@ export function CategorySidebar({ categories, counts, allLabel, scope, scopeAppl
       <li className={cn('group/row relative flex items-center', dragging === keyOf(target) && 'opacity-50')} {...dropProps(target)} {...dragProps(target)}>
         <button
           type="button"
-          onClick={() => onScope(target)}
+          // The place itself is "everything": choosing the folder you're in again leaves it.
+          onClick={() => onScope(mark ? { kind: 'all' } : target)}
           aria-current={rowMarkAria(mark)}
           className={cn(
             'relative flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg pr-9 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:h-11',
@@ -141,16 +140,6 @@ export function CategorySidebar({ categories, counts, allLabel, scope, scopeAppl
         )}
       </div>
       <ul className="grid gap-0.5">
-        {/* "All" only means something once there's a folder to leave; its count is the place's, already in the sidebar. */}
-        {categories.tree.length > 0 &&
-          row(
-            { kind: 'all' },
-            <>
-              <span className="grid size-6 place-items-center [&_svg]:size-4"><Layers /></span>
-              <span className="truncate">{allLabel ?? t('cat.all')}</span>
-            </>,
-            0,
-          )}
         {categories.tree.map((node) => (
           <Fragment key={node.category.id}>
             {row(

@@ -324,7 +324,6 @@ export const en = {
   'sp.namePlaceholder': "Family, Trip planning, Team…",
   'sp.create': "Create",
   'sp.untitled': "Shared notebook",
-  'sp.emptyHint': "Share a notebook with someone",
   'sp.viewOnly': "View only",
   'sp.readOnly': "You can view this notebook, not change it.",
   'sp.saveFailed': "A change to a shared notebook wasn't accepted. It's kept on this device.",
@@ -400,7 +399,6 @@ export const en = {
   'nav.places': "Places",
   'nav.bins': "Archive and trash",
   'nav.drawer': 'Places, notebooks and folders',
-  'nav.allLabels': "All",
   'menu.data': "Your data",
   'menu.security': "Security",
   'menu.app': "App",
@@ -692,7 +690,6 @@ export const en = {
   'rem.open': 'Open',
   'rem.untitled': 'Untitled note',
   'cat.title': 'Folders',
-  'cat.all': "All notes",
   'cat.none': 'No folder',
   'cat.new': 'New folder',
   'cat.newSub': 'New subfolder',
@@ -736,7 +733,6 @@ export const en = {
   'cat.icons.idea': "Ideas",
   'cat.icons.shopping': "Shopping",
   'cat.icons.camera': "Photos",
-  'bm.allBookmarks': "All bookmarks",
   'bm.view': "Bookmarks",
   'bm.new': "New bookmark",
   'bm.edit': "Edit bookmark",
@@ -953,6 +949,11 @@ export const en = {
   'start.setUp': "Set up",
   'set.hours': "{n} hours",
   'unlock.or': "or",
+  'nav.labels': "Labels",
+  'nav.clearLabel': "Show all notes, not only #{l}",
+  'sp.switchLabel': "Notebook: {name}. Switch notebook",
+  'sp.peopleIn': "People in {name}",
+  'sp.renameNamed': "Rename {name}",
 } as const
 
 export type MessageKey = keyof typeof en
