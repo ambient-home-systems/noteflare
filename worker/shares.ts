@@ -92,6 +92,9 @@ const STRINGS = {
     bad: "This note couldn't be decrypted. Check that you copied the whole link.",
     net: "Couldn't load the note. Try again in a moment.",
     foot: 'Shared from NoteFlare. Decrypted in your browser; the server only stores ciphertext.',
+    image: "Image not shared",
+    imagesOne: "1 image not included in this link.",
+    imagesMany: "{n} images not included in this link.",
   },
   vi: {
     title: 'Ghi chú được chia sẻ',
@@ -101,6 +104,9 @@ const STRINGS = {
     bad: 'Không giải mã được ghi chú. Hãy kiểm tra bạn đã sao chép đủ cả liên kết.',
     net: 'Không tải được ghi chú. Thử lại sau giây lát.',
     foot: 'Chia sẻ từ NoteFlare. Giải mã ngay trong trình duyệt của bạn; máy chủ chỉ lưu ciphertext.',
+    image: "Hình ảnh không được chia sẻ",
+    imagesOne: "1 hình ảnh không có trong liên kết này.",
+    imagesMany: "{n} hình ảnh không có trong liên kết này.",
   },
   es: {
     title: 'Nota compartida',
@@ -110,6 +116,9 @@ const STRINGS = {
     bad: 'No se pudo descifrar esta nota. Comprueba que copiaste el enlace completo.',
     net: 'No se pudo cargar la nota. Inténtalo de nuevo en un momento.',
     foot: 'Compartida desde NoteFlare. Se descifra en tu navegador; el servidor solo guarda texto cifrado.',
+    image: "Imagen no compartida",
+    imagesOne: "1 imagen no incluida en este enlace.",
+    imagesMany: "{n} imágenes no incluidas en este enlace.",
   },
   fr: {
     title: 'Note partagée',
@@ -119,6 +128,9 @@ const STRINGS = {
     bad: 'Impossible de déchiffrer cette note. Vérifiez que vous avez copié le lien en entier.',
     net: 'Impossible de charger la note. Réessayez dans un instant.',
     foot: 'Partagée depuis NoteFlare. Déchiffrée dans votre navigateur ; le serveur ne stocke que du texte chiffré.',
+    image: "Image non partagée",
+    imagesOne: "1 image non incluse dans ce lien.",
+    imagesMany: "{n} images non incluses dans ce lien.",
   },
   de: {
     title: 'Geteilte Notiz',
@@ -128,6 +140,9 @@ const STRINGS = {
     bad: 'Diese Notiz ließ sich nicht entschlüsseln. Prüfe, ob du den ganzen Link kopiert hast.',
     net: 'Die Notiz konnte nicht geladen werden. Versuche es gleich noch einmal.',
     foot: 'Geteilt aus NoteFlare. Entschlüsselt in deinem Browser; der Server speichert nur Chiffretext.',
+    image: "Bild nicht geteilt",
+    imagesOne: "1 Bild ist in diesem Link nicht enthalten.",
+    imagesMany: "{n} Bilder sind in diesem Link nicht enthalten.",
   },
   pt: {
     title: 'Nota compartilhada',
@@ -137,6 +152,9 @@ const STRINGS = {
     bad: 'Não foi possível descriptografar esta nota. Verifique se você copiou o link inteiro.',
     net: 'Não foi possível carregar a nota. Tente de novo em instantes.',
     foot: 'Compartilhada pelo NoteFlare. Descriptografada no seu navegador; o servidor só guarda texto cifrado.',
+    image: "Imagem não compartilhada",
+    imagesOne: "1 imagem não incluída neste link.",
+    imagesMany: "{n} imagens não incluídas neste link.",
   },
 }
 
@@ -166,13 +184,12 @@ export function sharePage(nonce: string): string {
   .md > :first-child { margin-top: 0; }
   .md > :last-child { margin-bottom: 0; }
   .md p, .md ul, .md ol, .md pre, .md blockquote, .md .table { margin: 0 0 0.75em; }
-  .md h2, .md h3, .md h4, .md h5, .md h6 { line-height: 1.3; margin: 1.1em 0 0.4em; }
-  .md h2 { font-size: 1.3rem; } .md h3 { font-size: 1.15rem; } .md h4, .md h5, .md h6 { font-size: 1rem; }
+  .md h2, .md h3, .md h4 { line-height: 1.3; margin: 1.1em 0 0.4em; }
+  .md h2 { font-size: 1.3rem; } .md h3 { font-size: 1.15rem; } .md h4 { font-size: 1rem; }
   .md ul, .md ol { padding-left: 1.4em; }
   .md li + li { margin-top: 0.15em; }
   .md li > ul, .md li > ol { margin: 0.15em 0 0; }
   .md li.task { list-style: none; margin-left: -1.4em; }
-  .md li.task input { margin: 0 0.4em 0 0; vertical-align: -0.1em; accent-color: #f6821f; }
   .md a { color: var(--link); text-underline-offset: 2px; }
   .md code { font: 0.875em/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; background: var(--code); border-radius: 4px; padding: 0.1em 0.3em; }
   .md pre { background: var(--code); border-radius: 8px; padding: 0.75em 1em; overflow-x: auto; }
@@ -184,7 +201,8 @@ export function sharePage(nonce: string): string {
   .md th, .md td { border: 1px solid var(--line); padding: 0.35em 0.7em; text-align: left; vertical-align: top; }
   .md th { background: var(--code); font-weight: 600; }
   .md .align-center { text-align: center; } .md .align-right { text-align: right; }
-  .md .img { color: var(--muted); }
+  .md .img { color: var(--muted); font-style: italic; }
+  .md p.img { margin-top: 1em; font-size: 0.9rem; }
   #status { color: var(--muted); }
   footer { color: var(--muted); font-size: 0.85rem; margin-top: 20px; text-align: center; }
 </style>
@@ -225,7 +243,7 @@ export function sharePage(nonce: string): string {
     const body = typeof note.body === 'string' ? note.body : '';
     let formatted = false;
     if (typeof window.noteflareMarkdown === 'function') {
-      try { $('body').replaceChildren(window.noteflareMarkdown(body)); $('body').className = 'md'; formatted = true; } catch {}
+      try { $('body').replaceChildren(window.noteflareMarkdown(body, { image: t.image, imagesOne: t.imagesOne, imagesMany: t.imagesMany })); $('body').className = 'md'; formatted = true; } catch {}
     }
     if (!formatted) $('body').textContent = body;
     $('status').remove();
