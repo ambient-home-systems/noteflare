@@ -69,8 +69,22 @@ import { isBookmark, isCategory, isFiled, isNote } from '@/lib/kinds'
 import { copyBookmarkFiles, hasBookmarkFiles } from '@/lib/bookmarkSave'
 import { keepUsedAttachments } from '@/lib/keepAttachments'
 import { useReminderAlerts, withReminders } from '@/lib/reminders'
+import { historyMode, pageTitle, parseRoute, PROTECTED_SEGMENT, routePath, stripBase, type Route, type SettingsTab } from '@/lib/router'
 
 type View = { kind: 'notes' } | { kind: 'archive' } | { kind: 'trash' } | { kind: 'label'; label: string } | { kind: 'images' } | { kind: 'reminders' } | { kind: 'bookmarks' }
+
+/** Where an address puts the board (src/lib/router.ts). */
+const viewOf = (r: Route | null): View =>
+  !r ? { kind: 'notes' } : r.label && r.place === 'notes' ? { kind: 'label', label: r.label } : { kind: r.place === 'media' ? 'images' : r.place }
+const scopeOf = (r: Route | null): Scope =>
+  r?.category === 'none' ? { kind: 'none' } : r?.category ? { kind: 'category', id: r.category } : { kind: 'all' }
+/** Settings' sections, by the name the address uses. */
+const SECTION_OF: Record<SettingsTab, SettingsSection> = { general: 'app', security: 'security', people: 'people', data: 'data', advanced: 'app' }
+const TAB_OF: Record<SettingsSection, SettingsTab> = { app: 'general', security: 'security', people: 'people', data: 'data' }
+/** What a history entry of ours remembers: the address below it (Back closes what it opened), and an open drawer. */
+type NavState = { under?: string; drawer?: boolean } | null
+const BASE = import.meta.env.BASE_URL
+const here = () => location.pathname + location.search
 
 const byPosition = (a: Note, b: Note) => b.position - a.position
 const sameView = (a: View, b: View) => a.kind === b.kind && (a.kind !== 'label' || a.label === (b as typeof a).label)
@@ -96,6 +110,8 @@ function readLayout(): Layout {
 
 export function Notebook({ dek }: { dek: CryptoKey }) {
   const { t } = useI18n()
+  // The address the notebook was opened at (also after unlocking): the board starts there.
+  const [initialRoute] = useState(() => parseRoute(stripBase(location.pathname, BASE), location.search))
   const { email, lock, signOut, attachments, maxUploadBytes, passkeySupport, passkeys, autoLock, setAutoLock, admin, peopleManaged } = useVault()
   // Decrypted images live only while the notebook is unlocked.
   useEffect(() => clearAttachments, [dek])
@@ -114,8 +130,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const [unlockOpen, setUnlockOpen] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const { theme, setTheme } = useTheme()
-  const [view, setView] = useState<View>({ kind: 'notes' })
-  const [query, setQuery] = useState('')
+  const [view, setView] = useState<View>(() => viewOf(initialRoute))
+  const [query, setQuery] = useState(initialRoute?.query ?? '')
   const [editing, setEditing] = useState<Note | null>(null)
   // Select mode: the ids picked so far; null when the board is in its normal mode.
   const [selected, setSelected] = useState<ReadonlySet<string> | null>(null)
@@ -125,8 +141,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const [focusId, setFocusId] = useState<string | null>(null)
   const [pwOpen, setPwOpen] = useState(false)
   const [rcOpen, setRcOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>('security')
+  const [settingsOpen, setSettingsOpen] = useState(!!initialRoute?.settings)
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>(initialRoute?.settings ? SECTION_OF[initialRoute.settings] : 'security')
   const [pkOpen, setPkOpen] = useState(false)
   const [intOpen, setIntOpen] = useState(false)
   const [backupOpen, setBackupOpen] = useState(false)
@@ -141,7 +157,9 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   // The notebook the board shows: your own notes (null), Protected, or a shared notebook.
   const shared = useSpaces(identity, email)
   spaceLive.current = shared.onLive
-  const [spaceId, setSpaceId] = useState<string | null>(null)
+  const [spaceId, setSpaceId] = useState<string | null>(() =>
+    initialRoute?.notebook && initialRoute.notebook !== PROTECTED_SEGMENT ? initialRoute.notebook : null,
+  )
   const activeSpace = (spaceId && spaceId !== PROTECTED && shared.spaces.find((v) => v.id === spaceId && v.meta)) || null
   const inProtected = spaceId === PROTECTED && prot.isOpen
   const isOwn = !activeSpace && !inProtected
@@ -169,17 +187,18 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const [membersOf, setMembersOf] = useState<string | null>(null)
   const [layout, setLayoutState] = useState<Layout>(readLayout)
   // What part of the notebook shows: everything, one category (with its subcategories), or uncategorized.
-  const [scope, setScopeState] = useState<Scope>({ kind: 'all' })
+  const [scope, setScopeState] = useState<Scope>(() => scopeOf(initialRoute))
   // Wide screens show the sidebar (places, notebooks, categories) unless hidden; phones open it as a drawer.
   const [sidebar, setSidebarState] = useState(readSidebar)
   const [catDialog, setCatDialog] = useState<CategoryDialogMode>(null)
   const [bmDialog, setBmDialog] = useState<BookmarkDialogMode>(null)
-  const [bmFilter, setBmFilter] = useState<BookmarkFilter>('all')
+  const [bmFilter, setBmFilter] = useState<BookmarkFilter>(initialRoute?.filter ?? 'all')
+  const [mediaTab, setMediaTab] = useState<'images' | 'files'>(initialRoute?.files ? 'files' : 'images')
   const [captureOpen, setCaptureOpen] = useState(false)
   const headerRef = useRef<HTMLElement>(null)
   const [headerHeight, setHeaderHeight] = useState(0)
   // The grid follows the search box after a short pause, so results glide into place instead of flickering per keystroke.
-  const [appliedQuery, setAppliedQuery] = useState('')
+  const [appliedQuery, setAppliedQuery] = useState(initialRoute?.query ?? '')
   const updates = useUpdates()
   const [revealing, setRevealing] = useState(() => !prefersReducedMotion())
   const searchRef = useRef<HTMLInputElement>(null)
@@ -551,6 +570,13 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     setUnlockOpen(false)
     prot.open()
     enterNotebook(PROTECTED)
+    // Reached from an address in Protected: its place, and the note it names, now that it's open.
+    const r = pendingRoute.current
+    pendingRoute.current = null
+    if (r) {
+      applyBoard(r)
+      if (r.note) pendingNote.current = { notebook: PROTECTED, id: r.note }
+    }
   }
   // Protected locked itself (idle, or a while in the background): back to your notes.
   useEffect(() => {
@@ -568,13 +594,15 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const departing = useRef<string | null>(null)
   const lastName = useRef('')
   if (activeName) lastName.current = activeName
+  // A notebook named by the address that isn't yours to open (left, deleted, or a mistyped link) does the same.
+  const spacesKnown = shared.loaded || identity.status === 'unavailable'
   useEffect(() => {
-    if (!spaceId || spaceId === PROTECTED || !shared.manager || shared.spaces.some((v) => v.id === spaceId)) return
+    if (!spaceId || spaceId === PROTECTED || !spacesKnown || shared.spaces.some((v) => v.id === spaceId)) return
     setSpaceId(null)
     setEditing(null)
-    if (departing.current !== spaceId) toast(t('sp.gone', { name: lastName.current }))
+    if (departing.current !== spaceId) toast(lastName.current ? t('sp.gone', { name: lastName.current }) : t('route.missingNotebook'))
     departing.current = null
-  }, [spaceId, shared.spaces, shared.manager, t])
+  }, [spaceId, shared.spaces, spacesKnown, t])
 
   const moveError = (err: unknown) =>
     err instanceof ApiError
@@ -1105,6 +1133,151 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
   }
 
+  // ------------------------------------------------------------ the address (src/lib/router.ts)
+
+  // Where the board is, as an address. Nothing typed or chosen inside Protected goes into the
+  // browser's history: no search, label or folder there.
+  const routeNotebook = inProtected ? PROTECTED_SEGMENT : spaceId && spaceId !== PROTECTED ? spaceId : null
+  const route: Route = {
+    notebook: routeNotebook,
+    place: view.kind === 'label' ? 'notes' : view.kind === 'images' ? 'media' : view.kind,
+    ...(!inProtected && view.kind === 'label' && { label: view.label }),
+    ...(!inProtected && scope.kind === 'category' && { category: scope.id }),
+    ...(!inProtected && scope.kind === 'none' && { category: 'none' }),
+    ...(!inProtected && query.trim() && { query }),
+    ...(view.kind === 'images' && mediaTab === 'files' && { files: true }),
+    ...(view.kind === 'bookmarks' && bmFilter !== 'all' && { filter: bmFilter }),
+    ...(editing && { note: editing.id }),
+    ...(settingsOpen && { settings: TAB_OF[settingsSection] }),
+  }
+  const routeUrl = BASE.slice(0, -1) + routePath(route)
+  const lastRoute = useRef<Route | null>(null)
+  /**
+   * Keep the address in step with the board. A new place, notebook, folder, label, open note or Settings
+   * is a new history entry; typing a search changes the entry you're on. Closing what an entry opened
+   * (a note, Settings, the drawer) goes back to the entry below it, so Back doesn't open it again.
+   */
+  useEffect(() => {
+    const hs = history.state as NavState
+    const at = here()
+    // The phone drawer is an entry of its own at the same address, so Back closes it.
+    if (drawerOpen && !hs?.drawer) {
+      if (routeUrl !== at) history.replaceState(hs, '', routeUrl)
+      lastRoute.current = route
+      return history.pushState({ drawer: true, under: routeUrl }, '', routeUrl)
+    }
+    if (!drawerOpen && hs?.drawer) {
+      lastRoute.current = route
+      // Closed by itself: back to the entry below. Closed by choosing a place: that place takes its entry.
+      if (routeUrl === hs.under) return history.back()
+      return history.replaceState({ under: hs.under }, '', routeUrl)
+    }
+    const from = lastRoute.current
+    lastRoute.current = route
+    if (routeUrl === at) return
+    const mode = historyMode(from, route)
+    const closing = !!from && ((!!from.settings && !route.settings) || (!!from.note && !route.note && !route.settings))
+    if ((closing || mode === 'push') && hs?.under === routeUrl) return history.back()
+    if (closing || mode !== 'push') return history.replaceState(hs, '', routeUrl)
+    history.pushState({ under: at }, '', routeUrl)
+  }, [routeUrl, drawerOpen]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // An address that isn't the app's (a typo, an old link) shows Notes, and says so.
+  useEffect(() => {
+    if (!initialRoute && stripBase(location.pathname, BASE) !== '/') toast(t('route.unknown'))
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The tab's title: the place, never a note's title or a label's name.
+  const titlePlace = { notes: t('nb.notes'), label: t('nb.notes'), bookmarks: t('bm.view'), reminders: t('rem.view'), images: t('nb.images'), archive: t('nb.archive'), trash: t('nb.trash') }[view.kind]
+  useEffect(() => {
+    document.title = pageTitle(settingsOpen ? t('set.title') : titlePlace)
+    return () => void (document.title = 'NoteFlare')
+  }, [titlePlace, settingsOpen, t])
+
+  /**
+   * Back and Forward: show what the entry's address says. Closing the editor this way keeps its newest
+   * text (editorDraft). Protected asks who you are before showing anything.
+   */
+  const popRef = useRef<() => void>(() => {})
+  popRef.current = () => {
+    const hs = history.state as NavState
+    if (drawerOpen && !hs?.drawer) setDrawerOpen(false)
+    const r = parseRoute(stripBase(location.pathname, BASE), location.search) ?? { notebook: null, place: 'notes' }
+    lastRoute.current = r
+    if (r.settings) {
+      setSettingsSection(SECTION_OF[r.settings])
+      return setSettingsOpen(true)
+    }
+    setSettingsOpen(false)
+    const nb = r.notebook === PROTECTED_SEGMENT ? PROTECTED : r.notebook
+    if (nb !== notebookId) {
+      if (nb === PROTECTED && !prot.isOpen) {
+        pendingRoute.current = r
+        return setUnlockOpen(true)
+      }
+      if (inProtected) prot.lock()
+      setSelected(null)
+      setEditing(null)
+      setSpaceId(nb)
+    }
+    applyBoard(r)
+    if (!r.note) {
+      if (editing) closeEditor(editorDraft.current ?? editing)
+    } else if (editing?.id !== r.note) {
+      const n = store.byId.get(r.note)
+      if (n && !isBookmark(n)) setEditing(n)
+    }
+  }
+  useEffect(() => {
+    const onPop = () => popRef.current()
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+  /** The place, folder, label, search and tabs an address names. */
+  const applyBoard = (r: Route) => {
+    setView(viewOf(r))
+    setScopeState(scopeOf(r))
+    setQuery(r.query ?? '')
+    setAppliedQuery(r.query ?? '')
+    setBmFilter(r.filter ?? 'all')
+    setMediaTab(r.files ? 'files' : 'images')
+  }
+
+  // An address in Protected (opened, reloaded, or reached with Back): ask first, show nothing before.
+  const pendingRoute = useRef<Route | null>(initialRoute?.notebook === PROTECTED_SEGMENT ? initialRoute : null)
+  useEffect(() => {
+    if (pendingRoute.current && protectedAvailable) setUnlockOpen(true)
+    else pendingRoute.current = null
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // Asked and declined: nothing from Protected stays in the address.
+  useEffect(() => {
+    if (!unlockOpen && !prot.isOpen) pendingRoute.current = null
+  }, [unlockOpen, prot.isOpen])
+
+  // A note named by the address opens once its notebook has loaded; one that's gone says so.
+  const pendingNote = useRef<{ notebook: string | null; id: string } | null>(
+    initialRoute?.note ? { notebook: initialRoute.notebook === PROTECTED_SEGMENT ? PROTECTED : initialRoute.notebook, id: initialRoute.note } : null,
+  )
+  useEffect(() => {
+    const want = pendingNote.current
+    if (!want) return
+    // Wait for that notebook's notes: yours, Protected once it's open, or the shared one once it's here.
+    if (want.notebook !== notebookId || store.loading) return
+    if (want.notebook && want.notebook !== PROTECTED && !activeSpace) return
+    pendingNote.current = null
+    const n = store.byId.get(want.id)
+    if (n && !isBookmark(n) && !isCategory(n)) setEditing(n)
+    else toast(t('route.missingNote'))
+  }, [store.loading, store.byId, notebookId, activeSpace]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A folder that's gone (deleted, or never in this notebook): the whole place instead, and say so.
+  useEffect(() => {
+    if (store.loading || scope.kind !== 'category' || cats.byId.get(scope.id)) return
+    if (spaceId && spaceId !== PROTECTED && !activeSpace) return
+    setScopeState({ kind: 'all' })
+    toast(t('route.missingFolder'))
+  }, [store.loading, scope, cats, spaceId, activeSpace]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const showLabelRow = (view.kind === 'notes' || view.kind === 'label') && scopedLabels.length > 0
   // The page title: where you are, and the category it's narrowed to.
   const placeTitle =
@@ -1495,7 +1668,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             selection={selecting ? { selected: selected!, onSelect: toggleSelected } : undefined}
           />
         ) : view.kind === 'images' ? (
-          <ImageLibrary library={library} query={appliedQuery} onOpenNote={openFromLibrary} />
+          <ImageLibrary library={library} query={appliedQuery} onOpenNote={openFromLibrary} tab={mediaTab} onTab={setMediaTab} />
         ) : !visible.length ? (
           <Empty
             view={view}

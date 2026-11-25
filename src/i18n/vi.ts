@@ -937,4 +937,8 @@ export const vi: Record<MessageKey, string> = {
   'common.retry': "Thử lại",
   'ed.crashed': "Đã xảy ra lỗi với ghi chú này. Nội dung của bạn đã được lưu.",
   'ed.reopen': "Mở lại",
+  'route.unknown': "Trang đó không tồn tại, đây là ghi chú của bạn.",
+  'route.missingNote': "Ghi chú đó không còn ở đây. Có thể nó đã bị xoá.",
+  'route.missingFolder': "Thư mục đó không còn nữa, đây là tất cả.",
+  'route.missingNotebook': "Bạn không mở được sổ đó, đây là ghi chú của bạn.",
 }

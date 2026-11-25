@@ -935,6 +935,10 @@ export const en = {
   'common.retry': "Try again",
   'ed.crashed': "Something went wrong with this note. Your text was saved.",
   'ed.reopen': "Reopen",
+  'route.unknown': "That page doesn't exist, so here are your notes.",
+  'route.missingNote': "That note isn't here any more. It may have been deleted.",
+  'route.missingFolder': "That folder isn't here any more, so here's everything.",
+  'route.missingNotebook': "That notebook isn't one you can open, so here are your notes.",
 } as const
 
 export type MessageKey = keyof typeof en

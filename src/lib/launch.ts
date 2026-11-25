@@ -1,3 +1,5 @@
+import { LAUNCH_PARAMS, withoutLaunchParams } from './router'
+
 /**
  * How NoteFlare was opened, beyond a plain visit:
  *
@@ -61,7 +63,8 @@ export function parseLaunchURL(href: string): LaunchAction | null {
 
 function fromURL(href: string) {
   const u = new URL(href, location.origin)
-  if (!u.search || (u.search === lastSearch && Date.now() - lastAt < 5000)) return
+  if (!LAUNCH_PARAMS.some((k) => u.searchParams.has(k))) return
+  if (u.search === lastSearch && Date.now() - lastAt < 5000) return
   lastSearch = u.search
   lastAt = Date.now()
   const action = parseLaunchURL(u.href)
@@ -70,8 +73,9 @@ function fromURL(href: string) {
 
 export function setupLaunch() {
   fromURL(location.href)
-  // Keep the address clean so a reload doesn't repeat the launch.
-  if (location.search) history.replaceState(null, '', location.pathname + location.hash)
+  // Keep the address clean so a reload doesn't repeat the launch. The app's own parameters
+  // (a folder, a label, a search: src/lib/router.ts) stay.
+  if (location.search) history.replaceState(null, '', location.pathname + withoutLaunchParams(location.search) + location.hash)
 
   const queue = (window as { launchQueue?: LaunchQueue }).launchQueue
   queue?.setConsumer(async (params) => {

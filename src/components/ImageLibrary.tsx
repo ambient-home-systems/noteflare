@@ -192,13 +192,17 @@ export function ImageLibrary({
   library,
   query,
   onOpenNote,
+  tab,
+  onTab,
 }: {
   library: Library
   query: string
   onOpenNote: (noteId: string) => void
+  /** Images or Files: part of the address (?tab=files), so the notebook holds it. */
+  tab: 'images' | 'files'
+  onTab: (tab: 'images' | 'files') => void
 }) {
   const { t } = useI18n()
-  const [tab, setTab] = useState<'images' | 'files'>('images')
   const [label, setLabel] = useState<string | null>(null)
   const [openId, setOpenId] = useState<string | null>(null)
 
@@ -228,7 +232,7 @@ export function ImageLibrary({
             label={t('lib.tabs')}
             value={tab}
             onChange={(v) => {
-              setTab(v)
+              onTab(v)
               setOpenId(null)
             }}
             options={[

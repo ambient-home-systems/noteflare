@@ -937,4 +937,8 @@ export const de: Record<MessageKey, string> = {
   'common.retry': "Noch einmal versuchen",
   'ed.crashed': "Bei dieser Notiz ist etwas schiefgelaufen. Dein Text wurde gespeichert.",
   'ed.reopen': "Wieder öffnen",
+  'route.unknown': "Diese Seite gibt es nicht, darum siehst du deine Notizen.",
+  'route.missingNote': "Diese Notiz ist nicht mehr da. Vielleicht wurde sie gelöscht.",
+  'route.missingFolder': "Diesen Ordner gibt es nicht mehr, darum siehst du alles.",
+  'route.missingNotebook': "Dieses Notizbuch kannst du nicht öffnen, darum siehst du deine Notizen.",
 }
