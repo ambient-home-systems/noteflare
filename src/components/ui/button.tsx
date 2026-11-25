@@ -20,11 +20,11 @@ const buttonVariants = cva(
       },
       size: {
         default: 'h-9 px-4 py-2 [@media(pointer:coarse)]:h-11',
-        sm: 'h-8 rounded-md gap-1.5 px-3 [@media(pointer:coarse)]:h-10',
+        sm: 'h-8 rounded-md gap-1.5 px-3 [@media(pointer:coarse)]:h-11',
         lg: 'h-11 rounded-md px-6 text-base',
-        // Touch screens get at least 40px targets.
+        // Touch screens get 44px targets.
         icon: 'size-9 [@media(pointer:coarse)]:size-11',
-        'icon-sm': 'size-8 [@media(pointer:coarse)]:size-10',
+        'icon-sm': 'size-8 [@media(pointer:coarse)]:size-11',
       },
     },
     defaultVariants: { variant: 'default', size: 'default' },

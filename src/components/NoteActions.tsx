@@ -1,14 +1,16 @@
 import { useState, type ReactNode } from 'react'
-import { Archive, ArchiveRestore, BookUp, Copy, Ellipsis, Lock, Pin, RotateCcw, Share2, StickyNote, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, BellPlus, BookUp, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, Lock, Pin, PinOff, RotateCcw, Share2, StickyNote, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useI18n } from '@/i18n'
+import { NOTE_COLORS } from '@/lib/crypto'
 import type { Note, NotePatch } from '@/lib/notes'
 import { useNoteMove, useReadOnly } from '@/lib/spaces'
 import { PROTECTED, useInProtected } from '@/lib/protected'
 import { ColorPicker } from './ColorPicker'
-import { ReminderMenu } from './ReminderMenu'
+import { colorVar } from './noteColors'
+import { ReminderMenu, ReminderOptions } from './ReminderMenu'
 import { ShareDialog } from './ShareDialog'
 import { SpaceIcon } from './SpaceDialogs'
 
@@ -17,8 +19,12 @@ interface Props {
   onChange: (patch: NotePatch) => void
   onDeleteForever: () => void
   onCopy: () => void
-  /** The editor on a phone: color and reminder stay as buttons, the rest go in a ⋯ menu so the toolbar fits. */
-  compact?: boolean
+  /**
+   * 'card' (default): a card on a screen with a pointer, every action an icon, shown on hover or focus.
+   * 'editor': the note editor's toolbar: color and reminder stay as buttons, the rest in a "More" menu.
+   * 'touch': a card on a touch screen: one ⋯ button with every action, so cards don't repeat a row of icons.
+   */
+  variant?: 'card' | 'editor' | 'touch'
 }
 
 function Act({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
@@ -49,7 +55,7 @@ export function PinButton({ note, onChange }: Pick<Props, 'note' | 'onChange'>) 
   )
 }
 
-export function NoteActions({ note, onChange, onDeleteForever, onCopy, compact }: Props) {
+export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant = 'card' }: Props) {
   const { t } = useI18n()
   const [sharing, setSharing] = useState(false)
   const inProtected = useInProtected()
@@ -69,66 +75,56 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, compact }
   }
   // Shared links are served by the Worker: not in the demo. Protected notes are never public.
   const canShare = import.meta.env.VITE_DEMO !== '1' && !inProtected
+  // A reminder in a shared notebook rings for everyone in it; Protected ones would show while it's locked.
+  const canRemind = !inProtected && !readOnly
   const archive = () => onChange({ archived: !note.archived, pinned: false })
   const trash = () => onChange({ trashedAt: Date.now(), pinned: false })
-  if (compact) {
+  const share = canShare && <ShareDialog note={note} open={sharing} onOpenChange={setSharing} />
+
+  if (variant === 'editor') {
     return (
       <>
         {!readOnly && <ColorPicker value={note.color} onChange={(color) => onChange({ color })} />}
-        {!inProtected && !readOnly && <ReminderMenu note={note} onChange={onChange} variant="icon" />}
+        {canRemind && <ReminderMenu note={note} onChange={onChange} variant="icon" />}
         <DropdownMenu>
           <Tooltip label={t('act.more')}>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label={t('act.more')}>
+              {/* Named "More" from 640px up; an icon with the same name on phones, where there's no room. */}
+              <Button variant="ghost" size="sm" aria-label={t('act.moreShort')} className="max-sm:aspect-square max-sm:px-0">
                 <Ellipsis />
+                <span className="max-sm:hidden">{t('act.moreShort')}</span>
               </Button>
             </DropdownMenuTrigger>
           </Tooltip>
           <DropdownMenuContent align="end" side="top" collisionPadding={8} className="w-56">
-            <DropdownMenuItem onSelect={archive}>
-              {note.archived ? <ArchiveRestore /> : <Archive />} {note.archived ? t('act.unarchive') : t('act.archive')}
-            </DropdownMenuItem>
-            {canShare && (
-              <DropdownMenuItem onSelect={() => setSharing(true)}>
-                <Share2 /> {t('act.share')}
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuItem onSelect={onCopy}>
-              <Copy /> {readOnly ? t('sp.copyToMine') : t('act.copy')}
-            </DropdownMenuItem>
-            {!readOnly && <MoveItems note={note} />}
-            {!readOnly && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={trash}>
-                  <Trash2 /> {t('act.trash')}
-                </DropdownMenuItem>
-              </>
-            )}
+            <SecondaryItems note={note} readOnly={readOnly} canShare={canShare} onArchive={archive} onShare={() => setSharing(true)} onCopy={onCopy} onTrash={trash} />
           </DropdownMenuContent>
         </DropdownMenu>
-        {canShare && <ShareDialog note={note} open={sharing} onOpenChange={setSharing} />}
+        {share}
       </>
     )
   }
+
+  if (variant === 'touch') {
+    return (
+      <>
+        <TouchMenu note={note} onChange={onChange} readOnly={readOnly} canShare={canShare} canRemind={canRemind} onArchive={archive} onShare={() => setSharing(true)} onCopy={onCopy} onTrash={trash} />
+        {share}
+      </>
+    )
+  }
+
   return (
     <>
       {!readOnly && <ColorPicker value={note.color} onChange={(color) => onChange({ color })} />}
-      {/* A reminder in a shared notebook rings for everyone in it; Protected ones would show while it's locked. */}
-      {!inProtected && !readOnly && <ReminderMenu note={note} onChange={onChange} variant="icon" />}
-      <Act
-        label={note.archived ? t('act.unarchive') : t('act.archive')}
-        onClick={archive}
-      >
+      {canRemind && <ReminderMenu note={note} onChange={onChange} variant="icon" />}
+      <Act label={note.archived ? t('act.unarchive') : t('act.archive')} onClick={archive}>
         {note.archived ? <ArchiveRestore /> : <Archive />}
       </Act>
       {canShare && (
-        <>
-          <Act label={t('act.share')} onClick={() => setSharing(true)}>
-            <Share2 />
-          </Act>
-          <ShareDialog note={note} open={sharing} onOpenChange={setSharing} />
-        </>
+        <Act label={t('act.share')} onClick={() => setSharing(true)}>
+          <Share2 />
+        </Act>
       )}
       <Act label={readOnly ? t('sp.copyToMine') : t('act.copy')} onClick={onCopy}>
         <Copy />
@@ -139,7 +135,125 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, compact }
           <Trash2 />
         </Act>
       )}
+      {share}
     </>
+  )
+}
+
+interface SecondaryProps {
+  note: Note
+  readOnly: boolean
+  canShare: boolean
+  onArchive: () => void
+  onShare: () => void
+  onCopy: () => void
+  onTrash: () => void
+}
+
+/** The less frequent actions, as menu items: Archive, Share, Make a copy, Move to…, and Move to trash last, set apart. */
+function SecondaryItems({ note, readOnly, canShare, onArchive, onShare, onCopy, onTrash }: SecondaryProps) {
+  const { t } = useI18n()
+  return (
+    <>
+      <DropdownMenuItem onSelect={onArchive}>
+        {note.archived ? <ArchiveRestore /> : <Archive />} {note.archived ? t('act.unarchive') : t('act.archive')}
+      </DropdownMenuItem>
+      {canShare && (
+        <DropdownMenuItem onSelect={onShare}>
+          <Share2 /> {t('act.share')}
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuItem onSelect={onCopy}>
+        <Copy /> {readOnly ? t('sp.copyToMine') : t('act.copy')}
+      </DropdownMenuItem>
+      {!readOnly && <MoveItems note={note} />}
+      {!readOnly && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive" onSelect={onTrash}>
+            <Trash2 /> {t('act.trash')}
+          </DropdownMenuItem>
+        </>
+      )}
+    </>
+  )
+}
+
+/**
+ * A card's ⋯ on a touch screen: color as a row of swatches, Pin, Remind me (its choices open in the
+ * menu's place, with Back: there's no room for a submenu beside it), then the editor's "More" actions.
+ */
+function TouchMenu({ note, onChange, canRemind, ...rest }: SecondaryProps & { onChange: (patch: NotePatch) => void; canRemind: boolean }) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const [panel, setPanel] = useState<'main' | 'remind'>('main')
+  return (
+    <DropdownMenu
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o)
+        if (!o) setPanel('main')
+      }}
+    >
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon-sm" aria-label={t('act.more')} onClick={(e) => e.stopPropagation()}>
+          <Ellipsis />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" collisionPadding={8} className="w-64" onClick={(e) => e.stopPropagation()}>
+        {panel === 'remind' ? (
+          <>
+            <DropdownMenuItem
+              className="text-muted-foreground"
+              onSelect={(e) => {
+                e.preventDefault()
+                setPanel('main')
+              }}
+            >
+              <ChevronLeft /> {t('nb.back')}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>{t('rem.set')}</DropdownMenuLabel>
+            <ReminderOptions note={note} onChange={onChange} onDone={() => setOpen(false)} />
+          </>
+        ) : (
+          <>
+            {!rest.readOnly && (
+              <div role="group" aria-label={t('act.color')} className="flex flex-wrap gap-1.5 p-1.5 pb-2">
+                {NOTE_COLORS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    aria-label={t(`color.${c}`)}
+                    aria-pressed={note.color === c}
+                    onClick={() => onChange({ color: c })}
+                    className="grid size-11 place-items-center rounded-full border-2 border-transparent outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-foreground/60"
+                    style={{ background: colorVar(c), boxShadow: 'inset 0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent)' }}
+                  >
+                    {note.color === c && <Check className="size-4" />}
+                  </button>
+                ))}
+              </div>
+            )}
+            <DropdownMenuItem onSelect={() => onChange({ pinned: !note.pinned })}>
+              {note.pinned ? <PinOff /> : <Pin />} {note.pinned ? t('act.unpin') : t('act.pin')}
+            </DropdownMenuItem>
+            {canRemind && (
+              <DropdownMenuItem
+                onSelect={(e) => {
+                  e.preventDefault()
+                  setPanel('remind')
+                }}
+              >
+                {note.reminder ? <Bell /> : <BellPlus />} <span className="flex-1">{t('rem.set')}</span>
+                <ChevronRight className="text-muted-foreground" />
+              </DropdownMenuItem>
+            )}
+            <SecondaryItems note={note} {...rest} />
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -170,7 +284,7 @@ function MoveMenu({ note }: { note: Note }) {
   )
 }
 
-/** In the ⋯ menu: the notebooks a note can move to, listed under "Move to" (no submenu: phones have no room beside it). */
+/** In a menu: the notebooks a note can move to, listed under "Move to" (no submenu: phones have no room beside it). */
 function MoveItems({ note }: { note: Note }) {
   const { t } = useI18n()
   const move = useNoteMove()

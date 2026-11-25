@@ -694,7 +694,7 @@ export const vi: Record<MessageKey, string> = {
   'rem.overdue': 'Quá hạn',
   'rem.view': 'Lời nhắc',
   'rem.emptyTitle': 'Chưa có lời nhắc',
-  'rem.empty': 'Ghi chú có lời nhắc sẽ hiện ở đây',
+  'rem.empty': "Ghi chú có lời nhắc sẽ hiện ở đây. Lời nhắc chỉ báo khi NoteFlare đang mở trong một thẻ hoặc cửa sổ.",
   'rem.due': 'Lời nhắc',
   'rem.open': 'Mở',
   'rem.untitled': 'Ghi chú không tiêu đề',
@@ -861,4 +861,6 @@ export const vi: Record<MessageKey, string> = {
   'int.revokeTitle': "Thu hồi token này?",
   'int.revokeButton': "Thu hồi token",
   'cat.deletedSub': "Đã xoá thư mục “{name}”. Ghi chú trong đó giờ ở “{parent}”.",
+  'act.moreShort': "Thêm",
+  'rem.whileOpen': "Lời nhắc chỉ báo khi NoteFlare đang mở trong một thẻ hoặc cửa sổ.",
 }

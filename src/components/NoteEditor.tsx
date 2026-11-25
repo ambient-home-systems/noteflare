@@ -396,7 +396,9 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
             : null),
         }}
         onOpenAutoFocus={(e) => {
-          if (!isNew) e.preventDefault()
+          // A new note starts at its title; an existing one opens to read, with nothing focused.
+          e.preventDefault()
+          if (isNew) titleRef.current?.focus()
         }}
       >
         <DialogTitle className="sr-only">{draft.title || t('ed.srTitle')}</DialogTitle>
@@ -488,13 +490,12 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
                 void addFiles(images)
               }}
               aria-keyshortcuts="Control+Enter Meta+Enter Control+Shift+L Meta+Shift+L"
-              autoFocus={isNew}
               value={draft.body}
               onChange={(e) => change({ body: e.target.value })}
               onSelect={(e) => selected('body', e.currentTarget)}
               placeholder={t('ed.body')}
               spellCheck
-              className="field-sizing-content min-h-36 w-full resize-none bg-transparent leading-relaxed outline-none placeholder:text-muted-foreground animate-in fade-in-0 duration-200"
+              className="field-sizing-content min-h-36 w-full resize-none bg-transparent font-mono text-[0.875rem] leading-[1.7] outline-none placeholder:font-sans placeholder:text-muted-foreground animate-in fade-in-0 duration-200"
             />
             {live.active && <LiveCarets textarea={bodyRef} cursors={live.cursors} self={live.self} />}
             </div>
@@ -608,8 +609,9 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         )}
 
         <div
+          // One row on every screen: the everyday buttons, More, and Close at the end (Done, at the top, on phones).
           className={cn(
-            'flex flex-wrap items-center gap-0.5 px-3 pb-3 max-sm:border-t max-sm:border-foreground/10 max-sm:pt-2 max-sm:pb-[calc(0.75rem+env(safe-area-inset-bottom))] [html[data-keyboard=open]_&]:pb-2',
+            'flex items-center gap-0.5 px-3 pb-3 max-sm:border-t max-sm:border-foreground/10 max-sm:pt-2 max-sm:pb-[calc(0.75rem+env(safe-area-inset-bottom))] [html[data-keyboard=open]_&]:pb-2',
             // Phones: the buttons spread across the bar, like the app bar they sit in.
             narrow && !draft.trashedAt && 'justify-between',
           )}
@@ -647,13 +649,13 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           )}
           <NoteActions
             note={draft}
-            compact={narrow}
+            variant="editor"
             onChange={(p) => change(p, 'trashedAt' in p || 'archived' in p)}
             onDeleteForever={() => onDeleteForever(draft.id)}
             onCopy={() => onCopy(draft)}
           />
           {/* Phones close with Done, at the top. */}
-          <Button variant="ghost" size="sm" className="ml-auto max-sm:hidden" onClick={() => onClose(draft)}>
+          <Button variant="ghost" size="sm" className="ml-auto shrink-0 max-sm:hidden" onClick={() => onClose(draft)}>
             {t('common.close')}
           </Button>
         </div>

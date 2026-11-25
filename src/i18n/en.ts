@@ -692,7 +692,7 @@ export const en = {
   'rem.overdue': 'Overdue',
   'rem.view': 'Reminders',
   'rem.emptyTitle': 'No reminders',
-  'rem.empty': 'Notes with a reminder show up here',
+  'rem.empty': "Notes with a reminder show up here. Reminders ring only while NoteFlare is open in a tab or window.",
   'rem.due': 'Reminder',
   'rem.open': 'Open',
   'rem.untitled': 'Untitled note',
@@ -859,6 +859,8 @@ export const en = {
   'int.revokeTitle': "Revoke this token?",
   'int.revokeButton': "Revoke token",
   'cat.deletedSub': "Deleted the folder “{name}”. Its notes are in “{parent}” now.",
+  'act.moreShort': "More",
+  'rem.whileOpen': "Reminders ring only while NoteFlare is open in a tab or window.",
 } as const
 
 export type MessageKey = keyof typeof en

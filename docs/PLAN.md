@@ -1,6 +1,6 @@
 # Feature plan
 
-Status: **everything planned here is built** (2026-11-24). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
+Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
 
 | # | Feature | Size | Status |
 | --- | --- | --- | --- |
@@ -12,10 +12,11 @@ Status: **everything planned here is built** (2026-11-24). Written 2026-11-23 ag
 | 5 | [Notes shared with other people, editable by all](#5-shared-notes-for-several-people) | XL | Done, real-time co-editing too |
 | 6 | [Protected notes](#6-protected-notes) | M | Done |
 | 7 | [Navigation](#7-navigation) | S | Done |
+| 8 | [Reminders that ring when NoteFlare is closed](#8-push-reminders) | M–L | **Open** |
 
 Sizes are rough: S is a day or two, M about a week, L two to three weeks, XL a month or more of evenings.
 
-**Nothing is left open** (2026-11-24). The last items were sharing older attachments and streamed saves on the public page (section 4), importing into a shared notebook and real-time co-editing (section 5), and the attachment clean-up gap (section 0). Live editing of your own notes between your devices, and others' selections shown in the text, followed as extras (section 5).
+**Open:** [push reminders](#8-push-reminders) (added 2026-11-25). Everything else is built (2026-11-24). The last items were sharing older attachments and streamed saves on the public page (section 4), importing into a shared notebook and real-time co-editing (section 5), and the attachment clean-up gap (section 0). Live editing of your own notes between your devices, and others' selections shown in the text, followed as extras (section 5).
 
 The order follows the dependencies and happens to match the order the features were asked for. Each feature below says what it is, how the data is stored without giving up end-to-end encryption, what the server would see, and which files change.
 
@@ -482,6 +483,22 @@ Every space request checks membership in the same query. Viewers can read but th
 - **A page title** says where you are ("Work / Notes", "Archive").
 - **The account menu** is grouped under Your data, Security and App. New shared notebook lives in the sidebar.
 - The category and notebook chips in the filter row are gone; the drawer replaces them on phones.
+
+---
+
+## 8. Push reminders
+
+**Open (2026-11-25).** Reminders only ring while NoteFlare is open in a tab or window (`src/lib/reminders.ts` checks the notes on the device every so often). The reminder menu and the empty Reminders view say so. Nothing is built for this yet.
+
+**Why it isn't simple.** A reminder's time is inside the note's ciphertext, so the server can't see when one is due, and so can't send a push at the right moment. That's the same promise as everything else: the server doesn't learn what you're doing with your notes.
+
+Ways it could be done, with what each costs:
+
+- **Tell the server only the time.** The app registers a Web Push subscription and sends the server each reminder's time (not the note, not its title) with a random id. A scheduled Worker sends an empty push when one is due; the service worker wakes, decrypts the notes it keeps and shows the title. The server learns when your reminders are and how many there are. This is new metadata, so SECURITY.md's table would need a row, and it should be something you turn on.
+- **Coarse times.** As above, but rounded to the hour, with the service worker checking the notes when it wakes. Less precise, less to learn from.
+- **Wait for the platform.** Notification Triggers (show a notification at a time, offline, with no server) never shipped beyond an origin trial. If a browser ships something like it, it would need no server at all.
+
+What's needed whichever way: a service worker that can decrypt without the app open (the data key is only in memory today, so the push would have to show a generic "You have a reminder" until you unlock), the Web Push keys (VAPID) as a secret, a table of subscriptions, and a migration.
 
 ---
 

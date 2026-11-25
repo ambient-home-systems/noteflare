@@ -694,7 +694,7 @@ export const es: Record<MessageKey, string> = {
   'rem.overdue': 'Vencido',
   'rem.view': 'Recordatorios',
   'rem.emptyTitle': 'No hay recordatorios',
-  'rem.empty': 'Las notas con recordatorio aparecen aquí',
+  'rem.empty': "Las notas con recordatorio aparecen aquí. Los recordatorios solo suenan mientras NoteFlare está abierto en una pestaña o ventana.",
   'rem.due': 'Recordatorio',
   'rem.open': 'Abrir',
   'rem.untitled': 'Nota sin título',
@@ -861,4 +861,6 @@ export const es: Record<MessageKey, string> = {
   'int.revokeTitle': "¿Revocar este token?",
   'int.revokeButton': "Revocar token",
   'cat.deletedSub': "Carpeta «{name}» eliminada. Sus notas están ahora en «{parent}».",
+  'act.moreShort': "Más",
+  'rem.whileOpen': "Los recordatorios solo suenan mientras NoteFlare está abierto en una pestaña o ventana.",
 }

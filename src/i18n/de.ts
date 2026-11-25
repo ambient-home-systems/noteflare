@@ -694,7 +694,7 @@ export const de: Record<MessageKey, string> = {
   'rem.overdue': 'Überfällig',
   'rem.view': 'Erinnerungen',
   'rem.emptyTitle': 'Keine Erinnerungen',
-  'rem.empty': 'Notizen mit einer Erinnerung erscheinen hier',
+  'rem.empty': "Notizen mit einer Erinnerung erscheinen hier. Erinnerungen melden sich nur, solange NoteFlare in einem Tab oder Fenster geöffnet ist.",
   'rem.due': 'Erinnerung',
   'rem.open': 'Öffnen',
   'rem.untitled': 'Unbenannte Notiz',
@@ -861,4 +861,6 @@ export const de: Record<MessageKey, string> = {
   'int.revokeTitle': "Dieses Token widerrufen?",
   'int.revokeButton': "Token widerrufen",
   'cat.deletedSub': "Ordner „{name}“ gelöscht. Seine Notizen sind jetzt in „{parent}“.",
+  'act.moreShort': "Mehr",
+  'rem.whileOpen': "Erinnerungen melden sich nur, solange NoteFlare in einem Tab oder Fenster geöffnet ist.",
 }

@@ -694,7 +694,7 @@ export const pt: Record<MessageKey, string> = {
   'rem.overdue': 'Atrasado',
   'rem.view': 'Lembretes',
   'rem.emptyTitle': 'Nenhum lembrete',
-  'rem.empty': 'Notas com lembrete aparecem aqui',
+  'rem.empty': "Notas com lembrete aparecem aqui. Os lembretes só tocam enquanto o NoteFlare está aberto em uma aba ou janela.",
   'rem.due': 'Lembrete',
   'rem.open': 'Abrir',
   'rem.untitled': 'Nota sem título',
@@ -861,4 +861,6 @@ export const pt: Record<MessageKey, string> = {
   'int.revokeTitle': "Revogar este token?",
   'int.revokeButton': "Revogar token",
   'cat.deletedSub': "Pasta “{name}” excluída. As notas dela agora estão em “{parent}”.",
+  'act.moreShort': "Mais",
+  'rem.whileOpen': "Os lembretes só tocam enquanto o NoteFlare está aberto em uma aba ou janela.",
 }

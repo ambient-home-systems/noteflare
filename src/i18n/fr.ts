@@ -694,7 +694,7 @@ export const fr: Record<MessageKey, string> = {
   'rem.overdue': 'En retard',
   'rem.view': 'Rappels',
   'rem.emptyTitle': 'Aucun rappel',
-  'rem.empty': 'Les notes avec un rappel apparaissent ici',
+  'rem.empty': "Les notes avec un rappel apparaissent ici. Les rappels ne sonnent que si NoteFlare est ouvert dans un onglet ou une fenêtre.",
   'rem.due': 'Rappel',
   'rem.open': 'Ouvrir',
   'rem.untitled': 'Note sans titre',
@@ -861,4 +861,6 @@ export const fr: Record<MessageKey, string> = {
   'int.revokeTitle': "Révoquer ce jeton ?",
   'int.revokeButton': "Révoquer le jeton",
   'cat.deletedSub': "Dossier « {name} » supprimé. Ses notes sont maintenant dans « {parent} ».",
+  'act.moreShort': "Plus",
+  'rem.whileOpen': "Les rappels ne sonnent que si NoteFlare est ouvert dans un onglet ou une fenêtre.",
 }
