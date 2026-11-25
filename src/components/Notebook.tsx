@@ -88,6 +88,8 @@ const here = () => location.pathname + location.search
 const byPosition = (a: Note, b: Note) => b.position - a.position
 /** Search results from other places: how many show before "Bookmarks (n) →" takes you there. */
 const GROUP_MAX = 8
+/** Up to this many pinned notes share one masonry with the others, instead of a row of their own. */
+const MERGE_PINNED = 2
 const GROUP_LABEL = { notes: 'search.groupNotes', bookmarks: 'search.groupBookmarks', archive: 'search.groupArchive' } as const
 const sameView = (a: View, b: View) => a.kind === b.kind && (a.kind !== 'label' || a.label === (b as typeof a).label)
 const LAYOUT_KEY = 'noteflare:layout'
@@ -1548,7 +1550,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     <TooltipProvider delayDuration={400}>
     <div className="min-h-dvh">
       <header ref={headerRef} className="sticky top-0 z-30 border-b bg-background/85 pt-[env(safe-area-inset-top)] backdrop-blur-md" style={{ viewTransitionName: 'site-header' }}>
-        <div className="mx-auto flex h-16 max-w-[84rem] items-center gap-3 px-3 sm:px-6">
+        <div className="mx-auto flex h-16 max-w-[120rem] items-center gap-3 px-3 sm:px-6">
           <Tooltip label={navLabel}>
             <Button
               variant="ghost"
@@ -1676,7 +1678,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
       </header>
 
-      <div className="mx-auto flex max-w-[84rem] gap-8 px-3 sm:px-6">
+      <div className="mx-auto flex max-w-[120rem] gap-8 px-3 sm:px-6">
       {sidebar && (
         <aside
           className="sticky hidden w-56 shrink-0 self-start overflow-y-auto overscroll-contain pt-6 pb-8 lg:block"
@@ -1820,19 +1822,37 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         ) : (
           // "Skip to notes" lands here, so the next Tab is the first card.
           <div id="board" tabIndex={-1} className="outline-none">
-            {pinned.length > 0 && (
-              <Section label={t('nb.pinned')} layout={layout} count={pinned.length}>
-                {pinned.map((n, i) => (
-                  <NoteCard key={n.id} {...cardProps(n, i, board, cardHandlers)} />
-                ))}
-              </Section>
-            )}
-            {others.length > 0 && (
-              <Section label={pinned.length ? t('nb.others') : undefined} layout={layout} count={others.length}>
-                {others.map((n, i) => (
-                  <NoteCard key={n.id} {...cardProps(n, pinned.length + i, board, cardHandlers)} />
-                ))}
-              </Section>
+            {layout === 'grid' && pinned.length > 0 && pinned.length <= MERGE_PINNED ? (
+              // A short pinned row doesn't take a row of its own: one masonry, the labels inside it.
+              <section className="mb-8" aria-label={`${t('nb.pinned')}, ${t('nb.others')}`}>
+                <div className="masonry">
+                  <h2 className="board-label px-1 text-sm font-medium text-muted-foreground">{t('nb.pinned')}</h2>
+                  {pinned.map((n, i) => (
+                    <NoteCard key={n.id} {...cardProps(n, i, board, cardHandlers)} />
+                  ))}
+                  {others.length > 0 && <h2 className="board-label px-1 pt-2 text-sm font-medium text-muted-foreground">{t('nb.others')}</h2>}
+                  {others.map((n, i) => (
+                    <NoteCard key={n.id} {...cardProps(n, pinned.length + i, board, cardHandlers)} />
+                  ))}
+                </div>
+              </section>
+            ) : (
+              <>
+                {pinned.length > 0 && (
+                  <Section label={t('nb.pinned')} layout={layout} count={pinned.length}>
+                    {pinned.map((n, i) => (
+                      <NoteCard key={n.id} {...cardProps(n, i, board, cardHandlers)} />
+                    ))}
+                  </Section>
+                )}
+                {others.length > 0 && (
+                  <Section label={pinned.length ? t('nb.others') : undefined} layout={layout} count={others.length}>
+                    {others.map((n, i) => (
+                      <NoteCard key={n.id} {...cardProps(n, pinned.length + i, board, cardHandlers)} />
+                    ))}
+                  </Section>
+                )}
+              </>
             )}
           </div>
         )}

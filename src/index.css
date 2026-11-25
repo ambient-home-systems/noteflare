@@ -185,6 +185,11 @@
   break-inside: avoid;
   margin-bottom: 1rem;
 }
+/* "Pinned" and "Others" inside one masonry: kept with the card that follows. */
+.masonry > .board-label {
+  margin-bottom: 0.5rem;
+  break-after: avoid;
+}
 /* Phones: cards' text a step smaller (14px), so two or three cards fit on a screen. */
 @media (max-width: 639px) {
   [data-note] .md {
