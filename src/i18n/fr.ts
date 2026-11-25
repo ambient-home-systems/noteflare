@@ -900,4 +900,9 @@ export const fr: Record<MessageKey, string> = {
   'ed.tableCell': "{cols} colonnes, {rows} lignes",
   'ed.tableColumn': "Colonne {n}",
   'kb.table': "Dans un tableau : cellule suivante (Shift+Tab : précédente) ; après la dernière cellule, une nouvelle ligne",
+  'set.animations': "Animations",
+  'set.animationsBody': "Désactivez-les si cet appareil est lent ou si l'app se ferme toute seule.",
+  'set.animSystem': "Comme le système",
+  'set.animOn': "Activées",
+  'set.animOff': "Désactivées",
 }

@@ -4,7 +4,6 @@ import { api, ApiError } from './api'
 import { createLocalStore, localStore } from './sync/localStore'
 import { blobCache } from './blobCache'
 import { keepOfflineCopy } from './pwa'
-import { transition } from './motion'
 import { watchIdle } from './idleLock'
 import { startOnboarding } from './onboarding'
 import { AUTO_LOCK_KEY, autoLockMs, readAutoLock, saveAutoLock, type AutoLockMinutes } from './autoLock'
@@ -198,20 +197,20 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     if (!pendingDek.current) return
     const key = pendingDek.current
     pendingDek.current = null
-    transition(() => {
-      setDek(key)
-      setStatus('unlocked')
-    })
+    // No View Transition here: with a board of notes it crashed Chromium's tab (UX-01). The cards'
+    // own CSS reveal plays instead.
+    setDek(key)
+    setStatus('unlocked')
   }, [])
 
   const unlock = useCallback(async (passphrase: string) => {
     if (!record.current) record.current = await api.getVault()
     const key = await unlockWithPassphrase(record.current, passphrase)
     keepOfflineCopy()
-    transition(() => {
-      setDek(key)
-      setStatus('unlocked')
-    })
+    // No View Transition here: with a board of notes it crashed Chromium's tab (UX-01). The cards'
+    // own CSS reveal plays instead.
+    setDek(key)
+    setStatus('unlocked')
   }, [])
 
   const unlockWithPasskey = useCallback(async () => {
@@ -221,10 +220,10 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     if (!pk) throw new WrongSecretError()
     const key = await unwrapWithPasskey(pk.wrappedDek, prf, id)
     keepOfflineCopy()
-    transition(() => {
-      setDek(key)
-      setStatus('unlocked')
-    })
+    // No View Transition here: with a board of notes it crashed Chromium's tab (UX-01). The cards'
+    // own CSS reveal plays instead.
+    setDek(key)
+    setStatus('unlocked')
   }, [])
 
   const verify = useCallback(async (passphrase?: string) => {
@@ -285,10 +284,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       if (!record.current) record.current = await api.getVault()
       await unlockWithRecovery(record.current, code) // check the code first
       const key = await saveRewrap({ recoveryCode: code }, newPassphrase)
-      transition(() => {
-        setDek(key)
-        setStatus('unlocked')
-      })
+      setDek(key)
+      setStatus('unlocked')
     },
     [saveRewrap],
   )

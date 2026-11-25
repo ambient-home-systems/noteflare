@@ -898,6 +898,11 @@ export const en = {
   'ed.tableCell': "{cols} columns, {rows} rows",
   'ed.tableColumn': "Column {n}",
   'kb.table': "In a table: next cell (Shift+Tab: previous); after the last cell, a new row",
+  'set.animations': "Animations",
+  'set.animationsBody': "Turn them off if this device is slow or the app closes by itself.",
+  'set.animSystem': "Follow system",
+  'set.animOn': "On",
+  'set.animOff': "Off",
 } as const
 
 export type MessageKey = keyof typeof en

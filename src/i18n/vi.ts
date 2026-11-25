@@ -900,4 +900,9 @@ export const vi: Record<MessageKey, string> = {
   'ed.tableCell': "{cols} cột, {rows} hàng",
   'ed.tableColumn': "Cột {n}",
   'kb.table': "Trong bảng: ô tiếp theo (Shift+Tab: ô trước); sau ô cuối, thêm một hàng mới",
+  'set.animations': "Hiệu ứng chuyển động",
+  'set.animationsBody': "Tắt đi nếu thiết bị này chậm hoặc ứng dụng tự đóng.",
+  'set.animSystem': "Theo hệ thống",
+  'set.animOn': "Bật",
+  'set.animOff': "Tắt",
 }

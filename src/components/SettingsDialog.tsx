@@ -1,10 +1,11 @@
-import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react'
-import { ChevronRight, Download, Fingerprint, HardDrive, HardDriveDownload, Import, Info, KeyRound, Languages, LifeBuoy, Link2, Lock, MonitorSmartphone, Palette, Plug, ShieldCheck } from 'lucide-react'
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { ChevronRight, Download, Fingerprint, HardDrive, HardDriveDownload, Import, Info, KeyRound, Languages, LifeBuoy, Link2, Lock, MonitorSmartphone, Palette, Sparkles, Plug, ShieldCheck } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Segmented } from '@/components/ui/segmented'
 import { LANGS, useI18n, type Lang } from '@/i18n'
 import { AUTO_LOCK_CHOICES, type AutoLockMinutes } from '@/lib/autoLock'
+import { readAnimations, saveAnimations, type Animations } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 
 export type SettingsSection = 'security' | 'data' | 'app'
@@ -46,6 +47,7 @@ interface Props {
  */
 export function SettingsDialog({ open, onOpenChange, section, onSection, actions, importItems, autoLock, onAutoLock, theme, onTheme, updateReady }: Props) {
   const { t, lang, setLang } = useI18n()
+  const [animations, setAnimations] = useState<Animations>(readAnimations)
   const sections: { id: SettingsSection; label: string }[] = [
     { id: 'security', label: t('menu.security') },
     { id: 'data', label: t('menu.data') },
@@ -173,6 +175,20 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
                           { value: 'light', label: t('set.themeLight') },
                           { value: 'dark', label: t('set.themeDark') },
                           { value: 'system', label: t('set.themeSystem') },
+                        ]}
+                      />
+                    )}
+                  </Row>
+                  <Row icon={<Sparkles />} title={t('set.animations')} body={t('set.animationsBody')}>
+                    {() => (
+                      <Segmented
+                        label={t('set.animations')}
+                        value={animations}
+                        onChange={(v) => setAnimations(saveAnimations(v))}
+                        options={[
+                          { value: 'system', label: t('set.animSystem') },
+                          { value: 'on', label: t('set.animOn') },
+                          { value: 'off', label: t('set.animOff') },
                         ]}
                       />
                     )}

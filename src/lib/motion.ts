@@ -1,6 +1,44 @@
 import { flushSync } from 'react-dom'
 
+/**
+ * Animations on this device (Settings → General): follow the system's reduced-motion setting,
+ * always on, or off. "Off" is also the kill switch for a browser that misbehaves with View Transitions.
+ */
+export type Animations = 'system' | 'on' | 'off'
+export const ANIMATIONS_KEY = 'noteflare:animations'
+
+export function readAnimations(): Animations {
+  try {
+    const v = localStorage.getItem(ANIMATIONS_KEY)
+    return v === 'on' || v === 'off' ? v : 'system'
+  } catch {
+    return 'system'
+  }
+}
+
+/** Save the choice and mark the page, so CSS animations follow it too (html.reduce-motion / html.force-motion). */
+export function saveAnimations(value: Animations) {
+  try {
+    if (value === 'system') localStorage.removeItem(ANIMATIONS_KEY)
+    else localStorage.setItem(ANIMATIONS_KEY, value)
+  } catch {
+    /* per-device preference only */
+  }
+  applyAnimationsClass(value)
+  return value
+}
+
+export function applyAnimationsClass(value: Animations = readAnimations()) {
+  if (typeof document === 'undefined') return
+  const root = document.documentElement
+  root.classList.toggle('reduce-motion', value === 'off')
+  root.classList.toggle('force-motion', value === 'on')
+}
+
 export function prefersReducedMotion() {
+  const choice = readAnimations()
+  if (choice === 'off') return true
+  if (choice === 'on') return false
   return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
@@ -22,17 +60,54 @@ export const supportsViewTransitions = () =>
  */
 export type TransitionCards = 'near' | 'none' | { id: string }
 
+/** The most cards that get a `view-transition-name` at once. More made Chromium's tab crash. */
+export const MAX_NAMED_CARDS = 12
+
 const CARD_MARK = 'data-vt'
+
+/**
+ * Of the cards' boxes (top and bottom, in viewport pixels), the indexes of those to name:
+ * on screen first, then the nearest ones within half a screen, at most `max`.
+ */
+export function chooseNear(boxes: { top: number; bottom: number }[], viewport: number, max = MAX_NAMED_CARDS): number[] {
+  const margin = viewport / 2
+  const distance = (b: { top: number; bottom: number }) => (b.bottom < 0 ? -b.bottom : b.top > viewport ? b.top - viewport : 0)
+  return boxes
+    .map((b, i) => ({ i, d: distance(b), b }))
+    .filter(({ b }) => b.bottom > -margin && b.top < viewport + margin)
+    .sort((x, y) => x.d - y.d || x.i - y.i)
+    .slice(0, max)
+    .map(({ i }) => i)
+}
 
 function pickCards(cards: TransitionCards): HTMLElement[] {
   if (cards === 'none') return []
-  const all = document.querySelectorAll<HTMLElement>('[data-note]')
-  if (cards !== 'near') return Array.from(all).filter((el) => el.dataset.note === cards.id)
-  const margin = innerHeight / 2
-  return Array.from(all).filter((el) => {
-    const r = el.getBoundingClientRect()
-    return r.bottom > -margin && r.top < innerHeight + margin
-  })
+  const all = Array.from(document.querySelectorAll<HTMLElement>('[data-note]'))
+  if (cards !== 'near') return all.filter((el) => el.dataset.note === cards.id).slice(0, 1)
+  return chooseNear(
+    all.map((el) => el.getBoundingClientRect()),
+    innerHeight,
+  ).map((i) => all[i])
+}
+
+/** The transition running now, if any: a second one never starts on top of it. */
+let running: ViewTransition | null = null
+
+/** Start a View Transition safely: if the browser throws, the update runs straight away instead. */
+function startSafely(update: () => void): ViewTransition | null {
+  try {
+    const t = document.startViewTransition(update)
+    running = t
+    const clear = () => {
+      if (running === t) running = null
+    }
+    t.finished.then(clear, clear)
+    return t
+  } catch {
+    running = null
+    update()
+    return null
+  }
 }
 
 /**
@@ -40,22 +115,33 @@ function pickCards(cards: TransitionCards): HTMLElement[] {
  * `view-transition-name` slide/morph to their new place. Cards get their name
  * (index.css) only while marked here: before the update for where they are,
  * after it for the ones that arrive.
- * Unsupported browser or reduced motion: just update.
+ * Unsupported browser, reduced motion, animations off, or another transition still running: just update.
  */
 export function transition(update: () => void, cards: TransitionCards = 'near') {
-  if (!supportsViewTransitions()) return update()
+  if (!supportsViewTransitions() || running) return update()
   const before = pickCards(cards)
   for (const el of document.querySelectorAll(`[${CARD_MARK}]`)) el.removeAttribute(CARD_MARK)
   for (const el of before) el.setAttribute(CARD_MARK, '')
-  const t = document.startViewTransition(() => {
+  const t = startSafely(() => {
     flushSync(update)
-    for (const el of pickCards(cards)) el.setAttribute(CARD_MARK, '')
+    // Cards that arrive are named too, but never more than the cap in all.
+    let named = document.querySelectorAll(`[${CARD_MARK}]`).length
+    for (const el of pickCards(cards)) {
+      if (el.hasAttribute(CARD_MARK)) continue
+      if (named >= MAX_NAMED_CARDS) break
+      el.setAttribute(CARD_MARK, '')
+      named++
+    }
   })
-  // A new transition may interrupt a running one — expected, not an error.
+  if (!t) return
+  // An interrupted transition is expected, not an error.
   const ignore = () => {}
   t.ready.catch(ignore)
   t.finished.catch(ignore)
   t.updateCallbackDone.catch(ignore)
+  t.finished.finally(() => {
+    for (const el of document.querySelectorAll(`[${CARD_MARK}]`)) el.removeAttribute(CARD_MARK)
+  }).catch(ignore)
 }
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
@@ -83,15 +169,16 @@ export const VT_CLASS = { card: 'card', fab: 'fab', editor: 'editor' } as const
  */
 export function themeTransition(origin: HTMLElement | null, update: () => void) {
   const root = document.documentElement
-  if (!('startViewTransition' in document) || prefersReducedMotion() || !origin) return update()
+  if (!('startViewTransition' in document) || prefersReducedMotion() || !origin || running) return update()
   const r = origin.getBoundingClientRect()
   const x = r.left + r.width / 2
   const y = r.top + r.height / 2
   const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))
 
   root.classList.add('theme-vt')
-  const t = document.startViewTransition(() => flushSync(update))
   const done = () => root.classList.remove('theme-vt')
+  const t = startSafely(() => flushSync(update))
+  if (!t) return done()
   t.finished.then(done, done)
   t.updateCallbackDone.catch(() => {})
   t.ready
