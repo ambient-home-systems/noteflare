@@ -961,4 +961,9 @@ export const de: Record<MessageKey, string> = {
   'set.recoveryNote': "Dein Wiederherstellungscode kann nicht noch einmal angezeigt werden: Er wird nirgends gespeichert. Passphrase vergessen? Nutze „Passphrase vergessen?“ auf dem Sperrbildschirm mit deinem Code.",
   'set.shortcuts': "Tastenkürzel",
   'set.shortcutsBody': "Drücke überall ?, um sie zu sehen.",
+  'act.folder': "Ordner …",
+  'act.remind': "Erinnern …",
+  'act.moveNotebook': "In Notizbuch verschieben …",
+  'act.shareLink': "Link teilen …",
+  'ed.tableMenu': "Tabelle einfügen …",
 }

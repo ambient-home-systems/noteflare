@@ -961,4 +961,9 @@ export const vi: Record<MessageKey, string> = {
   'set.recoveryNote': "Mã khôi phục không thể hiện lại: nó không được lưu ở đâu cả. Quên cụm mật khẩu? Dùng “Quên cụm mật khẩu?” ở màn hình khoá với mã của bạn.",
   'set.shortcuts': "Phím tắt",
   'set.shortcutsBody': "Nhấn ? ở bất kỳ đâu để xem.",
+  'act.folder': "Thư mục…",
+  'act.remind': "Nhắc tôi…",
+  'act.moveNotebook': "Chuyển sang sổ…",
+  'act.shareLink': "Chia sẻ liên kết…",
+  'ed.tableMenu': "Chèn bảng…",
 }

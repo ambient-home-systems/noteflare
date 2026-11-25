@@ -959,6 +959,11 @@ export const en = {
   'set.recoveryNote': "Your recovery code can't be shown again: it isn't stored anywhere. Forgot your passphrase? Use “Forgot passphrase?” on the lock screen with your code.",
   'set.shortcuts': "Keyboard shortcuts",
   'set.shortcutsBody': "Press ? anywhere to see them.",
+  'act.folder': "Folder…",
+  'act.remind': "Remind me…",
+  'act.moveNotebook': "Move to notebook…",
+  'act.shareLink': "Share link…",
+  'ed.tableMenu': "Insert table…",
 } as const
 
 export type MessageKey = keyof typeof en

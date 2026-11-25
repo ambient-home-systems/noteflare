@@ -961,4 +961,9 @@ export const fr: Record<MessageKey, string> = {
   'set.recoveryNote': "Votre code de récupération ne peut pas être réaffiché : il n'est enregistré nulle part. Phrase secrète oubliée ? Utilisez « Phrase secrète oubliée ? » sur l'écran de verrouillage avec votre code.",
   'set.shortcuts': "Raccourcis clavier",
   'set.shortcutsBody': "Appuyez sur ? n'importe où pour les voir.",
+  'act.folder': "Dossier…",
+  'act.remind': "Me rappeler…",
+  'act.moveNotebook': "Déplacer vers un carnet…",
+  'act.shareLink': "Partager le lien…",
+  'ed.tableMenu': "Insérer un tableau…",
 }

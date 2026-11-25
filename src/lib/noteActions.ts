@@ -1,0 +1,35 @@
+/**
+ * What can be done to a note, defined once: the editor's More menu, a card's actions and the touch
+ * ⋯ menu all ask here which actions show, and in what order. The components draw them; this says
+ * when each applies (read-only notebooks, the trash, Protected, the demo, bookmarks).
+ */
+export type NoteActionId = 'category' | 'remind' | 'move' | 'share' | 'copy' | 'pin' | 'archive' | 'trash' | 'restore' | 'deleteForever' | 'color'
+
+export interface ActionContext {
+  /** In the trash: only Restore and Delete forever. */
+  trashed: boolean
+  /** A notebook you can only read: copy to your own notes, pin and archive for yourself. */
+  readOnly: boolean
+  /** Protected: never public, and no reminders (they'd ring while it's locked). */
+  inProtected: boolean
+  /** The demo build: no server for public links. */
+  demo: boolean
+  /** There's another notebook this note can move to (and it isn't a bookmark). */
+  canMove: boolean
+}
+
+/** Every action that applies, in menu order (the most used first, Move to trash last). */
+export function noteActions(ctx: ActionContext): NoteActionId[] {
+  if (ctx.trashed) return ctx.readOnly ? [] : ['restore', 'deleteForever']
+  const out: NoteActionId[] = []
+  if (!ctx.readOnly) out.push('color', 'category')
+  if (!ctx.inProtected && !ctx.readOnly) out.push('remind')
+  if (!ctx.readOnly && ctx.canMove) out.push('move')
+  if (!ctx.demo && !ctx.inProtected) out.push('share')
+  out.push('copy', 'pin', 'archive')
+  if (!ctx.readOnly) out.push('trash')
+  return out
+}
+
+/** The editor keeps Color on its toolbar; its More menu lists the rest that apply. */
+export const editorMoreActions = (ctx: ActionContext) => noteActions(ctx).filter((a) => a !== 'color')

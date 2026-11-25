@@ -961,4 +961,9 @@ export const pt: Record<MessageKey, string> = {
   'set.recoveryNote': "Seu código de recuperação não pode ser mostrado de novo: ele não fica guardado em lugar nenhum. Esqueceu a frase-senha? Use “Esqueceu a frase-senha?” na tela de bloqueio com seu código.",
   'set.shortcuts': "Atalhos de teclado",
   'set.shortcutsBody': "Pressione ? em qualquer lugar para vê-los.",
+  'act.folder': "Pasta…",
+  'act.remind': "Lembrar-me…",
+  'act.moveNotebook': "Mover para caderno…",
+  'act.shareLink': "Compartilhar link…",
+  'ed.tableMenu': "Inserir tabela…",
 }

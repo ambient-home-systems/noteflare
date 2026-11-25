@@ -18,8 +18,6 @@ import { NoteMarkdown } from './NoteMarkdown'
 import { NoteActions, PinButton } from './NoteActions'
 import { ReminderMenu } from './ReminderMenu'
 import { LabelMenu } from './LabelMenu'
-import { CategoryMenu } from './CategoryMenu'
-import { TableMenu } from './TableMenu'
 import { CategoryIcon } from './CategoryIcon'
 import type { Categories } from '@/lib/categories'
 import { ImagePlaceholder } from './ImagePlaceholder'
@@ -675,10 +673,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
             narrow && !draft.trashedAt && 'justify-between',
           )}
         >
-          {!draft.trashedAt && !readOnly && <LabelMenu value={draft.labels} allLabels={allLabels} onChange={(labels) => change({ labels })} text="wide" />}
-          {!draft.trashedAt && !readOnly && (
-            <CategoryMenu value={draft.category} categories={categories} onChange={(category) => change({ category })} onCreate={onCreateCategory} text="wide" />
-          )}
+          {/* The everyday actions: Checklist, Attach, Labels, Color; everything else is in More (src/lib/noteActions.ts). */}
           {!draft.trashedAt && !readOnly && (
             <Tooltip label={t('ed.checklist')}>
               <Button variant="ghost" size="icon-sm" aria-label={t('ed.checklist')} aria-keyshortcuts="Control+Shift+L" onClick={checklist}>
@@ -686,8 +681,6 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               </Button>
             </Tooltip>
           )}
-          {/* Phones have no room for it on the toolbar: "Insert table" is in More there. */}
-          {!draft.trashedAt && !readOnly && <TableMenu className="max-sm:hidden" onInsert={addTable} />}
           {canAttach && (
             <>
               <Tooltip label={t('ed.attach')}>
@@ -708,10 +701,13 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               />
             </>
           )}
+          {!draft.trashedAt && !readOnly && <LabelMenu value={draft.labels} allLabels={allLabels} onChange={(labels) => change({ labels })} text="wide" />}
           <NoteActions
             note={draft}
             variant="editor"
-            onInsertTable={() => addTable(3, 3)}
+            categories={categories}
+            onCreateCategory={onCreateCategory}
+            onInsertTable={addTable}
             onChange={(p) => change(p, 'trashedAt' in p || 'archived' in p)}
             onDeleteForever={() => onDeleteForever(draft.id)}
             onCopy={() => onCopy(draft)}

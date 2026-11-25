@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { Archive, ArchiveRestore, Bell, BellPlus, BookUp, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, Lock, Pin, PinOff, RotateCcw, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -13,6 +13,11 @@ import { colorVar } from './noteColors'
 import { ReminderMenu, ReminderOptions } from './ReminderMenu'
 import { ShareDialog } from './ShareDialog'
 import { SpaceIcon } from './SpaceDialogs'
+import { CategoryOptions } from './CategoryMenu'
+import type { Categories } from '@/lib/categories'
+import { editorMoreActions } from '@/lib/noteActions'
+import { FolderInput } from 'lucide-react'
+import { TableGrid } from './TableMenu'
 
 interface Props {
   note: Note
@@ -25,8 +30,11 @@ interface Props {
    * 'touch': a card on a touch screen: one ⋯ button with every action, so cards don't repeat a row of icons.
    */
   variant?: 'card' | 'editor' | 'touch'
-  /** The editor on a phone: "Insert table" sits in More, as the toolbar has no room for its button. */
-  onInsertTable?: () => void
+  /** The editor: "Insert table" sits in More, with its size grid. */
+  onInsertTable?: (cols: number, rows: number) => void
+  /** The editor: folders, for "Folder…" in More. */
+  categories?: Categories
+  onCreateCategory?: (name: string) => string
 }
 
 function Act({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
@@ -57,7 +65,7 @@ export function PinButton({ note, onChange }: Pick<Props, 'note' | 'onChange'>) 
   )
 }
 
-export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant = 'card', onInsertTable }: Props) {
+export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant = 'card', onInsertTable, categories, onCreateCategory }: Props) {
   const { t } = useI18n()
   const [sharing, setSharing] = useState(false)
   const inProtected = useInProtected()
@@ -87,29 +95,20 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
     return (
       <>
         {!readOnly && <ColorPicker value={note.color} onChange={(color) => onChange({ color })} />}
-        {canRemind && <ReminderMenu note={note} onChange={onChange} variant="icon" />}
-        <DropdownMenu>
-          <Tooltip label={t('act.more')}>
-            <DropdownMenuTrigger asChild>
-              {/* Named "More" from 640px up; an icon with the same name on phones, where there's no room. */}
-              <Button variant="ghost" size="sm" aria-label={t('act.moreShort')} className="max-sm:aspect-square max-sm:px-0">
-                <Ellipsis />
-                <span className="max-sm:hidden">{t('act.moreShort')}</span>
-              </Button>
-            </DropdownMenuTrigger>
-          </Tooltip>
-          <DropdownMenuContent align="end" side="top" collisionPadding={8} className="w-56">
-            {onInsertTable && !readOnly && (
-              <>
-                <DropdownMenuItem onSelect={onInsertTable} className="sm:hidden">
-                  <Table /> {t('ed.table')}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator className="sm:hidden" />
-              </>
-            )}
-            <SecondaryItems note={note} readOnly={readOnly} canShare={canShare} onArchive={archive} onShare={() => setSharing(true)} onCopy={onCopy} onTrash={trash} />
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <EditorMore
+          note={note}
+          onChange={onChange}
+          readOnly={readOnly}
+          inProtected={inProtected}
+          canShare={canShare}
+          onInsertTable={onInsertTable}
+          categories={categories}
+          onCreateCategory={onCreateCategory}
+          onArchive={archive}
+          onShare={() => setSharing(true)}
+          onCopy={onCopy}
+          onTrash={trash}
+        />
         {share}
       </>
     )
@@ -310,5 +309,190 @@ function MoveItems({ note }: { note: Note }) {
         </DropdownMenuItem>
       ))}
     </>
+  )
+}
+
+/**
+ * The editor's More: every action that isn't on its toolbar, each with its name (src/lib/noteActions.ts).
+ * Folder… and Remind me… show their choices in the menu's place, with Back, so they fit on a phone.
+ */
+function EditorMore({
+  note,
+  onChange,
+  readOnly,
+  inProtected,
+  canShare,
+  onInsertTable,
+  categories,
+  onCreateCategory,
+  onArchive,
+  onShare,
+  onCopy,
+  onTrash,
+}: Omit<SecondaryProps, 'readOnly'> & {
+  onChange: (patch: NotePatch) => void
+  readOnly: boolean
+  inProtected: boolean
+  onInsertTable?: (cols: number, rows: number) => void
+  categories?: Categories
+  onCreateCategory?: (name: string) => string
+}) {
+  const { t } = useI18n()
+  const move = useNoteMove()
+  const [open, setOpen] = useState(false)
+  const [panel, setPanel] = useState<'main' | 'folder' | 'remind' | 'move' | 'table'>('main')
+  // A table goes in once the menu has closed and let go of focus, so the cursor lands in it.
+  const pendingTable = useRef<{ cols: number; rows: number } | null>(null)
+  const go = (p: typeof panel) => (e: Event) => {
+    e.preventDefault()
+    setPanel(p)
+  }
+  const actions = editorMoreActions({
+    trashed: !!note.trashedAt,
+    readOnly,
+    inProtected,
+    demo: !canShare && !inProtected,
+    canMove: !!move?.targets.length && !note.bookmark,
+  })
+  const has = (a: Parameters<typeof actions.includes>[0]) => actions.includes(a)
+  const back = (
+    <>
+      <DropdownMenuItem
+        className="text-muted-foreground"
+        onSelect={(e) => {
+          e.preventDefault()
+          setPanel('main')
+        }}
+      >
+        <ChevronLeft /> {t('nb.back')}
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+    </>
+  )
+  const folder = note.category ? categories?.byId.get(note.category) : undefined
+  return (
+    <DropdownMenu
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o)
+        if (!o) setPanel('main')
+      }}
+    >
+      <DropdownMenuTrigger asChild>
+        {/* Named "More" from 640px up; an icon with the same name on phones, where there's no room. */}
+        <Button variant="ghost" size="sm" aria-label={t('act.moreShort')} className="max-sm:aspect-square max-sm:px-0">
+          <Ellipsis />
+          <span className="max-sm:hidden">{t('act.moreShort')}</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        side="top"
+        collisionPadding={8}
+        className="max-h-[min(30rem,var(--radix-dropdown-menu-content-available-height))] w-64 overflow-y-auto"
+        onCloseAutoFocus={(e) => {
+          const chosen = pendingTable.current
+          if (!chosen || !onInsertTable) return
+          pendingTable.current = null
+          e.preventDefault()
+          onInsertTable(chosen.cols, chosen.rows)
+        }}
+      >
+        {panel === 'table' ? (
+          <>
+            {back}
+            <TableGrid
+              onChoose={(cols, rows) => {
+                pendingTable.current = { cols, rows }
+                setOpen(false)
+              }}
+            />
+          </>
+        ) : panel === 'move' && move ? (
+          <>
+            {back}
+            <DropdownMenuLabel>{t('sp.moveTo')}</DropdownMenuLabel>
+            {move.targets.map((target) => (
+              <DropdownMenuItem key={target.id ?? 'own'} onSelect={() => move.move(note, target.id)}>
+                {target.id === PROTECTED ? <Lock /> : target.id ? <SpaceIcon color={target.color} className="size-5 [&_svg]:size-3" /> : <StickyNote />}
+                <span className="truncate">{target.name}</span>
+              </DropdownMenuItem>
+            ))}
+          </>
+        ) : panel === 'folder' && categories && onCreateCategory ? (
+          <>
+            {back}
+            <CategoryOptions
+              value={note.category}
+              categories={categories}
+              onChange={(category) => {
+                onChange({ category })
+                setOpen(false)
+              }}
+              onCreate={onCreateCategory}
+            />
+          </>
+        ) : panel === 'remind' ? (
+          <>
+            {back}
+            <DropdownMenuLabel>{t('rem.set')}</DropdownMenuLabel>
+            <ReminderOptions note={note} onChange={onChange} onDone={() => setOpen(false)} />
+          </>
+        ) : (
+          <>
+            {onInsertTable && !readOnly && (
+              <>
+                <DropdownMenuItem onSelect={go('table')}>
+                  <Table /> <span className="flex-1">{t('ed.tableMenu')}</span>
+                  <ChevronRight className="text-muted-foreground" />
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            )}
+            {has('category') && categories && onCreateCategory && (
+              <DropdownMenuItem onSelect={go('folder')}>
+                <FolderInput /> <span className="flex-1">{t('act.folder')}</span>
+                {folder && <span className="max-w-24 truncate text-xs text-muted-foreground">{folder.title}</span>}
+                <ChevronRight className="text-muted-foreground" />
+              </DropdownMenuItem>
+            )}
+            {has('remind') && (
+              <DropdownMenuItem onSelect={go('remind')}>
+                {note.reminder ? <Bell /> : <BellPlus />} <span className="flex-1">{t('act.remind')}</span>
+                <ChevronRight className="text-muted-foreground" />
+              </DropdownMenuItem>
+            )}
+            {has('move') && (
+              <DropdownMenuItem onSelect={go('move')}>
+                <BookUp /> <span className="flex-1">{t('act.moveNotebook')}</span>
+                <ChevronRight className="text-muted-foreground" />
+              </DropdownMenuItem>
+            )}
+            {has('share') && (
+              <DropdownMenuItem onSelect={onShare}>
+                <Share2 /> {t('act.shareLink')}
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem onSelect={onCopy}>
+              <Copy /> {readOnly ? t('sp.copyToMine') : t('act.copy')}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onChange({ pinned: !note.pinned })}>
+              {note.pinned ? <PinOff /> : <Pin />} {note.pinned ? t('act.unpin') : t('act.pin')}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onArchive}>
+              {note.archived ? <ArchiveRestore /> : <Archive />} {note.archived ? t('act.unarchive') : t('act.archive')}
+            </DropdownMenuItem>
+            {has('trash') && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" onSelect={onTrash}>
+                  <Trash2 /> {t('act.trash')}
+                </DropdownMenuItem>
+              </>
+            )}
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
