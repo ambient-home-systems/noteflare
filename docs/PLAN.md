@@ -511,3 +511,17 @@ What's needed whichever way: a service worker that can decrypt without the app o
 5. **Upload cap:** 250 MB per file, with a storage meter in Account that warns as the free 10 GB fills.
 6. **Shared notes:** merge on save first, real-time co-editing later. Storage and the live path are designed so real-time needs no migration (see section 5).
 7. **No import from linkding.** Bookmarks start fresh.
+
+## UX review fixes (review of v0.10.0)
+
+The UX/UI and functionality review of `620d5a5` listed 33 issues. Most were fixed by the pull requests that followed it (#20, #23, #25, #26); this round closed the rest. Per-issue status is in [UX-FIXES.md](UX-FIXES.md).
+
+- **Reminders that ring with the app closed**: content-free Web Push (`worker/push.ts`, migration `0016_push.sql`, a minute cron), opaque per-reminder tokens inside the encrypted note, an "Overdue reminders" panel after unlocking, and honest copy when notifications are off or push isn't set up.
+- **Family sharing that finishes**: pending invites that survive reloads and turn into "Add now" (migration `0017_space_invites.sql`), key verification made optional ("Not verified" / Verify now with a four-word phrase), a one-time "shared with you" notice, and a picker to move notes into a new notebook.
+- **Safer and easier editing**: Delete forever with an 8-second Undo, a Markdown format bar, a six-button phone toolbar with Reminder and Take a photo.
+- **Finding things**: every-word and phrase search with better accent folding, scope shown with "Search everywhere", and "Search all notebooks".
+- **Layout**: Take a note bar instead of a desktop FAB, a compact list view, a calmer header with a sync details menu, a three-action card row on desktop and long-press select on touch.
+- **Speed**: the lock screen loads about half the JavaScript (languages, the highlighter, import readers and rare dialogs load on demand); the unlock animation is lighter and skipped on low-end devices, with `scripts/unlock-smoke.mjs` to catch crashes.
+
+Still open: the 250 KB lock-screen budget from the review isn't reachable while the app uses React DOM (about 207 KB minified on its own); the lock screen needs about 456 KB (≈145 KB gzip) today.
+

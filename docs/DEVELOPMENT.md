@@ -22,6 +22,26 @@ The demo runs with no server: the API is answered from the browser's IndexedDB (
 
 [ARCHITECTURE.md](ARCHITECTURE.md) explains how the pieces fit together.
 
+### Running the built app with Wrangler (gotchas)
+
+```bash
+printf 'DEV_USER_EMAIL=tester@example.com\nACCESS_TEAM_DOMAIN=todo\nACCESS_AUD=todo\nALLOWED_EMAILS=todo\n' > .dev.vars
+bun run build
+bunx wrangler d1 migrations apply DB --local
+bunx wrangler dev --port 8787 --local-upstream localhost:8787
+```
+
+- Wrangler ignores empty values in `.dev.vars`, so use `todo`: the Worker treats it as unset (`worker/setup.ts` `isUnset`).
+- `--local-upstream localhost:8787` is needed because `wrangler.jsonc` has custom-domain routes; without it Wrangler rewrites the host to the production one and the local login is refused.
+- Restart `wrangler dev` after each `bun run build`: the new asset names aren't picked up otherwise.
+- A second person, for shared notebooks: another instance with `--port 8788 --inspector-port 9230 --local-upstream localhost:8788 --var DEV_USER_EMAIL:family@example.com` and the same `--persist-to` directory.
+- Reminder pushes: `node scripts/vapid.mjs mailto:you@example.com` prints keys; put them in `.dev.vars` as `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT`, then run the minute cron with `curl "http://localhost:8787/cdn-cgi/local/scheduled?cron=*+*+*+*+*"`.
+- The bookmark preview fetch may fail with 422 in a sandbox without outbound network; that's the environment, not the app.
+
+### Unlock smoke test
+
+`node scripts/unlock-smoke.mjs [--url http://localhost:8787] [--runs 20] [--seed]` unlocks NoteFlare in fresh Chromium contexts at 1280×800 and 390×844 (touch), with motion on, and counts renderer crashes (Chromium's tab used to crash about half a second after Unlock). It presents an 8-core, 8 GB device so the unlock animation runs even on a small CI machine, sets the passphrase on first use, and exits 1 on any crash. Run it after changing the unlock animation, `cardProps`, `motion.ts` or the board's first render.
+
 ## Before you deploy
 
 ```bash

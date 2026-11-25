@@ -6,6 +6,23 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Added
 
+- Reminders reach you with NoteFlare closed: Web Push, with nothing in the push itself (the notification says only "NoteFlare reminder"). The server keeps an opaque random token and a time per reminder, never which note. Set the `VAPID_*` secrets to turn it on (`node scripts/vapid.mjs`); without them reminders still alert while the app is open, and the app says so. Turn notifications on from a note's reminder menu or the Reminders page; if the browser blocks them, it says how to allow them.
+- "Overdue reminders" after unlocking: reminders that came due while NoteFlare was closed or locked, at the top of Notes and Reminders, each with Open, Done and Snooze 1 hour.
+- Delete forever has Undo: the note leaves the trash at once, and only after 8 seconds (or when you close or leave the page) is it deleted, with its images.
+- A format bar while editing: Bold, Italic, Heading, Bulleted and Numbered list, Quote, Link and Code, each with Undo. Shortcuts: Ctrl/⌘+B, I, K, E, Shift+7 and Shift+8.
+- Family sharing: invite someone who hasn't set up NoteFlare yet. The invite waits ("Waiting for … to set up NoteFlare", with Copy invite message), survives reloads, and turns into "… is ready" with Add now once they've set up. Adding no longer needs comparing key fingerprints first: a member shows "Not verified" with Verify now (both fingerprints and a four-word phrase) and Mark as verified, kept on your device. Someone added to a notebook sees "<owner> shared <name> with you" once. "Move notes into <name>" picks your notes and bookmarks to move in, with one Undo.
+- Search finds every word, in any order ("onion ginger"), and "quoted phrases" as written. A search narrowed by a folder or label says so, with "Search everywhere in <notebook>", and "Search all notebooks" lists matches in your notes and shared notebooks (never Protected), each with its notebook.
+- "Take a note…" at the top of Notes on wide screens, with New checklist and a picture/file button; "Add a link…" on Bookmarks.
+- A real list view: one compact row per note with its color, title, a line of text, folder and labels, reminder, date and ⋯.
+- Settings → Security: auto-lock "Only when I close the app", and "Lock Protected after" 1, 5 or 15 minutes.
+- Get started also offers Install on this device and Invite family; each ticks itself.
+- The lock screen has "Not you? Sign out", which says first if changes would be lost.
+- On touch screens, a long press on a card starts select mode with it picked.
+- Attach in a note on a phone offers Take a photo.
+- `IOS_SHORTCUT_URL`: link a Shortcut you made once, and the iPhone section offers "Get the Shortcut" instead of the steps.
+- Addresses written as `/notes/<id>`, `/protected/notes`, `?media=files` and `/settings/appearance` (or `sharing`, `about`) work too.
+- `scripts/unlock-smoke.mjs`: unlocks many times in fresh browsers with motion on and counts crashes.
+
 - Family can sign in. `ALLOWED_EMAILS` names the administrators; they let other people in from **Settings → People** (an email, or `@domain` for everyone there), with no redeploy, and remove them again (their notes stay stored and come back if they're added again). Someone signed in to Cloudflare but not on the list sees "This NoteFlare is private" with "Use a different account", instead of an endless "Sign in again". Adding someone to a shared notebook says, under the address, when they can't open NoteFlare yet (administrators get a link to People) or haven't set it up yet.
 - Addresses for everything: `/notes`, `/bookmarks`, `/media`, `/reminders`, `/archive`, `/trash`, a shared notebook (`/nb/…`), an open note (`…/note/…`), Settings (`/settings/…`), and a folder, label or search in the address. Back closes the open note, the phone drawer and Settings before it leaves a place, so Android's Back no longer closes the app with a note open. Reloading and unlocking returns to where you were. An address to something that's gone shows the nearest place and says so; one in Protected asks for your passphrase first.
 - Settings → General → Animations: Follow system, On or Off, on this device. Off turns off every animation, the page transitions and the theme circle included.
@@ -71,6 +88,17 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- The header keeps search, sync, Lock and your account. The sync cloud opens its details with Sync now; the theme switch is in the account menu (with Keyboard shortcuts), and the notes layout switch is beside Select.
+- Wide screens have no floating New note button over the notes; phones and tablets keep it, with room below the last card.
+- Cards on pointer screens show Color, Archive and ⋯ on hover (Pin stays in the corner).
+- The note editor's toolbar: Checklist, Attach, Labels, Color, Reminder and More, 44 px each on phones. Phones have no Edit/Preview switch: tap the text to edit, Done to read again. Folder… has a folder icon and Move to notebook a book icon.
+- Reminders is always in the sidebar, with an empty page that says how to set one.
+- A new bookmark's Read later is off until you turn it on.
+- Toasts show at the top on phones, so they never cover the editor's bar, a form or the New note button.
+- Only the language in use is downloaded, and rarely used screens load when first opened: the lock screen needs about half the JavaScript it did.
+- Search also folds ø, ß, æ, œ and the Vietnamese horn (ơ, ư) and ignores extra spaces.
+- Export and backup: "Restoring it needs the passphrase you use today" is a highlighted note.
+- Protected's passphrase field has a visible label.
 - The sidebar starts with a notebook switcher (My notes, Protected, your shared notebooks with their People and Rename, and New shared notebook), then New note (or New bookmark) on wide screens, the places, Folders, Labels, and Archive and Trash. There's no "All notes", "All bookmarks" or "All" chip any more: the place is everything, and choosing the chosen folder or label again leaves it. The page title is a breadcrumb, "Notes › Work › #dev", each part a way back.
 - Choosing a folder while on Images and files or Bookmarks, when nothing there is in it, shows its notes. Folder counts count what the place you're in lists, and say so ("Folders · bookmarks"); the chosen folder keeps its count. Images and files narrow to the chosen folder.
 - Settings has its own address and five tabs: General, Security, People (administrators), Your data and Advanced. The account menu keeps your email, sync status, Settings, Lock now and Sign out; Keyboard shortcuts are in Settings → General (and still on ?). An available update is marked in Settings → Advanced.
@@ -120,6 +148,9 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- A note too large to save showed "will retry on your next edit" while the editor said to shorten it, and couldn't be moved to the trash. There's no toast now, and trashing it works (a saved note's last saved text goes to the trash), clearing the banner.
+- The unlock animation does less: 12 cards at most, shorter ciphertext, no glow, and none on devices with little memory or four cores or fewer.
+- "Skip to notes" lands on the first note.
 - Unlocking no longer runs a page transition, and no more than 12 cards take part in any transition, with one transition at a time: Chromium's tab could crash shortly after unlocking a board of notes.
 - A note editor that fails to draw keeps what was typed, closes, and offers Reopen.
 - Ending a list with Enter on an empty item leaves a blank line, so the next line isn't part of the last item; an empty indented item moves out a level first.

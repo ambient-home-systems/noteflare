@@ -2000,7 +2000,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                   </Section>
                 )}
                 {others.length > 0 && (
-                  <Section label={pinned.length ? t('nb.others') : undefined} layout={layout} count={others.length}>
+                  <Section label={pinned.length ? t('nb.others') : undefined} hidden={t('nb.notes')} layout={layout} count={others.length}>
                     {others.map((n, i) => (
                       <NoteCard key={n.id} {...cardProps(n, pinned.length + i, board, cardHandlers)} />
                     ))}
@@ -2341,10 +2341,10 @@ function Chip({ active, quiet, onClick, count, title, children, icon, label }: C
   )
 }
 
-function Section({ label, layout, count, children }: { label?: string; layout: Layout; count: number; children: ReactNode }) {
+function Section({ label, hidden, layout, count, children }: { label?: string; hidden?: string; layout: Layout; count: number; children: ReactNode }) {
   return (
     <section className={cn('mb-8', layout === 'list' && 'mx-auto max-w-2xl')}>
-      {label && <h2 className="mb-3 px-1 text-sm font-medium text-muted-foreground">{label}</h2>}
+      {label ? <h2 className="mb-3 px-1 text-sm font-medium text-muted-foreground">{label}</h2> : hidden && <h2 className="sr-only">{hidden}</h2>}
       {/* At most one column per card: two pinned notes share the row instead of leaving half of it empty. */}
       <div className={layout === 'list' ? 'grid gap-1.5' : 'masonry'} style={layout === 'list' ? undefined : { columnCount: count }}>
         {children}
