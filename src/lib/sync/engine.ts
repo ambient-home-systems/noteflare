@@ -551,8 +551,44 @@ export class NoteSync {
     const prev = this.outbox.get(id)
     const known = prev?.kind === 'put' ? prev.base : this.synced.get(id)
     const base = known && known.version === latest.version ? known : undefined
-    // The server would refuse it: keep it here, and say so once rather than on every keystroke.
+    // The server would refuse it: keep it here. The editor and the banner say so; no toast (SAVE-01).
     const tooLarge = ciphertext.length > MAX_NOTE_CIPHERTEXT
+
+    // Too large and going to the trash: don't hold the trash back on the text (SAVE-01).
+    if (tooLarge && snapshot.trashedAt) {
+      const accepted = known ?? this.synced.get(id)
+      if (latest.version === 0 && this.inflightId !== id) {
+        // Never saved: nothing on the server to trash. Drop what was queued; the note stays in this
+        // device's trash until it's deleted or restored (restoring it holds it back again).
+        if (prev) await this.removeEntry(id, prev)
+        this.refreshPending()
+        return
+      }
+      if (accepted) {
+        // Saved before: trash the copy the server last accepted, with the trash's flags. The longer
+        // text stays on this device (in the open note) until it's reloaded from the server.
+        const entry: OutboxEntry = {
+          id,
+          kind: 'put',
+          seq: ++this.seq,
+          base,
+          body: {
+            ciphertext: accepted.ciphertext,
+            iv: accepted.iv,
+            pinned: snapshot.pinned,
+            archived: snapshot.archived,
+            trashedAt: snapshot.trashedAt,
+            position: snapshot.position,
+            baseVersion: latest.version,
+          },
+        }
+        this.outbox.set(id, entry)
+        this.refreshPending()
+        await this.store.putOutbox(entry)
+        void this.flush()
+        return
+      }
+    }
 
     const entry: OutboxEntry = {
       id,
@@ -572,7 +608,6 @@ export class NoteSync {
     }
     this.outbox.set(id, entry)
     this.refreshPending()
-    if (tooLarge && prev?.failed?.reason !== 'too_large') this.hooks.onRejected()
     await Promise.all([
       this.store.putOutbox(entry),
       this.store.putNotes([localRow({ ...snapshot, version: latest.version }, ciphertext, iv)]),
