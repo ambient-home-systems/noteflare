@@ -1,22 +1,25 @@
-import { useEffect, useId, useState, type FormEvent } from 'react'
-import { Check, Ellipsis, KeyRound, LogOut, Pencil, Trash2, UserPlus, Users, X } from 'lucide-react'
+import { useCallback, useEffect, useId, useState, type FormEvent } from 'react'
+import { Check, Copy, Ellipsis, FolderInput, LogOut, Pencil, Send, ShieldCheck, Trash2, UserPlus, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Tooltip } from '@/components/ui/tooltip'
 import { t as translate, useI18n } from '@/i18n'
 import { api, ApiError } from '@/lib/api'
 import { fingerprint, NOTE_COLORS, type NoteColor, type SpaceMeta } from '@/lib/crypto'
+import { fingerprintBlocks, fingerprintWords } from '@/lib/fingerprintWords'
 import { useIdentity } from '@/lib/identity'
+import { setVerified, useVerifiedKeys } from '@/lib/verified'
 import { useVault } from '@/lib/vault'
 import { spaceName } from '@/lib/spaces'
 import type { SpacesManager, SpaceView } from '@/lib/sync/spaces'
 import { cn } from '@/lib/utils'
 import { confirm } from '@/lib/confirm'
 import { colorVar } from './noteColors'
-import type { SpaceRole } from '../../shared/types'
+import type { SpaceInvite, SpaceRole } from '../../shared/types'
 
 const MAX_NAME = 80
 type MemberRole = Exclude<SpaceRole, 'owner'>
@@ -153,7 +156,16 @@ export function SpaceDialog({ mode, onClose, onSave }: { mode: SpaceDialogMode; 
             <SpaceIcon color={values.color} className="size-7 [&_svg]:size-4" />
             {mode?.kind === 'edit' ? t('sp.rename') : t('sp.new')}
           </DialogTitle>
-          <DialogDescription>{mode?.kind === 'edit' ? t('sp.renameLead') : t('sp.newLead')}</DialogDescription>
+          <DialogDescription>
+            {mode?.kind === 'edit' ? (
+              t('sp.renameLead')
+            ) : (
+              <>
+                <span className="block font-medium text-foreground">{t('sp.newIntro')}</span>
+                <span className="mt-1 block">{t('sp.newLead')}</span>
+              </>
+            )}
+          </DialogDescription>
         </DialogHeader>
         <form onSubmit={(e) => void submit(e)} className="grid gap-5">
           <div className="grid gap-1.5">
@@ -204,23 +216,55 @@ export function SpaceDialog({ mode, onClose, onSave }: { mode: SpaceDialogMode; 
   )
 }
 
-/** A fingerprint in its four-per-row groups, as Your key shows it. */
+/** A fingerprint in blocks of four characters, four to a row, as Your key shows it. */
 function Fingerprint({ value, className }: { value: string; className?: string }) {
   const { t } = useI18n()
   return (
     <p className={cn('grid grid-cols-4 gap-x-3 gap-y-0.5 font-mono font-medium tracking-wider select-all', className)} aria-label={t('key.fingerprint')}>
-      {value.split(' ').map((g, i) => (
+      {fingerprintBlocks(value).map((g, i) => (
         <span key={i}>{g}</span>
       ))}
     </p>
   )
 }
 
+/** A key to compare: whose it is, its fingerprint and its four words. */
+function KeyToCompare({ title, value }: { title: string; value: string }) {
+  const { t } = useI18n()
+  const [words, setWords] = useState<string[] | null>(null)
+  useEffect(() => {
+    let live = true
+    void fingerprintWords(value).then((w) => live && setWords(w))
+    return () => {
+      live = false
+    }
+  }, [value])
+  return (
+    <div className="grid gap-1 rounded-lg bg-foreground/[0.05] px-3 py-2">
+      <p className="text-xs text-muted-foreground">{title}</p>
+      <Fingerprint value={value} className="text-sm" />
+      {words && (
+        <p className="text-sm">
+          <span className="text-muted-foreground">{t('sp.inWords')}: </span>
+          <span className="font-medium">{words.join(' · ')}</span>
+        </p>
+      )}
+    </div>
+  )
+}
+
 const errorOf = (err: unknown) => (err instanceof ApiError ? ((err.body as { error?: string } | null)?.error ?? '') : '')
 
+/** What an invitee is sent: where to go and the two steps, in plain words. */
+export const inviteMessage = (name: string, email: string, url: string) => translate('sp.inviteMessage', { name, email, url })
+
+/** Why adding someone failed, under the address box: the words, and what can be done there. */
+type AddProblem = { text: string; people?: boolean; invite?: string }
+
 /**
- * Who's in a shared notebook, and what each can do. The owner adds people (after comparing
- * their key's fingerprint), changes roles and removes people; everyone can check a member's key.
+ * Who's in a shared notebook, and what each can do. The owner adds people (at once, once their key
+ * is found), invites those who haven't set up NoteFlare yet, changes roles and removes people;
+ * everyone can verify a member's key by comparing fingerprints, which is remembered on this device.
  */
 export function SpaceMembersDialog({
   space,
@@ -230,6 +274,7 @@ export function SpaceMembersDialog({
   onRename,
   onDeparting,
   onOpenPeople,
+  onMoveNotes,
 }: {
   space: SpaceView | null
   manager: SpacesManager | null
@@ -240,40 +285,80 @@ export function SpaceMembersDialog({
   onDeparting: (id: string) => void
   /** Administrators: open Settings → People, to let someone use NoteFlare before adding them here. */
   onOpenPeople?: () => void
+  /** Open the picker to move your own notes into this notebook. Left out: no such button. */
+  onMoveNotes?: (space: SpaceView) => void
 }) {
   const { t } = useI18n()
   const { admin } = useVault()
   // Why the address can't be added, under the address box (not a toast behind the dialog).
-  const [addError, setAddError] = useState<{ text: string; people?: boolean } | null>(null)
+  const [addError, setAddError] = useState<AddProblem | null>(null)
   const ids = useId()
   const identity = useIdentity()
+  const verified = useVerifiedKeys(me)
   const [email, setEmail] = useState('')
   const [role, setRole] = useState<MemberRole>('editor')
-  // The person being added, once their key is found: what they should see under Your key.
-  const [found, setFound] = useState<{ email: string; publicKey: string; fingerprint: string } | null>(null)
+  // Each member's key fingerprint, as the server gives their key now ('missing' when it has none).
   const [keys, setKeys] = useState<Record<string, string | 'missing'>>({})
+  // The member whose key is open for comparing.
+  const [verifying, setVerifying] = useState<string | null>(null)
+  const [invites, setInvites] = useState<SpaceInvite[]>([])
   const [busy, setBusy] = useState(false)
   const open = space !== null
 
   useEffect(() => {
     if (open) return
     setEmail('')
-    setFound(null)
     setKeys({})
+    setVerifying(null)
+    setInvites([])
     setAddError(null)
   }, [open])
 
   const info = space?.info
   const owner = info?.role === 'owner'
   const canRename = !!space?.meta && info?.role !== 'viewer'
+  const spaceId = space?.id ?? null
+  const memberList = info?.members.map((m) => m.email).join(',') ?? ''
+
+  // Everyone's key, to say whether you've verified it (a changed key reads as not verified).
+  useEffect(() => {
+    if (!open || !memberList) return
+    let live = true
+    for (const who of memberList.split(',')) {
+      if (who === me) continue
+      api.getUserKey(who).then(
+        async (k) => {
+          const fp = await fingerprint(k.publicKey)
+          if (live) setKeys((m) => (m[who] === fp ? m : { ...m, [who]: fp }))
+        },
+        () => live && setKeys((m) => ({ ...m, [who]: 'missing' })),
+      )
+    }
+    return () => {
+      live = false
+    }
+  }, [open, memberList, me])
+
+  const loadInvites = useCallback(async () => {
+    if (!spaceId) return
+    try {
+      setInvites(await api.listSpaceInvites(spaceId))
+    } catch {
+      /* offline: the list shows again next time */
+    }
+  }, [spaceId])
+  useEffect(() => {
+    if (open && owner) void loadInvites()
+  }, [open, owner, memberList, loadInvites])
 
   /** Why a change failed, in words. `who` is the address being added, for the messages that name it. */
-  const failure = (err: unknown, who?: string): { text: string; people?: boolean } => {
+  const failure = (err: unknown, who?: string): AddProblem => {
     const code = errorOf(err)
     if (who && code === 'not_allowed') return admin ? { text: t('sp.notAllowedAdmin', { email: who }), people: true } : { text: t('sp.notAllowed', { email: who }) }
-    if (who && (code === 'no_key' || (err instanceof ApiError && err.status === 404))) return { text: t('sp.notSetUp', { email: who, host: location.host }) }
+    if (who && (code === 'no_key' || (err instanceof ApiError && err.status === 404))) return { text: t('sp.notSetUpInvite', { email: who }), invite: who }
     if (code === 'already_member') return { text: t('sp.alreadyMember') }
     if (code === 'too_many_members') return { text: t('sp.tooMany') }
+    if (code === 'too_many_invites') return { text: t('sp.tooManyInvites') }
     return { text: navigator.onLine ? t('sp.failed') : t('sp.offline') }
   }
 
@@ -299,35 +384,52 @@ export function SpaceMembersDialog({
     }
   }
 
-  const lookUp = (e: FormEvent) => {
+  /** Find their key and add them at once; verifying it is a separate, optional step. */
+  const add = (e: FormEvent) => {
     e.preventDefault()
     const who = email.trim().toLowerCase()
-    if (!who || busy || !space) return
+    if (!who || busy || !space || !manager) return
     if (who === me) return setAddError({ text: t('sp.notYourself') })
     if (space.info.members.some((m) => m.email === who)) return setAddError({ text: t('sp.alreadyMember') })
     setAddError(null)
-    void run(async () => {
-      const key = await api.getUserKey(who)
-      setFound({ email: key.email, publicKey: key.publicKey, fingerprint: await fingerprint(key.publicKey) })
-    }, undefined, who)
+    void run(
+      async () => {
+        const key = await api.getUserKey(who)
+        await manager.addMember(space.id, key.email, role, key.publicKey)
+      },
+      t('sp.addedToast', { who }),
+      who,
+    ).then((ok) => ok && setEmail(''))
   }
 
-  const add = () => {
-    if (!found || !space || !manager) return
-    void run(() => manager.addMember(space.id, found.email, role, found.publicKey), t('sp.addedToast', { who: found.email }), found.email).then((ok) => {
+  /** They haven't set up NoteFlare: keep them as an invite, to add once they have. */
+  const invite = (who: string) => {
+    if (!space) return
+    void run(() => api.inviteToSpace(space.id, who, role), t('sp.invited', { email: who }), who).then((ok) => {
       if (!ok) return
-      setFound(null)
       setEmail('')
+      setAddError(null)
+      void loadInvites()
     })
   }
 
-  const showKey = async (who: string) => {
-    if (keys[who]) return setKeys(({ [who]: _, ...rest }) => rest)
+  const addInvited = (i: SpaceInvite) => {
+    if (!space || !manager) return
+    void run(() => manager.addMember(space.id, i.email, i.role), t('sp.addedToast', { who: i.email })).then(() => void loadInvites())
+  }
+
+  const removeInvite = (i: SpaceInvite) => {
+    if (!space) return
+    void run(() => api.removeSpaceInvite(space.id, i.email), t('sp.inviteRemoved', { email: i.email })).then(() => void loadInvites())
+  }
+
+  const copyInvite = async (i: SpaceInvite) => {
+    if (!space) return
     try {
-      const k = who === me && identity.status === 'ready' ? identity.fingerprint : await fingerprint((await api.getUserKey(who)).publicKey)
-      setKeys((m) => ({ ...m, [who]: k }))
+      await navigator.clipboard.writeText(inviteMessage(spaceName(space), i.email, location.origin))
+      toast(t('sp.inviteCopied'))
     } catch {
-      setKeys((m) => ({ ...m, [who]: 'missing' }))
+      toast.error(t('sp.failed'))
     }
   }
 
@@ -346,11 +448,13 @@ export function SpaceMembersDialog({
   }
 
   const roleName = (r: SpaceRole) => t(r === 'owner' ? 'sp.roleOwner' : r === 'editor' ? 'sp.roleEditor' : 'sp.roleViewer')
+  const mine = identity.status === 'ready' ? identity.fingerprint : null
+  const selectClass = 'h-9 rounded-md border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent
-        className="sm:max-w-lg"
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg"
         // The owner starts in the address box (adding people is why they're here); others on the
         // dialog itself, not on a button whose tooltip would then take the first Escape.
         onOpenAutoFocus={(e) => {
@@ -378,6 +482,12 @@ export function SpaceMembersDialog({
 
             {!space.meta && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm">{t('sp.cantOpen')}</p>}
 
+            {onMoveNotes && space.meta && info.role !== 'viewer' && (
+              <Button variant="outline" className="justify-self-start" onClick={() => onMoveNotes(space)}>
+                <FolderInput /> {t('sp.moveNotesInto', { name: spaceName(space) })}
+              </Button>
+            )}
+
             <section className="grid gap-1" aria-labelledby={`${ids}-people`}>
               <h3 id={`${ids}-people`} className="text-sm font-medium">
                 {t('sp.people', { n: info.members.length })}
@@ -385,21 +495,42 @@ export function SpaceMembersDialog({
               <ul className="-mx-2 grid">
                 {info.members.map((m) => {
                   const key = keys[m.email]
+                  const isMe = m.email === me
+                  const checked = !isMe && !!key && key !== 'missing' && verified(m.email, key)
+                  const panel = verifying === m.email
                   return (
                     <li key={m.email} className="grid gap-1 rounded-lg px-2 py-1.5 hover:bg-accent/50">
                       <div className="flex min-w-0 items-center gap-2">
                         <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full bg-primary/15 text-xs font-semibold">
                           {m.email[0]?.toUpperCase()}
                         </span>
-                        <span className="min-w-0 flex-1 truncate text-sm" title={m.email}>
-                          {m.email}
-                          {m.email === me && <span className="text-muted-foreground"> · {t('sp.you')}</span>}
+                        <span className="grid min-w-0 flex-1">
+                          <span className="truncate text-sm" title={m.email}>
+                            {m.email}
+                            {isMe && <span className="text-muted-foreground"> · {t('sp.you')}</span>}
+                          </span>
+                          {!isMe && (
+                            <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                              {checked ? (
+                                <span className="inline-flex items-center gap-1">
+                                  <ShieldCheck aria-hidden className="size-3.5" /> {t('sp.verified')}
+                                </span>
+                              ) : (
+                                <span>{t('sp.notVerified')}</span>
+                              )}
+                              <button
+                                type="button"
+                                className="text-link underline-offset-2 hover:underline"
+                                aria-expanded={panel}
+                                aria-controls={`${ids}-verify-${m.email}`}
+                                aria-label={t('sp.verifyNowOf', { who: m.email })}
+                                onClick={() => setVerifying(panel ? null : m.email)}
+                              >
+                                {checked ? t('sp.showKey') : t('sp.verifyNow')}
+                              </button>
+                            </span>
+                          )}
                         </span>
-                        <Tooltip label={t('sp.checkKey')}>
-                          <Button variant="ghost" size="icon-sm" aria-label={t('sp.checkKeyOf', { who: m.email })} aria-expanded={!!key} onClick={() => void showKey(m.email)}>
-                            <KeyRound />
-                          </Button>
-                        </Tooltip>
                         {owner && m.role !== 'owner' ? (
                           <>
                             <select
@@ -421,9 +552,36 @@ export function SpaceMembersDialog({
                           <span className="px-2 text-sm text-muted-foreground">{roleName(m.role)}</span>
                         )}
                       </div>
-                      {key && (
-                        <div className="ml-9 rounded-md bg-foreground/[0.05] px-3 py-2 text-xs animate-in fade-in-0 duration-150">
-                          {key === 'missing' ? t('sp.keyMissing') : <Fingerprint value={key} className="text-sm" />}
+                      {panel && (
+                        <div id={`${ids}-verify-${m.email}`} className="ml-9 grid gap-2 text-sm animate-in fade-in-0 duration-150">
+                          {!key ? null : key === 'missing' ? (
+                            <p className="text-xs">{t('sp.keyMissing')}</p>
+                          ) : (
+                            <>
+                              <p className="text-pretty text-muted-foreground">{t('sp.verifyLead', { who: m.email })}</p>
+                              <KeyToCompare title={t('sp.theirKey', { who: m.email })} value={key} />
+                              {mine && <KeyToCompare title={t('sp.yourKeyAsSeen')} value={mine} />}
+                              <div className="flex flex-wrap gap-2">
+                                {checked ? (
+                                  <Button variant="ghost" size="sm" onClick={() => setVerified(me, m.email, key, false)}>
+                                    {t('sp.markUnverified')}
+                                  </Button>
+                                ) : (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => {
+                                      setVerified(me, m.email, key, true)
+                                      setVerifying(null)
+                                      toast(t('sp.verifiedToast', { who: m.email }))
+                                    }}
+                                  >
+                                    <ShieldCheck /> {t('sp.markVerified')}
+                                  </Button>
+                                )}
+                              </div>
+                            </>
+                          )}
                         </div>
                       )}
                     </li>
@@ -433,70 +591,96 @@ export function SpaceMembersDialog({
               <p className="text-xs text-muted-foreground">{t('sp.rolesHelp')}</p>
             </section>
 
+            {owner && invites.length > 0 && (
+              <section className="grid gap-1" aria-labelledby={`${ids}-invites`}>
+                <h3 id={`${ids}-invites`} className="text-sm font-medium">
+                  {t('sp.pending')}
+                </h3>
+                <ul className="-mx-2 grid">
+                  {invites.map((i) => (
+                    <li key={i.email} className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-2 py-1.5">
+                      <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full border border-dashed text-xs font-semibold text-muted-foreground">
+                        {i.email[0]?.toUpperCase()}
+                      </span>
+                      <span className="min-w-0 flex-1 text-sm text-pretty">
+                        {i.ready ? t('sp.isReady', { email: i.email }) : t('sp.waitingFor', { email: i.email })}
+                        <span className="text-muted-foreground"> · {roleName(i.role)}</span>
+                      </span>
+                      <span className="flex gap-1">
+                        {i.ready && space.meta ? (
+                          <Button size="sm" onClick={() => addInvited(i)}>
+                            <UserPlus /> {t('sp.addNow')}
+                          </Button>
+                        ) : (
+                          <Button variant="outline" size="sm" onClick={() => void copyInvite(i)}>
+                            <Copy /> {t('sp.copyInvite')}
+                          </Button>
+                        )}
+                        <Button variant="ghost" size="sm" aria-label={t('sp.removeInviteFor', { email: i.email })} onClick={() => removeInvite(i)}>
+                          {t('sp.remove')}
+                        </Button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
             {owner && space.meta && (
               <section className="grid gap-2 border-t pt-4" aria-labelledby={`${ids}-add`}>
                 <h3 id={`${ids}-add`} className="text-sm font-medium">
                   {t('sp.add')}
                 </h3>
-                {found ? (
-                  <div className="grid gap-3 animate-in fade-in-0 duration-150">
-                    <p className="text-sm text-muted-foreground">{t('sp.compare', { who: found.email })}</p>
-                    <div className="rounded-xl bg-foreground/[0.05] px-4 py-3">
-                      <p className="text-xs text-muted-foreground">{found.email}</p>
-                      <Fingerprint value={found.fingerprint} className="mt-1 text-lg" />
-                    </div>
-                    <div className="flex flex-wrap justify-end gap-2">
-                      <Button variant="ghost" onClick={() => setFound(null)} disabled={busy}>
-                        {t('common.cancel')}
-                      </Button>
-                      <Button aria-busy={busy || undefined} onClick={add} disabled={busy}>
-                        <UserPlus /> {role === 'editor' ? t('sp.addEditor') : t('sp.addViewer')}
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <form onSubmit={lookUp} className="flex flex-wrap gap-2">
-                    <label htmlFor={`${ids}-email`} className="sr-only">
-                      {t('sp.email')}
-                    </label>
-                    <Input
-                      id={`${ids}-email`}
-                      autoFocus
-                      type="email"
-                      autoComplete="off"
-                      inputMode="email"
-                      enterKeyHint="next"
-                      placeholder={t('sp.emailPlaceholder')}
-                      value={email}
-                      onChange={(e) => (setEmail(e.target.value), setAddError(null))}
-                      aria-invalid={addError ? true : undefined}
-                      aria-describedby={addError ? `${ids}-error` : undefined}
+                <form onSubmit={add} className="grid gap-2">
+                  <div className="flex flex-wrap items-start gap-2">
+                    <Field
+                      label={t('sp.email')}
                       className="min-w-48 flex-1"
-                    />
-                    <select
-                      aria-label={t('sp.role')}
-                      value={role}
-                      onChange={(e) => setRole(e.target.value as MemberRole)}
-                      className="h-9 rounded-md border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      error={
+                        addError && (
+                          <>
+                            <p className="text-pretty">{addError.text}</p>
+                            {addError.invite && (
+                              <Button type="button" size="sm" variant="outline" className="text-foreground" onClick={() => invite(addError.invite!)}>
+                                <Send /> {t('sp.invite')}
+                              </Button>
+                            )}
+                            {addError.people && onOpenPeople && (
+                              <button type="button" className="text-link underline" onClick={onOpenPeople}>
+                                {t('sp.openPeople')}
+                              </button>
+                            )}
+                          </>
+                        )
+                      }
                     >
-                      <option value="editor">{t('sp.roleEditor')}</option>
-                      <option value="viewer">{t('sp.roleViewer')}</option>
-                    </select>
-                    <Button type="submit" variant="outline" disabled={!email.trim() || busy}>
-                      {t('sp.next')}
+                      {(c) => (
+                        <Input
+                          {...c}
+                          autoFocus
+                          type="email"
+                          autoComplete="off"
+                          inputMode="email"
+                          enterKeyHint="send"
+                          placeholder={t('sp.emailPlaceholder')}
+                          value={email}
+                          onChange={(e) => (setEmail(e.target.value), setAddError(null))}
+                        />
+                      )}
+                    </Field>
+                    <Field label={t('sp.role')}>
+                      {(c) => (
+                        <select {...c} value={role} onChange={(e) => setRole(e.target.value as MemberRole)} className={selectClass}>
+                          <option value="editor">{t('sp.roleEditor')}</option>
+                          <option value="viewer">{t('sp.roleViewer')}</option>
+                        </select>
+                      )}
+                    </Field>
+                    <Button type="submit" aria-busy={busy || undefined} className="mt-[1.625rem]" disabled={!email.trim() || busy}>
+                      <UserPlus /> {t('sp.addButton')}
                     </Button>
-                  </form>
-                )}
-                {addError && (
-                  <div id={`${ids}-error`} role="alert" className="grid justify-items-start gap-1 text-sm text-destructive">
-                    <p className="text-pretty">{addError.text}</p>
-                    {addError.people && onOpenPeople && (
-                      <button type="button" className="text-link underline" onClick={onOpenPeople}>
-                        {t('sp.openPeople')}
-                      </button>
-                    )}
                   </div>
-                )}
+                </form>
               </section>
             )}
 

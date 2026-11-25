@@ -1,7 +1,8 @@
 import { maskEmail } from '@/lib/maskEmail'
-import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { CloudOff, ExternalLink, Fingerprint, KeyRound, LockKeyhole, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Field as LabelledField } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { useVault } from '@/lib/vault'
 import { UnsafeKdfError, WrongSecretError } from '@/lib/crypto'
@@ -49,25 +50,16 @@ function Frame({ children }: { children: ReactNode }) {
 
 /** A labelled field; `reveal` makes it a passphrase field with a Show button. */
 function Field({ label, hint, note, reveal, repeatOf, type, ...props }: { label: string; hint?: string; note?: ReactNode; reveal?: boolean; repeatOf?: string } & React.ComponentProps<typeof Input>) {
-  const id = useId()
-  const describedBy = hint ? `${id}-hint` : undefined
   return (
-    <div className="grid gap-1.5">
-      <label htmlFor={id} className="text-sm font-medium">
-        {label}
-      </label>
-      {reveal ? (
-        <PassphraseInput id={id} aria-describedby={describedBy} repeatOf={repeatOf} className="h-12 bg-surface text-base" {...props} />
-      ) : (
-        <Input id={id} type={type} aria-describedby={describedBy} className="h-12 bg-surface text-base" {...props} />
-      )}
-      {hint && (
-        <p id={`${id}-hint`} className="text-sm text-muted-foreground">
-          {hint}
-        </p>
-      )}
-      {note}
-    </div>
+    <LabelledField label={label} hint={hint} after={note}>
+      {(control) =>
+        reveal ? (
+          <PassphraseInput {...control} repeatOf={repeatOf} className="h-12 bg-surface text-base" {...props} />
+        ) : (
+          <Input {...control} type={type} className="h-12 bg-surface text-base" {...props} />
+        )
+      }
+    </LabelledField>
   )
 }
 

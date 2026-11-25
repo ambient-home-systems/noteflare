@@ -8,6 +8,7 @@
  */
 import {
   MAX_NOTE_CIPHERTEXT,
+  MAX_SPACE_INVITES,
   MAX_SPACE_MEMBERS,
   MAX_SPACES_PER_USER,
   type AddMemberBody,
@@ -16,6 +17,7 @@ import {
   type PutSpaceItemBody,
   type RotateSpaceBody,
   type SpaceInfo,
+  type SpaceInvite,
   type SpaceItem,
   type SpaceItemFlags,
   type SpaceKeyLink,
@@ -167,7 +169,7 @@ export async function deleteSpace(db: D1Database, user: string, spaceId: string)
   if (m.role !== 'owner') return fail(403, 'owner_only')
   const id = spaceId.toLowerCase()
   await db.batch(
-    ['space_item_flags', 'space_items', 'space_keys', 'space_members'].map((t) => db.prepare(`DELETE FROM ${t} WHERE space_id = ?`).bind(id)).concat(db.prepare('DELETE FROM spaces WHERE id = ?').bind(id)),
+    ['space_item_flags', 'space_items', 'space_keys', 'space_members', 'space_invites'].map((t) => db.prepare(`DELETE FROM ${t} WHERE space_id = ?`).bind(id)).concat(db.prepare('DELETE FROM spaces WHERE id = ?').bind(id)),
   )
   await db.prepare('DELETE FROM space_updates WHERE space_id = ?').bind(id).run().catch(() => {})
   return ok(null, 204)
@@ -193,7 +195,90 @@ export async function addMember(db: D1Database, user: string, spaceId: string, i
     .bind(spaceId.toLowerCase(), who, b.role, b.wrappedKey, b.keyVersion, user, now)
     .run()
   if (!res.meta.changes) return fail(409, 'already_member')
+  // They were waiting as an invite: now they're in.
+  await db.prepare('DELETE FROM space_invites WHERE space_id = ? AND email = ?').bind(spaceId.toLowerCase(), who).run()
   return ok({ email: who, role: b.role, addedBy: user, addedAt: now } satisfies SpaceMember, 201)
+}
+
+// ---------------------------------------------------------------- pending invites
+
+interface InviteRow {
+  space_id: string
+  email: string
+  role: 'editor' | 'viewer'
+  invited_by: string
+  created_at: number
+  ready: number
+}
+
+const INVITE_SELECT = `SELECT i.space_id, i.email, i.role, i.invited_by, i.created_at,
+  EXISTS (SELECT 1 FROM user_keys k WHERE k.user_id = i.email) AS ready
+  FROM space_invites i`
+
+const toInvite = (r: InviteRow): SpaceInvite => ({ spaceId: r.space_id, email: r.email, role: r.role, invitedBy: r.invited_by, createdAt: r.created_at, ready: !!r.ready })
+
+/** The owner checks the space is theirs: 404 for anyone not in it, 403 for other members. */
+async function ownerOf(db: D1Database, spaceId: string, user: string): Promise<Result | null> {
+  const m = await membership(db, spaceId, user)
+  if (!m) return fail(404, 'not_found')
+  if (m.role !== 'owner') return fail(403, 'owner_only')
+  return null
+}
+
+/** A space's pending invites, each with whether that person has set up NoteFlare yet. Owner only. */
+export async function listInvites(db: D1Database, user: string, spaceId: string): Promise<Result> {
+  const refused = await ownerOf(db, spaceId, user)
+  if (refused) return refused
+  const { results } = await db.prepare(`${INVITE_SELECT} WHERE i.space_id = ? ORDER BY i.created_at, i.email`).bind(spaceId.toLowerCase()).all<InviteRow>()
+  return ok((results ?? []).map(toInvite))
+}
+
+/** Every pending invite to the spaces you own, so your app can say who's ready to add. */
+export async function listMyInvites(db: D1Database, user: string): Promise<SpaceInvite[]> {
+  const { results } = await db
+    .prepare(`${INVITE_SELECT} JOIN spaces s ON s.id = i.space_id AND s.owner_id = ? ORDER BY i.created_at, i.email`)
+    .bind(user)
+    .all<InviteRow>()
+  return (results ?? []).map(toInvite)
+}
+
+/**
+ * Invite someone who can't be added yet. The server keeps who and with which role; nothing is
+ * wrapped for them until the owner's app adds them. Inviting again changes the role.
+ */
+export async function createInvite(db: D1Database, user: string, spaceId: string, input: unknown, now = Date.now()): Promise<Result> {
+  const b = input as { email?: unknown; role?: unknown } | null
+  const who = email(b?.email)
+  if (!who || who.length > 254 || (b?.role !== 'editor' && b?.role !== 'viewer')) return fail(400, 'bad_request')
+  const refused = await ownerOf(db, spaceId, user)
+  if (refused) return refused
+  if (who === user) return fail(400, 'bad_request')
+  const id = spaceId.toLowerCase()
+  if (await db.prepare('SELECT 1 FROM space_members WHERE space_id = ? AND user_id = ?').bind(id, who).first()) return fail(409, 'already_member')
+  const existing = await db.prepare('SELECT 1 FROM space_invites WHERE space_id = ? AND email = ?').bind(id, who).first()
+  if (!existing) {
+    const count = await db.prepare('SELECT COUNT(*) AS n FROM space_invites WHERE space_id = ?').bind(id).first<{ n: number }>()
+    if ((count?.n ?? 0) >= MAX_SPACE_INVITES) return fail(409, 'too_many_invites')
+  }
+  await db
+    .prepare(
+      `INSERT INTO space_invites (space_id, email, role, invited_by, created_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(space_id, email) DO UPDATE SET role = excluded.role`,
+    )
+    .bind(id, who, b.role, user, now)
+    .run()
+  const row = await db.prepare(`${INVITE_SELECT} WHERE i.space_id = ? AND i.email = ?`).bind(id, who).first<InviteRow>()
+  return ok(toInvite(row!), existing ? 200 : 201)
+}
+
+/** The owner takes an invite back. */
+export async function deleteInvite(db: D1Database, user: string, spaceId: string, who: string): Promise<Result> {
+  const target = email(who)
+  if (!target) return fail(400, 'bad_request')
+  const refused = await ownerOf(db, spaceId, user)
+  if (refused) return refused
+  const res = await db.prepare('DELETE FROM space_invites WHERE space_id = ? AND email = ?').bind(spaceId.toLowerCase(), target).run()
+  return res.meta.changes ? ok(null, 204) : fail(404, 'not_found')
 }
 
 /** The owner changes someone's role between editor and viewer. */
