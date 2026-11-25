@@ -83,3 +83,18 @@ describe('the passkey card', () => {
     expect(passkeyPromptPending(store)).toBe(false)
   })
 })
+
+describe('Install and Invite family (ONB-01)', () => {
+  it('lists them where they apply, in order, and finishes once every applying step is done', () => {
+    const store = memory()
+    startOnboarding(store)
+    const applies: OnboardingStep[] = ['import', 'backup', 'install', 'family']
+    expect(checklist(readOnboarding(store), applies)?.map((s) => s.step)).toEqual(['install', 'import', 'family', 'backup'])
+    // Where the app can't be installed (already installed, or no prompt), the step isn't shown.
+    expect(checklist(readOnboarding(store), ['import', 'backup', 'family'])?.map((s) => s.step)).toEqual(['import', 'family', 'backup'])
+    for (const s of ['install', 'family', 'import'] as const) completeStep(s, applies, store)
+    expect(readOnboarding(store)?.finished).toBe(false)
+    completeStep('backup', applies, store)
+    expect(readOnboarding(store)?.finished).toBe(true)
+  })
+})

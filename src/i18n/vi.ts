@@ -1056,4 +1056,8 @@ export const vi: Record<MessageKey, string> = {
   'bm.iosGet': "Tải phím tắt",
   'bm.iosGetBody': "Chạm Thêm phím tắt, rồi chia sẻ liên kết bằng nút Chia sẻ của Safari.",
   'bm.iosBuild': "Tự tạo",
+  'start.install': "Cài trên thiết bị này",
+  'start.installBody': "Mở NoteFlare từ màn hình chính hoặc dock, kể cả khi ngoại tuyến.",
+  'start.family': "Mời gia đình",
+  'start.familyBody': "Tạo sổ ghi chú chung và thêm người cùng chia sẻ.",
 }

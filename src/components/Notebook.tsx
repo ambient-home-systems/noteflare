@@ -14,7 +14,7 @@ import { PendingDeletes, UNDO_DELETE_MS } from '@/lib/pendingDelete'
 import { useI18n } from '@/i18n'
 import { useTheme } from '@/hooks/useTheme'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
-import { useInstallPrompt } from '@/lib/pwa'
+import { isStandalone, useInstallPrompt } from '@/lib/pwa'
 import { cardName, NoteCard, type ReorderHandlers } from './NoteCard'
 import { cardProps, MAX_REVEAL, stableHandlers, type BoardState, type CardHandlers } from '@/lib/cardProps'
 import { neighbourId, reorderPosition } from '@/lib/reorder'
@@ -1610,15 +1610,31 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   }
   // After first setup, "Get started" sits at the top of Notes until each step is done or it's dismissed.
   // A passkey has its own card (PasskeyPrompt), above the list.
-  const onboarding = useOnboarding(['import', 'backup'])
+  const installable = (canInstall || needsIosHelp) && !isStandalone()
+  const onboarding = useOnboarding(['import', 'backup', ...(installable ? (['install'] as const) : []), ...(shared.manager ? (['family'] as const) : [])])
   const { complete: completeStep } = onboarding
   const passkeyPending = usePasskeyPrompt()
   useEffect(() => {
     if (passkeys.length && passkeyPending) closePasskeyPrompt()
   }, [passkeys.length, passkeyPending])
   const showPasskeyPrompt = passkeyPending && passkeySupport && !passkeys.length && isOwn && view.kind === 'notes' && !appliedQuery.trim() && !selecting && !store.loading
-  const startStep = (step: OnboardingStep) =>
-    step === 'passkey' ? setPkOpen(true) : step === 'import' ? openSettings('data') : settingsActions.backup()
+  const startStep = (step: OnboardingStep) => {
+    if (step === 'passkey') return setPkOpen(true)
+    if (step === 'import') return openSettings('data')
+    if (step === 'install') {
+      completeStep('install')
+      return canInstall ? void install() : setIosHelpOpen(true)
+    }
+    if (step === 'family') return setSpaceDialog({ kind: 'new' })
+    settingsActions.backup()
+  }
+  // Ticks itself: you're in a shared notebook, or running the installed app.
+  useEffect(() => {
+    if (shared.spaces.length) completeStep('family')
+  }, [shared.spaces.length, completeStep])
+  useEffect(() => {
+    if (isStandalone()) completeStep('install')
+  }, [completeStep])
   const showStart = !!onboarding.steps && isOwn && view.kind === 'notes' && !appliedQuery.trim() && !selecting && !store.loading
 
   // Wide screens show or hide the sidebar; narrower ones open it as a drawer. The button says which.

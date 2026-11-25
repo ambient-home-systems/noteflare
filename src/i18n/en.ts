@@ -1054,6 +1054,10 @@ export const en = {
   'bm.iosGet': "Get the Shortcut",
   'bm.iosGetBody': "Tap Add Shortcut, then share any link to it from Safari's Share button.",
   'bm.iosBuild': "Build it yourself",
+  'start.install': "Install on this device",
+  'start.installBody': "Open NoteFlare from your home screen or dock, even offline.",
+  'start.family': "Invite family",
+  'start.familyBody': "Make a shared notebook and add the people you share with.",
 } as const
 
 export type MessageKey = keyof typeof en

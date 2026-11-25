@@ -1056,4 +1056,8 @@ export const fr: Record<MessageKey, string> = {
   'bm.iosGet': "Obtenir le raccourci",
   'bm.iosGetBody': "Touchez Ajouter le raccourci, puis partagez un lien avec lui depuis le bouton Partager de Safari.",
   'bm.iosBuild': "Le créer vous-même",
+  'start.install': "Installer sur cet appareil",
+  'start.installBody': "Ouvrez NoteFlare depuis l'écran d'accueil ou le dock, même hors ligne.",
+  'start.family': "Inviter la famille",
+  'start.familyBody': "Créez un carnet partagé et ajoutez les personnes.",
 }

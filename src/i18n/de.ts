@@ -1056,4 +1056,8 @@ export const de: Record<MessageKey, string> = {
   'bm.iosGet': "Kurzbefehl laden",
   'bm.iosGetBody': "Tippe auf „Kurzbefehl hinzufügen“ und teile dann einen Link über Safaris Teilen-Taste damit.",
   'bm.iosBuild': "Selbst erstellen",
+  'start.install': "Auf diesem Gerät installieren",
+  'start.installBody': "Öffne NoteFlare vom Home-Bildschirm oder Dock, auch offline.",
+  'start.family': "Familie einladen",
+  'start.familyBody': "Erstelle ein geteiltes Notizbuch und füge die Personen hinzu.",
 }

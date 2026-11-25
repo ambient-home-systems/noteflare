@@ -1056,4 +1056,8 @@ export const pt: Record<MessageKey, string> = {
   'bm.iosGet': "Obter o atalho",
   'bm.iosGetBody': "Toque em Adicionar atalho e compartilhe qualquer link com ele pelo botão Compartilhar do Safari.",
   'bm.iosBuild': "Crie você mesmo",
+  'start.install': "Instalar neste dispositivo",
+  'start.installBody': "Abra o NoteFlare na tela inicial ou no dock, mesmo offline.",
+  'start.family': "Convidar a família",
+  'start.familyBody': "Crie um caderno compartilhado e adicione as pessoas.",
 }
