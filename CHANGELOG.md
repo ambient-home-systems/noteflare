@@ -68,7 +68,7 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 - Checklist boxes are easier to tap: a larger target everywhere, and taller rows on touch screens.
 - The sync indicator is a cloud, so it isn't mistaken for Lock now beside it.
 - Card actions show faintly at rest instead of leaving an empty strip, and fully on hover or keyboard focus. On touch screens a card has one ⋯ instead: color, Pin, Remind me and the rest are in it.
-- Phones fit about two cards on a screen instead of one: tighter padding and type, and long cards are cut shorter. The New note button folds to its icon while you scroll down.
+- Phones fit more cards on a screen (two instead of about one and a half): tighter padding and type, and long cards are cut shorter. The New note button folds to its icon while you scroll down, so it covers less of them.
 - Pinned notes share their row instead of leaving half of it empty, and a long card fades out at its edge without a blank band below.
 - Cards, dialogs, menus, the note editor and the New note button share one set of corners, shadows and surface colors, in both themes. Dialogs are white (dark grey in the dark theme) like the editor, and the search box has a visible edge.
 - The lock screen's ciphertext is quieter and keeps clear of the form.
