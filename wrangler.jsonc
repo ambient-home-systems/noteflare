@@ -115,7 +115,9 @@
 		// asks for a broad Cloudflare API token) never turns on.
 		"ACCESS_TEAM_DOMAIN": "https://mallownetwork.cloudflareaccess.com",
 		"ACCESS_AUD": "aa64721dcc4f02199513008695ecb4bb3cae3f2cb932b1058c5c09109788497b",
-		// Optional second lock on top of the Access policy: emails or "@domain", comma-separated.
+		// The administrators: emails or "@domain", comma-separated. They're always allowed in, on top of
+		// the Access policy, and can let other people in from Settings → People in the app (stored in D1).
+		// Empty, with nobody added in the app: everyone the Access policy lets in may use NoteFlare.
 		"ALLOWED_EMAILS": "you@example.com",
 		// A public GitHub repository ("owner/repo") to check for new releases. "off" (or unset)
 		// means the Worker never contacts GitHub.

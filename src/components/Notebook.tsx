@@ -95,7 +95,7 @@ function readLayout(): Layout {
 
 export function Notebook({ dek }: { dek: CryptoKey }) {
   const { t } = useI18n()
-  const { email, lock, signOut, attachments, maxUploadBytes, passkeySupport, passkeys, autoLock, setAutoLock } = useVault()
+  const { email, lock, signOut, attachments, maxUploadBytes, passkeySupport, passkeys, autoLock, setAutoLock, admin, peopleManaged } = useVault()
   // Decrypted images live only while the notebook is unlocked.
   useEffect(() => clearAttachments, [dek])
   const { canInstall, install, needsIosHelp } = useInstallPrompt()
@@ -1646,6 +1646,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         theme={theme}
         onTheme={setTheme}
         updateReady={updates.updateAvailable}
+        // Administrators manage who may use NoteFlare; with none, everyone sees why there's nothing to manage.
+        people={demo ? undefined : admin ? { managed: true } : !peopleManaged ? { managed: false } : undefined}
       />
       <PasskeysDialog open={pkOpen} onOpenChange={setPkOpen} />
       <StorageDialog open={storageOpen} onOpenChange={setStorageOpen} maxUploadBytes={maxUploadBytes} />
@@ -1672,6 +1674,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         onClose={() => setMembersOf(null)}
         onRename={(v) => v.meta && setSpaceDialog({ kind: 'edit', id: v.id, meta: v.meta })}
         onDeparting={(id) => (departing.current = id)}
+        onOpenPeople={admin ? () => (setMembersOf(null), openSettings('people')) : undefined}
       />
       <IntegrationsDialog open={intOpen} onOpenChange={setIntOpen} />
       <BackupDialog

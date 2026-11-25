@@ -26,7 +26,8 @@ flowchart LR
 | Path | What it is |
 | --- | --- |
 | `worker/index.ts` | The Worker: API routes, auth middleware, static assets, daily trash purge |
-| `worker/auth.ts` | Verifies the Cloudflare Access JWT (signature, issuer, audience) |
+| `worker/auth.ts` | Verifies the Cloudflare Access JWT (signature, issuer, audience): who it is. `isAllowed` decides whether they may use NoteFlare |
+| `worker/people.ts` | Settings → People: the administrators (`ALLOWED_EMAILS`) and the people they let in (`/api/people`, administrators only) |
 | `worker/setup.ts` | First-run setup: creates the Access login with the owner's API token and keeps its settings in D1 |
 | `worker/tokens.ts` | Personal access tokens: generate, hash, verify |
 | `worker/openapi.ts` | OpenAPI 3.1 description served at `/api/v1/openapi.json` |
@@ -85,6 +86,7 @@ D1 holds the data in these tables (plus `settings` for the app's own setup).
   - `space_items` holds shared notes, encrypted under the space key, with `updated_by` and `key_version`. `space_item_flags` holds each person's own pin, archive and order.
   - Every route checks membership. Every write checks the role and the current key version in the statement that writes.
 - **`protected_notes`** (`0009_protected.sql`): protected notes, the same columns as `notes`. Their content is encrypted with the data key under the additional data `protected:<id>`. Served only to the web app (`/api/protected`), never to API tokens.
+- **`allowed_people`** (`0015_allowed_people.sql`): the emails (or `@domain`s) an administrator let in from Settings → People, who added each and when.
 - **`files`**: one row per attachment in format v2: its encrypted size, the file key wrapped by the data key, the encrypted header, and whether its upload finished (with the R2 multipart upload id while it runs). The bytes are in R2.
 
 Inside a note's ciphertext is JSON: `{ title, body, color, labels, reminder?, category? }`, plus `importedCreatedAt` / `importedUpdatedAt` for imported notes (their original dates; the row's `updated_at` stays the server's clock, because it is the sync cursor). Any other top-level key is kept as it is when a note is edited, copied, merged or backed up (`extra` on `NotePayload`, never shown), so a field added by a newer version survives edits from this one. See [SECURITY.md](../SECURITY.md) for exactly what is and isn't visible to the server.
@@ -114,6 +116,8 @@ The same API is mounted twice:
 
 - **`/api`** is for the web app. The caller must have a Cloudflare Access session. It can do everything, including changing the vault and managing tokens.
 - **`/api/v1`** is for everything else. It accepts only `Authorization: Bearer nf_…` tokens, never cookies, and allows any origin (CORS `*`). Tokens can't change the vault or manage tokens.
+
+Who someone is and whether they may come in are two steps. `getAccessUser` verifies the Access JWT (or, in local development, `DEV_USER_EMAIL`) and returns the email. `isAllowed` then checks it, for sessions, tokens and dev mode alike: the administrators (`ALLOWED_EMAILS`, or the emails the in-app setup saved) are always allowed, and so are the people they added in Settings → People (`allowed_people`, read through a per-isolate cache of 30 seconds that a write in the same isolate clears). With neither, everyone Access lets in may use NoteFlare. A session that isn't allowed gets `403 { error: 'not_allowed', email }` with only its own address, and the app shows "This NoteFlare is private"; a token gets `401 invalid_token`. `GET/POST /api/people` and `DELETE /api/people/:email` are for administrators only (session only; others get `403`), and can't add or remove an administrator. Removing someone stops their sign-in and tokens; their data stays.
 
 POST requests must be `application/json`, which blocks simple cross-site form posts. Every API response is `Cache-Control: no-store`.
 

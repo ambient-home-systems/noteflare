@@ -15,9 +15,23 @@ const Notebook = lazy(() => loadNotebook().then((m) => ({ default: m.Notebook })
 
 function Gate() {
   const { t } = useI18n()
-  const { status, dek } = useVault()
+  const { status, dek, email } = useVault()
 
   if (status === 'loading') return <Centered>{t('common.loading')}</Centered>
+  // Signed in to Cloudflare, but not on this NoteFlare's list: say so once, with no "sign in again" loop.
+  if (status === 'not-allowed')
+    return (
+      <main className="grid min-h-dvh place-items-center px-6 text-center">
+        <div className="grid max-w-md justify-items-center gap-3">
+          <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="size-12" />
+          <h1 className="text-xl font-semibold tracking-tight">{t('gate.notAllowedTitle')}</h1>
+          <p className="text-muted-foreground">{t('gate.notAllowed', { email: email ?? '' })}</p>
+          <a className="mt-2 text-sm text-link underline" href="/cdn-cgi/access/logout">
+            {t('gate.otherAccount')}
+          </a>
+        </div>
+      </main>
+    )
   if (status === 'unauthorized')
     return (
       <Centered>

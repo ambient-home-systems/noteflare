@@ -7,8 +7,9 @@ import { LANGS, useI18n, type Lang } from '@/i18n'
 import { AUTO_LOCK_CHOICES, type AutoLockMinutes } from '@/lib/autoLock'
 import { readAnimations, saveAnimations, type Animations } from '@/lib/motion'
 import { cn } from '@/lib/utils'
+import { PeopleSettings } from './PeopleSettings'
 
-export type SettingsSection = 'security' | 'data' | 'app'
+export type SettingsSection = 'security' | 'people' | 'data' | 'app'
 type Theme = 'light' | 'dark' | 'system'
 
 /** What Settings can open. A missing one isn't offered (the demo, a browser without passkeys, no attachments). */
@@ -38,6 +39,8 @@ interface Props {
   theme: Theme
   onTheme: (theme: Theme) => void
   updateReady: boolean
+  /** Settings → People: shown to administrators, and (read-only) when nobody manages the list. */
+  people?: { managed: boolean }
 }
 
 /**
@@ -45,11 +48,12 @@ interface Props {
  * dialog it always did (on top of Settings, so closing it comes back here); auto-lock, theme and
  * language are set right here. Wide screens list the sections down the side; phones across the top.
  */
-export function SettingsDialog({ open, onOpenChange, section, onSection, actions, importItems, autoLock, onAutoLock, theme, onTheme, updateReady }: Props) {
+export function SettingsDialog({ open, onOpenChange, section, onSection, actions, importItems, autoLock, onAutoLock, theme, onTheme, updateReady, people }: Props) {
   const { t, lang, setLang } = useI18n()
   const [animations, setAnimations] = useState<Animations>(readAnimations)
   const sections: { id: SettingsSection; label: string }[] = [
     { id: 'security', label: t('menu.security') },
+    ...(people ? [{ id: 'people' as const, label: t('people.title') }] : []),
     { id: 'data', label: t('menu.data') },
     { id: 'app', label: t('menu.app') },
   ]
@@ -133,6 +137,11 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
                     )}
                   </Row>
                 </>
+              )}
+              {section === 'people' && people && (
+                <li className="px-1 sm:px-2">
+                  <PeopleSettings managed={people.managed} />
+                </li>
               )}
               {section === 'data' && (
                 <>
