@@ -192,7 +192,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
       className={cn(
         'paper group relative cursor-pointer overflow-hidden rounded-surface border shadow-card outline-none',
         'transition-[box-shadow,opacity,translate,scale] duration-200 ease-[var(--ease-out)]',
-        'hover:-translate-y-0.5 hover:shadow-raised active:scale-[0.985] has-[>[data-card-open]:focus-visible]:ring-2 has-[>[data-card-open]:focus-visible]:ring-ring',
+        'hover:-translate-y-0.5 hover:shadow-raised active:scale-[0.985]',
         note.color === 'default' ? 'border-border' : 'border-transparent',
         lifted && 'opacity-0',
         dragging && 'opacity-40',
@@ -209,7 +209,8 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
         aria-keyshortcuts={reorder ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
         onClick={activate}
         onKeyDown={onOpenKey}
-        className="absolute inset-0 z-0 cursor-pointer rounded-[inherit] outline-none"
+        // Its focus ring is drawn inside the card's edge (the card clips anything outside).
+        className="absolute inset-0 z-0 cursor-pointer rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       />
       <CardTabContext.Provider value={active}>
       {/* Phones get tighter padding and type, so two or three cards fit on a screen. */}

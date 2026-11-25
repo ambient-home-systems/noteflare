@@ -127,7 +127,13 @@ export function firstScreenOrder(a: Pick<EncryptedNote, 'pinned' | 'archived' | 
   return away(a) - away(b) || Number(b.pinned) - Number(a.pinned) || b.position - a.position
 }
 
-const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+/** Give the page a turn: after the next frame is painted where there are frames, else after other tasks. */
+const nextTask = () =>
+  new Promise<void>((resolve) =>
+    typeof requestAnimationFrame === 'function' && typeof document !== 'undefined' && document.visibilityState === 'visible'
+      ? requestAnimationFrame(() => setTimeout(resolve, 0))
+      : setTimeout(resolve, 0),
+  )
 
 export class NoteSync {
   private snap: Snapshot = {
@@ -347,15 +353,31 @@ export class NoteSync {
       )
       if (stale.length) newer.push(...(await this.fetchRows(stale.map((x) => x.id))))
     }
-    const decoded = (
-      await Promise.all(
-        newer.map(async (r) => {
-          const n = await this.decryptRow(r)
-          if (!n) this.unreadable.add(`${r.id}@${r.version}`)
-          return { r, n }
-        }),
-      )
-    ).filter((d): d is { r: EncryptedNote; n: Note } => !!d.n)
+    const decode = async (list: EncryptedNote[]) =>
+      (
+        await Promise.all(
+          list.map(async (r) => {
+            const n = await this.decryptRow(r)
+            if (!n) this.unreadable.add(`${r.id}@${r.version}`)
+            return { r, n }
+          }),
+        )
+      ).filter((d): d is { r: EncryptedNote; n: Note } => !!d.n)
+    let early: { r: EncryptedNote; n: Note }[] = []
+    // A first sync on a new device: what the first screen shows goes up at once, before the rest is decrypted.
+    if (this.snap.loading && this.snap.notes.size === 0 && newer.length > FIRST_BATCH) {
+      newer.sort(firstScreenOrder)
+      early = await decode(newer.slice(0, FIRST_BATCH))
+      this.setNotes((m) => {
+        const next = new Map(m)
+        for (const { n } of early) if (!next.has(n.id)) next.set(n.id, n)
+        return next
+      })
+      this.emit({ loading: false, decrypting: { done: early.length, total: newer.length } })
+      await nextTask()
+    }
+    const decoded = [...early, ...(await decode(early.length ? newer.slice(FIRST_BATCH) : newer))]
+    if (early.length) this.emit({ decrypting: null })
 
     // Deleted forever on another device, or purged from the trash by the server.
     let removed: string[] = []
