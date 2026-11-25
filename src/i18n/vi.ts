@@ -981,4 +981,7 @@ export const vi: Record<MessageKey, string> = {
   'att.image': "Hình ảnh",
   'unlock.counter': "{n} trên {min} ký tự",
   'ed.inTrash': "Ghi chú này đang ở thùng rác. Khôi phục để sửa.",
+  'bm.unreadDot': "Chưa đọc",
+  'bm.unreadLegend': "Chưa đọc: đã lưu để đọc sau. Đánh dấu đã đọc từ menu ⋯.",
+  'bm.gotIt': "Đã hiểu",
 }

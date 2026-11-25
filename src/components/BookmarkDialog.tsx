@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { useI18n } from '@/i18n'
 import { deleteAttachments, useAttachments } from '@/lib/attachments'
-import { bookmarkFields, findDuplicate, hostOf, MAX_DESCRIPTION, newBookmark, normalizeUrl } from '@/lib/bookmarks'
+import { bookmarkFields, findDuplicate, hostOf, MAX_DESCRIPTION, newBookmark, normalizeUrl, readLaterDefault, rememberReadLater } from '@/lib/bookmarks'
 import { knownIcon, storeIcon, storePreview, unfurlLink } from '@/lib/bookmarkSave'
 import type { Categories } from '@/lib/categories'
 import type { UnfurlResult } from '../../shared/types'
@@ -54,7 +54,8 @@ export function BookmarkDialog({ mode, items, byId, categories, allLabels, defau
     body: mode?.kind === 'new' ? (mode.note ?? '') : (editing?.body ?? ''),
     labels: editing?.labels ?? [],
     category: mode?.kind === 'new' ? defaultCategory : editing?.category,
-    unread: editing ? !!editing.bookmark?.unread : true,
+    // A new one starts as the last one was saved on this device: read later or not.
+    unread: editing ? !!editing.bookmark?.unread : readLaterDefault(),
   })
   const [form, setForm] = useState(blank)
   const [shown, setShown] = useState(mode)
@@ -154,6 +155,7 @@ export function BookmarkDialog({ mode, items, byId, categories, allLabels, defau
         })
         if (oldImage && oldImage !== image) deleteAttachments([oldImage])
       } else {
+        rememberReadLater(form.unread)
         onCreate(newBookmark(fields), { popup: mode?.kind === 'new' && !!mode.popup })
       }
       onClose()

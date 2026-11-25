@@ -29,7 +29,7 @@ import { Segmented } from '@/components/ui/segmented'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useI18n } from '@/i18n'
 import { deleteAttachments, gridObjectUrl, useAttachments } from '@/lib/attachments'
-import { filterBookmarks, hostOf, waybackUrl, type BookmarkFilter } from '@/lib/bookmarks'
+import { filterBookmarks, hostOf, UNREAD_LEGEND_KEY, waybackUrl, type BookmarkFilter } from '@/lib/bookmarks'
 import { savePageCopy, storePreview, unfurlLink } from '@/lib/bookmarkSave'
 import type { Categories } from '@/lib/categories'
 import type { Note, NotePatch } from '@/lib/notes'
@@ -102,6 +102,21 @@ export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit
   const shown = useMemo(() => filterBookmarks(bookmarks, { filter, tag, site, query, categories }), [bookmarks, filter, tag, site, query, categories])
   useEffect(() => onShown?.(shown), [shown]) // eslint-disable-line react-hooks/exhaustive-deps
   const unread = useMemo(() => bookmarks.filter((b) => !b.archived && b.bookmark?.unread).length, [bookmarks])
+  const [showLegend, setShowLegend] = useState(() => {
+    try {
+      return localStorage.getItem(UNREAD_LEGEND_KEY) !== 'hidden'
+    } catch {
+      return true
+    }
+  })
+  const hideLegend = () => {
+    setShowLegend(false)
+    try {
+      localStorage.setItem(UNREAD_LEGEND_KEY, 'hidden')
+    } catch {
+      /* per-device */
+    }
+  }
   const archived = useMemo(() => bookmarks.filter((b) => b.archived).length, [bookmarks])
   // A tag that no bookmark here has any more stops filtering.
   useEffect(() => {
@@ -147,6 +162,16 @@ export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit
           <MousePointerClick /> {t('bm.capture')}
         </Button>
       </div>
+      {/* What the dot means, once there's something unread, until it's put away on this device. */}
+      {unread > 0 && showLegend && (
+        <p className="-mt-2 mb-3 flex items-center gap-2 px-1 text-xs text-muted-foreground">
+          <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary" />
+          <span className="flex-1">{t('bm.unreadLegend')}</span>
+          <button type="button" className="rounded px-1 text-link underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring" onClick={hideLegend}>
+            {t('bm.gotIt')}
+          </button>
+        </p>
+      )}
 
       {site && (
         <div className="mb-3 flex items-center gap-2 text-sm">
@@ -520,7 +545,7 @@ function BookmarkCard({ bookmark: b, categories, scopeId, onEdit, onChange, onTr
       </a>
       <div className="flex min-w-0 flex-1 flex-col p-3">
         <div className="flex items-start gap-2">
-          {info.unread && <span className="mt-2 size-2 shrink-0 rounded-full bg-primary" title={t('bm.unread')} />}
+          {info.unread && <span role="img" aria-label={t('bm.unreadDot')} title={t('bm.unreadDot')} className="mt-2 size-2 shrink-0 rounded-full bg-primary" />}
           <a
             href={info.url}
             target="_blank"
@@ -582,7 +607,7 @@ function BookmarkRow({ bookmark: b, categories, scopeId, onEdit, onChange, onTra
       <Favicon id={info.favicon} />
       <div className="min-w-0 flex-1">
         <div className="flex items-start gap-2">
-          {info.unread && <span className="mt-2 size-2 shrink-0 rounded-full bg-primary" title={t('bm.unread')} />}
+          {info.unread && <span role="img" aria-label={t('bm.unreadDot')} title={t('bm.unreadDot')} className="mt-2 size-2 shrink-0 rounded-full bg-primary" />}
           {/* Phones: up to two lines, so a long title says enough; wider screens keep one. */}
           <a
             href={info.url}

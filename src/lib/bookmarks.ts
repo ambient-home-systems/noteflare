@@ -133,6 +133,26 @@ export function newBookmark(f: BookmarkInput): Note {
 
 export type BookmarkFilter = 'all' | 'unread' | 'archived'
 
+/** "Read later" on a new bookmark: the last choice made on this device (on for the very first). */
+export const READ_LATER_KEY = 'noteflare:readLater'
+export function readLaterDefault(store: Pick<Storage, 'getItem'> | null = typeof localStorage === 'undefined' ? null : localStorage): boolean {
+  try {
+    return store?.getItem(READ_LATER_KEY) !== 'off'
+  } catch {
+    return true
+  }
+}
+export function rememberReadLater(on: boolean, store: Pick<Storage, 'setItem'> | null = typeof localStorage === 'undefined' ? null : localStorage) {
+  try {
+    store?.setItem(READ_LATER_KEY, on ? 'on' : 'off')
+  } catch {
+    /* per-device preference only */
+  }
+}
+
+/** The legend for the unread dot, shown under the filters until it's put away on this device. */
+export const UNREAD_LEGEND_KEY = 'noteflare:unreadLegend'
+
 /**
  * The bookmarks a list shows: by filter (all and unread leave out archived ones), tag and search, in
  * your order: by position, highest first, as notes are. A new bookmark's position is when it was

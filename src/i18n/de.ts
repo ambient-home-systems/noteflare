@@ -981,4 +981,7 @@ export const de: Record<MessageKey, string> = {
   'att.image': "Bild",
   'unlock.counter': "{n} von {min} Zeichen",
   'ed.inTrash': "Diese Notiz ist im Papierkorb. Stelle sie wieder her, um sie zu bearbeiten.",
+  'bm.unreadDot': "Ungelesen",
+  'bm.unreadLegend': "Ungelesen: zum späteren Lesen gespeichert. Markiere eines über sein ⋯-Menü als gelesen.",
+  'bm.gotIt': "Verstanden",
 }

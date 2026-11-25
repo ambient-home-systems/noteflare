@@ -981,4 +981,7 @@ export const es: Record<MessageKey, string> = {
   'att.image': "Imagen",
   'unlock.counter': "{n} de {min} caracteres",
   'ed.inTrash': "Esta nota está en la papelera. Restáurala para editarla.",
+  'bm.unreadDot': "Sin leer",
+  'bm.unreadLegend': "Sin leer: guardado para leer después. Márcalo como leído desde su menú ⋯.",
+  'bm.gotIt': "Entendido",
 }

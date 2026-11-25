@@ -206,3 +206,16 @@ describe('bookmarks in your own order', () => {
     expect(filterBookmarks(tie, { filter: 'all' }).map((b) => b.title)).toEqual(['b', 'a'])
   })
 })
+
+describe('Read later on a new bookmark', () => {
+  it('is on for the first one, then follows the last choice on this device', async () => {
+    const { readLaterDefault, rememberReadLater } = await import('../src/lib/bookmarks')
+    const data = new Map<string, string>()
+    const store = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) }
+    expect(readLaterDefault(store)).toBe(true)
+    rememberReadLater(false, store)
+    expect(readLaterDefault(store)).toBe(false)
+    rememberReadLater(true, store)
+    expect(readLaterDefault(store)).toBe(true)
+  })
+})

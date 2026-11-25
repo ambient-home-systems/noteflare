@@ -979,6 +979,9 @@ export const en = {
   'att.image': "Image",
   'unlock.counter': "{n} of {min} characters",
   'ed.inTrash': "This note is in the trash. Restore it to edit.",
+  'bm.unreadDot': "Unread",
+  'bm.unreadLegend': "Unread: saved to read later. Mark one read from its ⋯ menu.",
+  'bm.gotIt': "Got it",
 } as const
 
 export type MessageKey = keyof typeof en

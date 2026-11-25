@@ -981,4 +981,7 @@ export const fr: Record<MessageKey, string> = {
   'att.image': "Image",
   'unlock.counter': "{n} caractères sur {min}",
   'ed.inTrash': "Cette note est dans la corbeille. Restaurez-la pour la modifier.",
+  'bm.unreadDot': "Non lu",
+  'bm.unreadLegend': "Non lu : enregistré pour plus tard. Marquez-le comme lu depuis son menu ⋯.",
+  'bm.gotIt': "Compris",
 }
