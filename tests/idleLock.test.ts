@@ -66,3 +66,17 @@ describe('auto-lock when idle', () => {
     expect(onIdle).not.toHaveBeenCalled()
   })
 })
+
+describe('a short auto-lock', () => {
+  it('locks within a few seconds of a 1-minute limit, not up to 15 s late', () => {
+    const onIdle = vi.fn()
+    watchIdle(60_000, onIdle, now)
+    // Activity a second in: with checks every 15 s the limit would pass between checks (at 61 s) and lock at 75 s.
+    tick(1_000)
+    window.dispatchEvent(new Event('keydown'))
+    tick(59_999)
+    expect(onIdle).not.toHaveBeenCalled()
+    tick(5_000)
+    expect(onIdle).toHaveBeenCalledTimes(1)
+  })
+})
