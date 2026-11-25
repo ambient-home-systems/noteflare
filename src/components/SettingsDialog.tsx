@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { ChevronRight, Download, Fingerprint, HardDrive, HardDriveDownload, Import, Info, KeyRound, Languages, LifeBuoy, Link2, Lock, MonitorSmartphone, Palette, Sparkles, Plug, ShieldCheck } from 'lucide-react'
+import { ChevronRight, Download, Fingerprint, HardDrive, HardDriveDownload, Import, Info, KeyRound, Languages, LifeBuoy, Link2, Lock, Keyboard, MonitorSmartphone, Palette, Sparkles, Plug, ShieldCheck } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Segmented } from '@/components/ui/segmented'
@@ -7,9 +7,12 @@ import { LANGS, useI18n, type Lang } from '@/i18n'
 import { AUTO_LOCK_CHOICES, type AutoLockMinutes } from '@/lib/autoLock'
 import { readAnimations, saveAnimations, type Animations } from '@/lib/motion'
 import { cn } from '@/lib/utils'
+import type { SettingsTab } from '@/lib/router'
+import { ShortcutsList } from './ShortcutsDialog'
 import { PeopleSettings } from './PeopleSettings'
 
-export type SettingsSection = 'security' | 'people' | 'data' | 'app'
+/** Settings' tabs, by the name the address uses (/settings/<tab>, src/lib/router.ts). */
+export type SettingsSection = SettingsTab
 type Theme = 'light' | 'dark' | 'system'
 
 /** What Settings can open. A missing one isn't offered (the demo, a browser without passkeys, no attachments). */
@@ -44,18 +47,20 @@ interface Props {
 }
 
 /**
- * One place for what the account menu used to list: Security, Your data and App. Each row opens the
- * dialog it always did (on top of Settings, so closing it comes back here); auto-lock, theme and
- * language are set right here. Wide screens list the sections down the side; phones across the top.
+ * Everything that isn't everyday use, at /settings/<tab>: General, Security, People (administrators),
+ * Your data and Advanced. Simple settings are set right here; a row that needs more opens the dialog
+ * it always did, on top of Settings, so closing it comes back here. Wide screens list the tabs down
+ * the side; phones get the whole screen, with the tabs across the top.
  */
 export function SettingsDialog({ open, onOpenChange, section, onSection, actions, importItems, autoLock, onAutoLock, theme, onTheme, updateReady, people }: Props) {
   const { t, lang, setLang } = useI18n()
   const [animations, setAnimations] = useState<Animations>(readAnimations)
-  const sections: { id: SettingsSection; label: string }[] = [
+  const sections: { id: SettingsSection; label: string; badge?: boolean }[] = [
+    { id: 'general', label: t('menu.general') },
     { id: 'security', label: t('menu.security') },
     ...(people ? [{ id: 'people' as const, label: t('people.title') }] : []),
     { id: 'data', label: t('menu.data') },
-    { id: 'app', label: t('menu.app') },
+    { id: 'advanced', label: t('menu.advanced'), badge: updateReady },
   ]
   const tabsId = useId()
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
@@ -71,7 +76,8 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="max-h-[min(40rem,calc(var(--vvh,100dvh)-2rem))] gap-0 overflow-hidden p-0 sm:max-w-2xl max-sm:p-0"
+        // Phones: the whole screen, like a page of its own.
+        className="max-h-[min(40rem,calc(var(--vvh,100dvh)-2rem))] gap-0 overflow-hidden p-0 sm:max-w-2xl max-sm:inset-0 max-sm:top-0 max-sm:left-0 max-sm:h-[var(--vvh,100dvh)] max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:grid-rows-[auto_auto_minmax(0,1fr)] max-sm:rounded-none max-sm:p-0"
         // Focus the dialog itself (its title is read out); Tab goes on to the sections, then the rows.
         onOpenAutoFocus={(e) => {
           e.preventDefault()
@@ -82,12 +88,13 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
           <DialogTitle>{t('set.title')}</DialogTitle>
           <DialogDescription className="sr-only">{t('set.description')}</DialogDescription>
         </DialogHeader>
-        <div className="grid min-h-0 sm:grid-cols-[11rem_minmax(0,1fr)]">
+        <div className="grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] sm:grid-cols-[11rem_minmax(0,1fr)]">
           <div
             role="tablist"
             aria-orientation="vertical"
             aria-label={t('set.title')}
-            className="flex gap-1 border-b p-2 sm:flex-col sm:border-r sm:border-b-0 sm:p-3"
+            // Phones: one row that scrolls sideways if the tabs don't fit.
+            className="flex min-w-0 gap-1 overflow-x-auto border-b p-2 [scrollbar-width:none] sm:flex-col sm:border-r sm:border-b-0 sm:p-3"
           >
             {sections.map((s, i) => (
               <button
@@ -104,11 +111,12 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
                 onClick={() => onSection(s.id)}
                 onKeyDown={(e) => onTabKey(e, i)}
                 className={cn(
-                  'flex h-9 items-center rounded-lg px-3 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring max-sm:flex-1 max-sm:justify-center [@media(pointer:coarse)]:h-11',
+                  'flex h-9 shrink-0 items-center rounded-lg px-3 text-left text-sm whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring max-sm:justify-center [@media(pointer:coarse)]:h-11',
                   section === s.id ? 'bg-primary/15 font-medium text-foreground' : 'text-foreground/80 hover:bg-accent hover:text-foreground',
                 )}
               >
                 {s.label}
+                {s.badge && <span aria-label={t('nb.updateReady')} className="ml-auto size-2 shrink-0 rounded-full bg-link max-sm:ml-1.5" />}
               </button>
             ))}
           </div>
@@ -116,52 +124,10 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
             role="tabpanel"
             id={`${tabsId}-${section}-panel`}
             aria-labelledby={`${tabsId}-${section}`}
-            className="max-h-[min(32rem,calc(var(--vvh,100dvh)-10rem))] overflow-y-auto overscroll-contain p-3 sm:p-4"
+            className="max-h-[min(32rem,calc(var(--vvh,100dvh)-10rem))] overflow-y-auto overscroll-contain p-3 max-sm:max-h-none max-sm:pb-[calc(1rem+env(safe-area-inset-bottom))] sm:p-4"
           >
             <ul className="grid gap-1">
-              {section === 'security' && (
-                <>
-                  {actions.passkeys && <Row icon={<Fingerprint />} title={t('nb.passkeys')} body={t('set.passkeysBody')} onClick={actions.passkeys} />}
-                  {actions.changePassphrase && <Row icon={<KeyRound />} title={t('nb.changePassphrase')} body={t('set.passphraseBody')} onClick={actions.changePassphrase} />}
-                  {actions.recoveryCode && <Row icon={<LifeBuoy />} title={t('rc.title')} body={t('set.recoveryBody')} onClick={actions.recoveryCode} />}
-                  {actions.identity && <Row icon={<ShieldCheck />} title={t('nb.yourKey')} body={t('set.identityBody')} onClick={actions.identity} />}
-                  <Row icon={<Lock />} title={t('set.autoLock')} body={t('set.autoLockBody')}>
-                    {(id) => (
-                      <Select id={id} value={String(autoLock)} onChange={(v) => onAutoLock(Number(v) as AutoLockMinutes)}>
-                        {AUTO_LOCK_CHOICES.map((m) => (
-                          <option key={m} value={m}>
-                            {m === 240 ? t('set.hours', { n: 4 }) : m === 60 ? t('set.hour') : m === 1 ? t('set.minute') : t('set.minutes', { n: m })}
-                          </option>
-                        ))}
-                      </Select>
-                    )}
-                  </Row>
-                </>
-              )}
-              {section === 'people' && people && (
-                <li className="px-1 sm:px-2">
-                  <PeopleSettings managed={people.managed} />
-                </li>
-              )}
-              {section === 'data' && (
-                <>
-                  <li>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <RowButton icon={<Import />} title={t('nb.import')} body={t('set.importBody')} />
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-72">
-                        {importItems}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </li>
-                  <Row icon={<HardDriveDownload />} title={t('nb.backup')} body={t('set.backupBody')} onClick={actions.backup} />
-                  {actions.storage && <Row icon={<HardDrive />} title={t('st.title')} body={t('set.storageBody')} onClick={actions.storage} />}
-                  {actions.sharedLinks && <Row icon={<Link2 />} title={t('links.title')} body={t('set.linksBody')} onClick={actions.sharedLinks} />}
-                  {actions.apiTokens && <Row icon={<Plug />} title={t('nb.integrations')} body={t('set.tokensBody')} onClick={actions.apiTokens} />}
-                </>
-              )}
-              {section === 'app' && (
+              {section === 'general' && (
                 <>
                   <Row icon={<Languages />} title={t('nb.language')}>
                     {(id) => (
@@ -203,6 +169,63 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
                     )}
                   </Row>
                   {actions.install && <Row icon={<Download />} title={t('nb.install')} body={t('set.installBody')} onClick={actions.install} />}
+                  <li className="flex items-center gap-2 px-3 pt-1 pb-2 text-xs text-muted-foreground">
+                    <MonitorSmartphone className="size-4 shrink-0" aria-hidden /> {t('set.perDevice')}
+                  </li>
+                  <li className="mt-2 grid gap-3 border-t px-3 pt-4 [@media(pointer:coarse)]:hidden">
+                    <p className="flex items-center gap-3 text-sm font-medium">
+                      <Keyboard aria-hidden className="size-4.5 text-muted-foreground" /> {t('set.shortcuts')}
+                      <span className="text-xs font-normal text-muted-foreground">{t('set.shortcutsBody')}</span>
+                    </p>
+                    <ShortcutsList />
+                  </li>
+                </>
+              )}
+              {section === 'security' && (
+                <>
+                  {actions.passkeys && <Row icon={<Fingerprint />} title={t('nb.passkeys')} body={t('set.passkeysBody')} onClick={actions.passkeys} />}
+                  {actions.changePassphrase && <Row icon={<KeyRound />} title={t('nb.changePassphrase')} body={t('set.passphraseBody')} onClick={actions.changePassphrase} />}
+                  <Row icon={<Lock />} title={t('set.autoLock')} body={t('set.autoLockBody')}>
+                    {(id) => (
+                      <Select id={id} value={String(autoLock)} onChange={(v) => onAutoLock(Number(v) as AutoLockMinutes)}>
+                        {AUTO_LOCK_CHOICES.map((m) => (
+                          <option key={m} value={m}>
+                            {m === 240 ? t('set.hours', { n: 4 }) : m === 60 ? t('set.hour') : m === 1 ? t('set.minute') : t('set.minutes', { n: m })}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+                  </Row>
+                  {actions.identity && <Row icon={<ShieldCheck />} title={t('nb.yourKey')} body={t('set.identityBody')} onClick={actions.identity} />}
+                  {actions.recoveryCode && <Row icon={<LifeBuoy />} title={t('rc.title')} body={t('set.recoveryBody')} onClick={actions.recoveryCode} />}
+                  <li className="px-3 pt-2 text-xs text-pretty text-muted-foreground">{t('set.recoveryNote')}</li>
+                </>
+              )}
+              {section === 'people' && people && (
+                <li className="px-1 sm:px-2">
+                  <PeopleSettings managed={people.managed} />
+                </li>
+              )}
+              {section === 'data' && (
+                <>
+                  <li>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <RowButton icon={<Import />} title={t('nb.import')} body={t('set.importBody')} />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-72">
+                        {importItems}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </li>
+                  <Row icon={<HardDriveDownload />} title={t('nb.backup')} body={t('set.backupBody')} onClick={actions.backup} />
+                  {actions.sharedLinks && <Row icon={<Link2 />} title={t('links.title')} body={t('set.linksBody')} onClick={actions.sharedLinks} />}
+                  {actions.storage && <Row icon={<HardDrive />} title={t('st.title')} body={t('set.storageBody')} onClick={actions.storage} />}
+                </>
+              )}
+              {section === 'advanced' && (
+                <>
+                  {actions.apiTokens && <Row icon={<Plug />} title={t('nb.integrations')} body={t('set.tokensBody')} onClick={actions.apiTokens} />}
                   <Row
                     icon={<Info />}
                     title={t('nb.about')}
@@ -210,9 +233,6 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
                     onClick={actions.about}
                     badge={updateReady ? t('nb.updateReady') : undefined}
                   />
-                  <li className="flex items-center gap-2 px-3 pt-3 text-xs text-muted-foreground">
-                    <MonitorSmartphone className="size-4 shrink-0" aria-hidden /> {t('set.perDevice')}
-                  </li>
                 </>
               )}
             </ul>
@@ -244,8 +264,11 @@ function Row({
   const id = useId()
   if (children)
     return (
-      <li className={cn(rowClass, 'max-sm:flex-wrap')}>
-        <RowText icon={icon} title={title} body={body} labelFor={id} />
+      // The control goes under the text when both don't fit side by side.
+      <li className={cn(rowClass, 'flex-wrap gap-y-2')}>
+        <span className="flex min-w-48 flex-1">
+          <RowText icon={icon} title={title} body={body} labelFor={id} />
+        </span>
         <div className="ml-auto shrink-0 max-sm:w-full max-sm:pl-9">{children(id)}</div>
       </li>
     )

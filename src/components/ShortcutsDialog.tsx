@@ -36,6 +36,17 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
           <DialogTitle>{t('kb.title')}</DialogTitle>
           <DialogDescription>{t('kb.body')}</DialogDescription>
         </DialogHeader>
+        <ShortcutsList />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** The keyboard shortcuts, grouped: in the ? dialog and in Settings › General. */
+export function ShortcutsList() {
+  const { t } = useI18n()
+  return (
+    <>
         {GROUPS.map((g) => (
           <section key={g.title}>
             <h3 className="mb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">{t(g.title)}</h3>
@@ -55,7 +66,6 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
             </dl>
           </section>
         ))}
-      </DialogContent>
-    </Dialog>
+    </>
   )
 }

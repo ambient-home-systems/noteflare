@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Archive, ArchiveRestore, Bell, Circle, CircleCheck, FileInput, FileUp, FolderTree, FolderUp, Keyboard, LayoutGrid, Lock, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Plus, RefreshCw, Rows3, Search, SearchX, Settings, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, Circle, CircleCheck, FileInput, FileUp, FolderTree, FolderUp, LayoutGrid, Lock, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Plus, RefreshCw, Rows3, Search, SearchX, Settings, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -70,7 +70,7 @@ import { copyBookmarkFiles, hasBookmarkFiles } from '@/lib/bookmarkSave'
 import { keepUsedAttachments } from '@/lib/keepAttachments'
 import { useReminderAlerts, withReminders } from '@/lib/reminders'
 import { matcher } from '@/lib/search'
-import { historyMode, pageTitle, parseRoute, PROTECTED_SEGMENT, routePath, stripBase, type Route, type SettingsTab } from '@/lib/router'
+import { historyMode, pageTitle, parseRoute, PROTECTED_SEGMENT, routePath, stripBase, type Route } from '@/lib/router'
 
 type View = { kind: 'notes' } | { kind: 'archive' } | { kind: 'trash' } | { kind: 'label'; label: string } | { kind: 'images' } | { kind: 'reminders' } | { kind: 'bookmarks' }
 
@@ -79,9 +79,6 @@ const viewOf = (r: Route | null): View =>
   !r ? { kind: 'notes' } : r.label && r.place === 'notes' ? { kind: 'label', label: r.label } : { kind: r.place === 'media' ? 'images' : r.place }
 const scopeOf = (r: Route | null): Scope =>
   r?.category === 'none' ? { kind: 'none' } : r?.category ? { kind: 'category', id: r.category } : { kind: 'all' }
-/** Settings' sections, by the name the address uses. */
-const SECTION_OF: Record<SettingsTab, SettingsSection> = { general: 'app', security: 'security', people: 'people', data: 'data', advanced: 'app' }
-const TAB_OF: Record<SettingsSection, SettingsTab> = { app: 'general', security: 'security', people: 'people', data: 'data' }
 /** What a history entry of ours remembers: the address below it (Back closes what it opened), and an open drawer. */
 type NavState = { under?: string; drawer?: boolean } | null
 const BASE = import.meta.env.BASE_URL
@@ -146,7 +143,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const [pwOpen, setPwOpen] = useState(false)
   const [rcOpen, setRcOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(!!initialRoute?.settings)
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>(initialRoute?.settings ? SECTION_OF[initialRoute.settings] : 'security')
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>(initialRoute?.settings ? initialRoute.settings : 'general')
   const [pkOpen, setPkOpen] = useState(false)
   const [intOpen, setIntOpen] = useState(false)
   const [backupOpen, setBackupOpen] = useState(false)
@@ -1222,7 +1219,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     ...(view.kind === 'images' && mediaTab === 'files' && { files: true }),
     ...(view.kind === 'bookmarks' && bmFilter !== 'all' && { filter: bmFilter }),
     ...(editing && { note: editing.id }),
-    ...(settingsOpen && { settings: TAB_OF[settingsSection] }),
+    ...(settingsOpen && { settings: settingsSection }),
   }
   const routeUrl = BASE.slice(0, -1) + routePath(route)
   const lastRoute = useRef<Route | null>(null)
@@ -1279,7 +1276,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     const r = parseRoute(stripBase(location.pathname, BASE), location.search) ?? { notebook: null, place: 'notes' }
     lastRoute.current = r
     if (r.settings) {
-      setSettingsSection(SECTION_OF[r.settings])
+      setSettingsSection(r.settings)
       return setSettingsOpen(true)
     }
     setSettingsOpen(false)
@@ -1470,7 +1467,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       </DropdownMenuItem>
     </>
   )
-  const openSettings = (section: SettingsSection = 'security') => {
+  const openSettings = (section: SettingsSection = 'general') => {
     setSettingsSection(section)
     setSettingsOpen(true)
   }
@@ -1609,15 +1606,12 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 <Button
                   variant="ghost"
                   size="icon"
-                  aria-label={updates.updateAvailable ? `${t('nb.account')} · ${t('nb.updateReady')}` : t('nb.account')}
+                  aria-label={t('nb.account')}
                   className="relative rounded-full"
                 >
                   <span className="grid size-8 place-items-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">
                     {email?.[0]?.toUpperCase()}
                   </span>
-                  {updates.updateAvailable && (
-                    <span aria-hidden className="absolute top-0.5 right-0.5 size-2.5 rounded-full bg-link ring-2 ring-background animate-in zoom-in-0 duration-300 ease-[var(--ease-spring)]" />
-                  )}
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="max-h-[calc(var(--radix-dropdown-menu-content-available-height)-0.5rem)] w-64 overflow-y-auto">
@@ -1627,15 +1621,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                   <RefreshCw /> <span className="truncate">{syncLabel}</span>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => openSettings(updates.updateAvailable ? 'app' : 'security')}>
+                <DropdownMenuItem onSelect={() => openSettings(updates.updateAvailable ? 'advanced' : 'general')}>
                   <Settings /> {t('set.title')}
-                  {updates.updateAvailable && (
-                    <span className="ml-auto rounded-full bg-primary/15 px-1.5 py-0.5 text-[11px] font-medium text-link">{t('nb.updateReady')}</span>
-                  )}
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setKeysOpen(true)} className="max-md:hidden">
-                  <Keyboard /> {t('nb.shortcuts')}
-                  <kbd className="ml-auto font-mono text-xs text-muted-foreground">?</kbd>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => transition(lock)}>
