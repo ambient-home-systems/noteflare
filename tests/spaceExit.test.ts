@@ -24,7 +24,7 @@ describe('exitSpace', () => {
     const departing = vi.fn()
     const done = exitSpace(space('owner'), m, departing)
     const q = await answer(true)
-    expect(q).toMatchObject({ confirmLabel: 'Delete notebook', destructive: true })
+    expect(q).toMatchObject({ confirmLabel: 'Delete notebook for everyone', destructive: true })
     await expect(done).resolves.toBe(true)
     expect(m.deleteSpace).toHaveBeenCalledWith('sp1')
     expect(m.leave).not.toHaveBeenCalled()
