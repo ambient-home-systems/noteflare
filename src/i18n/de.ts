@@ -454,7 +454,6 @@ export const de: Record<MessageKey, string> = {
   'ed.body': 'Schreib eine Notiz… (Markdown funktioniert)\n\n- [ ] eine Aufgabe\n**fett**, _kursiv_, `code`',
   'ed.srTitle': 'Notiz',
   'ed.srDescription': 'Bearbeite Titel und Markdown-Inhalt der Notiz',
-  'ed.clickToEdit': 'Zum Bearbeiten klicken',
   'ed.noContent': 'Hier steht noch nichts',
   'ed.removeLabel': 'Label {l} entfernen',
   'ed.mode': 'Modus',
@@ -941,4 +940,6 @@ export const de: Record<MessageKey, string> = {
   'route.missingNote': "Diese Notiz ist nicht mehr da. Vielleicht wurde sie gelöscht.",
   'route.missingFolder': "Diesen Ordner gibt es nicht mehr, darum siehst du alles.",
   'route.missingNotebook': "Dieses Notizbuch kannst du nicht öffnen, darum siehst du deine Notizen.",
+  'ed.clickHint': "Zum Bearbeiten auf den Text klicken",
+  'ed.tapHint': "Zum Bearbeiten auf den Text tippen",
 }

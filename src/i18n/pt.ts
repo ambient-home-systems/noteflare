@@ -259,7 +259,6 @@ export const pt: Record<MessageKey, string> = {
   'ed.body': 'Escreva uma nota… (Markdown funciona)\n\n- [ ] uma tarefa\n**negrito**, _itálico_, `código`',
   'ed.srTitle': 'Nota',
   'ed.srDescription': "Edite o título e o conteúdo em Markdown da nota",
-  'ed.clickToEdit': 'Clique para editar',
   'ed.noContent': 'Nada aqui ainda',
   'ed.removeLabel': 'Remover rótulo {l}',
   'ed.mode': 'Modo',
@@ -941,4 +940,6 @@ export const pt: Record<MessageKey, string> = {
   'route.missingNote': "Essa nota não está mais aqui. Ela pode ter sido excluída.",
   'route.missingFolder': "Essa pasta não existe mais, então aqui está tudo.",
   'route.missingNotebook': "Você não pode abrir esse caderno, então aqui estão suas notas.",
+  'ed.clickHint': "Clique no texto para editar",
+  'ed.tapHint': "Toque no texto para editar",
 }

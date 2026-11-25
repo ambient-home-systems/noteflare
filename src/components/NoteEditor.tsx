@@ -89,6 +89,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   const scrollRef = useRef<HTMLDivElement>(null)
   // Phones: the toolbar keeps the everyday buttons and puts the rest in a ⋯ menu, so nothing is cut off.
   const narrow = useMediaQuery('(max-width: 639px)')
+  const coarse = useMediaQuery('(pointer: coarse)')
   const fileInput = useRef<HTMLInputElement>(null)
   const attachments = useAttachments()
   const [uploads, setUploads] = useState<{ key: string; name: string; preview?: string; progress: number; controller: AbortController; gate: UploadGate; paused: boolean }[]>([])
@@ -171,6 +172,34 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
       el.focus()
       if (atEnd) el.setSelectionRange(el.value.length, el.value.length)
     })
+
+  /**
+   * A key typed while the note is open to read starts editing with it: the character goes at the end of
+   * the text, and typing carries on there. Keys meant for a field, a button, a menu or another dialog
+   * keep theirs.
+   */
+  const typeRef = useRef<(e: globalThis.KeyboardEvent) => void>(() => {})
+  typeRef.current = (e) => {
+    if (!draft || !preview || readOnly || draft.trashedAt) return
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.key.length !== 1) return
+    const el = e.target as HTMLElement
+    if (el.closest('input, textarea, select, button, a, summary, [contenteditable], [role=menu], [role=listbox], [role=radio], [role=tab], [role=alertdialog]')) return
+    if (el.closest('[role=dialog]') && !el.closest('[data-note-editor]')) return
+    e.preventDefault()
+    const body = (draftRef.current ?? draft).body + e.key
+    flushSync(() => setPreview(false))
+    change({ body })
+    const ta = bodyRef.current
+    if (!ta) return
+    ta.focus()
+    requestAnimationFrame(() => ta.setSelectionRange(ta.value.length, ta.value.length))
+  }
+  useEffect(() => {
+    if (!preview || readOnly || !draftId) return
+    const onKey = (e: globalThis.KeyboardEvent) => typeRef.current(e)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [preview, readOnly, draftId])
 
   const edit = (mode: 'edit' | 'preview') => {
     if (readOnly) return
@@ -424,6 +453,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               }
             : null),
         }}
+        data-note-editor=""
         onOpenAutoFocus={(e) => {
           // A new note starts at its title; an existing one opens to read, with nothing focused.
           e.preventDefault()
@@ -500,7 +530,6 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               key="preview"
               className={cn('min-h-36 animate-in fade-in-0 duration-200', !readOnly && 'cursor-text')}
               onClick={editAt}
-              title={readOnly ? undefined : t('ed.clickToEdit')}
             >
               {draft.body ? (
                 <NoteMarkdown source={draft.body} onToggleTask={readOnly ? undefined : (i) => change({ body: toggleTask(draft.body, i) })} />
@@ -687,8 +716,12 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
             onDeleteForever={() => onDeleteForever(draft.id)}
             onCopy={() => onCopy(draft)}
           />
+          {/* How to start editing, said where you look for the buttons (not in a tooltip). Phones have no room. */}
+          {preview && !readOnly && !draft.trashedAt && (
+            <span className="ml-auto truncate pl-2 text-xs text-muted-foreground max-sm:hidden">{coarse ? t('ed.tapHint') : t('ed.clickHint')}</span>
+          )}
           {/* Phones close with Done, at the top. */}
-          <Button variant="ghost" size="sm" className="ml-auto shrink-0 max-sm:hidden" onClick={() => onClose(draft)}>
+          <Button variant="ghost" size="sm" className={cn('shrink-0 max-sm:hidden', !(preview && !readOnly && !draft.trashedAt) && 'ml-auto')} onClick={() => onClose(draft)}>
             {t('common.close')}
           </Button>
         </div>

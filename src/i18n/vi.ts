@@ -454,7 +454,6 @@ export const vi: Record<MessageKey, string> = {
   'ed.body': 'Viết ghi chú… (hỗ trợ markdown)\n\n- [ ] việc cần làm\n**đậm**, _nghiêng_, `code`',
   'ed.srTitle': 'Ghi chú',
   'ed.srDescription': 'Sửa tiêu đề và nội dung markdown của ghi chú',
-  'ed.clickToEdit': 'Bấm để sửa',
   'ed.noContent': 'Chưa có nội dung',
   'ed.removeLabel': 'Gỡ nhãn {l}',
   'ed.mode': 'Chế độ',
@@ -941,4 +940,6 @@ export const vi: Record<MessageKey, string> = {
   'route.missingNote': "Ghi chú đó không còn ở đây. Có thể nó đã bị xoá.",
   'route.missingFolder': "Thư mục đó không còn nữa, đây là tất cả.",
   'route.missingNotebook': "Bạn không mở được sổ đó, đây là ghi chú của bạn.",
+  'ed.clickHint': "Nhấp vào nội dung để sửa",
+  'ed.tapHint': "Chạm vào nội dung để sửa",
 }

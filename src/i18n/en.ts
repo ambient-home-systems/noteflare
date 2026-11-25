@@ -452,7 +452,6 @@ export const en = {
   'ed.body': 'Write a note… (Markdown works)\n\n- [ ] a to-do\n**bold**, _italic_, `code`',
   'ed.srTitle': 'Note',
   'ed.srDescription': "Edit the note's title and Markdown content",
-  'ed.clickToEdit': 'Click to edit',
   'ed.noContent': 'Nothing here yet',
   'ed.removeLabel': 'Remove label {l}',
   'ed.mode': 'Mode',
@@ -939,6 +938,8 @@ export const en = {
   'route.missingNote': "That note isn't here any more. It may have been deleted.",
   'route.missingFolder': "That folder isn't here any more, so here's everything.",
   'route.missingNotebook': "That notebook isn't one you can open, so here are your notes.",
+  'ed.clickHint': "Click the text to edit",
+  'ed.tapHint': "Tap the text to edit",
 } as const
 
 export type MessageKey = keyof typeof en
