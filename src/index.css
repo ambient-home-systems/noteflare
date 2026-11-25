@@ -69,7 +69,7 @@
   --accent-foreground: #edebe8;
   --destructive: #f07167;
   --destructive-foreground: #1c1b1a;
-  --popover: #232326;
+  --popover: var(--surface);
   --popover-foreground: #edebe8;
   --link: #fbad41;
   --inverse-accent: #b4500a;
@@ -83,7 +83,35 @@
   --note-slate: #2b3136;
 }
 
+/*
+ * One small scale for surfaces, corners and depth, in both themes.
+ * Surfaces: --background is the page; --surface is everything that sits on it (cards, dialogs,
+ * the note editor, menus, the selection bar); --muted is sunken (fields at rest, segmented controls).
+ * Corners: control (buttons, fields, menu items, tooltips), menu (menus, toasts, panels inside a
+ * dialog), surface (cards, dialogs, the editor, the New note button, the selection bar).
+ * Depth: card (resting on the page), raised (hovered cards, menus, toasts, the selection bar,
+ * the New note button), overlay (dialogs, the editor, the drawer).
+ */
+:root {
+  --elev-card: 0 1px 2px rgb(28 27 26 / 0.05);
+  --elev-raised: 0 1px 2px rgb(28 27 26 / 0.05), 0 10px 24px -8px rgb(28 27 26 / 0.18);
+  --elev-overlay: 0 2px 6px rgb(28 27 26 / 0.06), 0 28px 60px -16px rgb(28 27 26 / 0.34);
+}
+.dark {
+  --elev-card: 0 1px 2px rgb(0 0 0 / 0.35);
+  --elev-raised: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 28px -8px rgb(0 0 0 / 0.6);
+  --elev-overlay: 0 2px 6px rgb(0 0 0 / 0.4), 0 32px 64px -16px rgb(0 0 0 / 0.75);
+}
+@theme {
+  --radius-control: 0.5rem;
+  --radius-menu: 0.75rem;
+  --radius-surface: 1rem;
+}
+
 @theme inline {
+  --shadow-card: var(--elev-card);
+  --shadow-raised: var(--elev-raised);
+  --shadow-overlay: var(--elev-overlay);
   --font-sans: 'Be Vietnam Pro', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
   --color-background: var(--background);

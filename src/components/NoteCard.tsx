@@ -153,9 +153,9 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
       }
       onDragEnd={reorder && (() => reorder.onDragEnd())}
       className={cn(
-        'paper group relative cursor-pointer overflow-hidden rounded-2xl border outline-none',
+        'paper group relative cursor-pointer overflow-hidden rounded-surface border shadow-card outline-none',
         'transition-[box-shadow,opacity,translate,scale] duration-200 ease-[var(--ease-out)]',
-        'hover:-translate-y-0.5 hover:shadow-[0_1px_2px_rgb(0_0_0/0.06),0_14px_28px_-14px_rgb(0_0_0/0.3)] active:scale-[0.985] focus-visible:ring-2 focus-visible:ring-ring',
+        'hover:-translate-y-0.5 hover:shadow-raised active:scale-[0.985] focus-visible:ring-2 focus-visible:ring-ring',
         note.color === 'default' ? 'border-border' : 'border-transparent',
         lifted && 'opacity-0',
         dragging && 'opacity-40',

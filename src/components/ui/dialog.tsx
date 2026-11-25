@@ -25,7 +25,7 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          'fixed top-1/2 left-1/2 z-50 grid w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 grid-cols-[minmax(0,1fr)] gap-4 rounded-xl border bg-background p-6 shadow-lg outline-none',
+          'fixed top-1/2 left-1/2 z-50 grid w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 grid-cols-[minmax(0,1fr)] gap-4 rounded-surface border bg-surface p-6 shadow-overlay outline-none',
           // Phones: centre in the part of the screen the keyboard leaves visible, and scroll inside.
           'max-sm:top-[calc(var(--vvt,0px)+var(--vvh,100dvh)/2)] max-sm:max-h-[calc(var(--vvh,100dvh)-1.5rem)] max-sm:overflow-y-auto max-sm:overscroll-contain max-sm:p-5',
           'duration-200 ease-[var(--ease-out)] data-[state=open]:animate-in data-[state=open]:zoom-in-95 data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-bottom-2',
@@ -36,7 +36,7 @@ function DialogContent({
       >
         {children}
         {showClose && (
-          <DialogPrimitive.Close className="absolute top-3 right-3 grid size-9 place-items-center rounded-md opacity-70 transition-opacity hover:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&_svg]:size-4 [@media(pointer:coarse)]:size-11">
+          <DialogPrimitive.Close className="absolute top-3 right-3 grid size-9 place-items-center rounded-md opacity-70 transition-opacity hover:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&_svg]:size-4 [@media(pointer:coarse)]:size-11 rounded-control">
             <XIcon />
             <span className="sr-only">Close</span>
           </DialogPrimitive.Close>

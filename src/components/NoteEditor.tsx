@@ -382,7 +382,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
       <DialogContent
         showClose={false}
         aria-describedby={undefined}
-        className="paper max-w-2xl gap-0 rounded-2xl border-0 p-0 shadow-2xl max-sm:top-[var(--vvt,0px)] max-sm:flex max-sm:h-[var(--vvh,100dvh)] max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:translate-y-0 max-sm:flex-col max-sm:overflow-hidden max-sm:rounded-none max-sm:p-0 max-sm:pt-[env(safe-area-inset-top)]"
+        className="paper max-w-2xl gap-0 rounded-surface border-0 p-0 shadow-overlay max-sm:top-[var(--vvt,0px)] max-sm:flex max-sm:h-[var(--vvh,100dvh)] max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:translate-y-0 max-sm:flex-col max-sm:overflow-hidden max-sm:rounded-none max-sm:p-0 max-sm:pt-[env(safe-area-inset-top)]"
         overlayStyle={morph ? { viewTransitionName: 'editor-backdrop' } : undefined}
         style={{
           background: colorVar(draft.color),

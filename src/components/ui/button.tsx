@@ -4,7 +4,7 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-[color,background-color,box-shadow,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.96] disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-control text-sm font-medium transition-[color,background-color,box-shadow,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.96] disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-ring",
   {
     variants: {
       variant: {
@@ -20,8 +20,8 @@ const buttonVariants = cva(
       },
       size: {
         default: 'h-9 px-4 py-2 [@media(pointer:coarse)]:h-11',
-        sm: 'h-8 rounded-md gap-1.5 px-3 [@media(pointer:coarse)]:h-11',
-        lg: 'h-11 rounded-md px-6 text-base',
+        sm: 'h-8 rounded-control gap-1.5 px-3 [@media(pointer:coarse)]:h-11',
+        lg: 'h-11 rounded-control px-6 text-base',
         // Touch screens get 44px targets.
         icon: 'size-9 [@media(pointer:coarse)]:size-11',
         'icon-sm': 'size-8 [@media(pointer:coarse)]:size-11',

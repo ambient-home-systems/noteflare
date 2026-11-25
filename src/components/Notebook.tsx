@@ -1226,7 +1226,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => e.key === 'Escape' && (setQuery(''), e.currentTarget.blur())}
               placeholder={bookmarkView ? t('bm.searchPlaceholder') : t('nb.searchPlaceholder')}
-              className="h-10 w-full rounded-full bg-muted pr-9 pl-10 text-sm outline-none transition-[background-color,box-shadow] placeholder:text-muted-foreground focus:bg-surface focus:shadow-[0_0_0_2px_var(--ring)] [&::-webkit-search-cancel-button]:hidden"
+              // The field's edge is --input, 3:1 against the header in both themes (scripts/contrast.mjs).
+              className="h-10 w-full rounded-full border border-input bg-surface pr-9 [@media(pointer:coarse)]:h-11 pl-10 text-sm outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground focus:border-ring focus:shadow-[0_0_0_1px_var(--ring)] [&::-webkit-search-cancel-button]:hidden"
             />
             {query ? (
               <button type="button" aria-label={t('nb.clearSearch')} className="absolute right-2.5 rounded-full p-1 text-muted-foreground hover:text-foreground" onClick={() => setQuery('')}>
@@ -1476,7 +1477,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           role="toolbar"
           aria-label={t('nb.selectionBar')}
           // Phones: two rows, the count and Select all above the actions, so every action fits from 360px up.
-          className="fixed inset-x-0 bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-30 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-1 rounded-2xl border bg-background/95 p-1.5 shadow-lg backdrop-blur-md animate-in fade-in-0 slide-in-from-bottom-2 duration-200 max-sm:w-[calc(100%-1.5rem)]"
+          className="fixed inset-x-0 bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-30 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-1 rounded-surface border bg-surface/95 p-1.5 shadow-raised backdrop-blur-md animate-in fade-in-0 slide-in-from-bottom-2 duration-200 max-sm:w-[calc(100%-1.5rem)]"
         >
           <div className="flex min-w-0 items-center gap-1 max-sm:w-full">
             <Tooltip label={t('nb.selectCancel')}>
@@ -1524,9 +1525,9 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           aria-keyshortcuts="c"
           style={{ viewTransitionName: isNewDraft ? 'none' : 'composer', viewTransitionClass: VT_CLASS.fab }}
           className={cn(
-            'group fixed right-[calc(1.25rem+env(safe-area-inset-right))] bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-30 flex h-14 items-center gap-2 rounded-2xl bg-primary pr-5 pl-4 font-medium text-primary-foreground outline-none sm:right-[calc(2rem+env(safe-area-inset-right))] sm:bottom-[calc(2rem+env(safe-area-inset-bottom))]',
-            'shadow-[0_10px_30px_-10px_color-mix(in_oklab,var(--primary)_80%,transparent)] transition-[transform,box-shadow] duration-200 ease-[var(--ease-out)]',
-            'hover:-translate-y-0.5 hover:shadow-[0_14px_34px_-10px_color-mix(in_oklab,var(--flare)_70%,transparent)] active:translate-y-0 active:scale-[0.97]',
+            'group fixed right-[calc(1.25rem+env(safe-area-inset-right))] bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-30 flex h-14 items-center gap-2 rounded-surface bg-primary pr-5 pl-4 font-medium text-primary-foreground outline-none sm:right-[calc(2rem+env(safe-area-inset-right))] sm:bottom-[calc(2rem+env(safe-area-inset-bottom))]',
+            'shadow-raised transition-[transform,box-shadow] duration-200 ease-[var(--ease-out)]',
+            'hover:-translate-y-0.5 hover:shadow-overlay active:translate-y-0 active:scale-[0.97]',
             'focus-visible:ring-2 focus-visible:ring-ring',
             isNewDraft && 'opacity-0',
             // Out of the way while typing on a phone (search box, dialogs).
@@ -1728,7 +1729,7 @@ function Skeleton({ label }: { label: string }) {
       <span className="sr-only">{label}</span>
       <div className="masonry" aria-hidden>
         {heights.map((h, i) => (
-          <div key={i} className="skeleton rounded-2xl border" style={{ height: h, animationDelay: `${i * 90}ms` }} />
+          <div key={i} className="skeleton rounded-surface border" style={{ height: h, animationDelay: `${i * 90}ms` }} />
         ))}
       </div>
     </div>
@@ -1803,7 +1804,7 @@ function SpaceBanner({ space, me, onPeople, onRename, onExit }: { space: SpaceVi
   const who = others.length ? t('sp.sharedWith', { names: others.slice(0, 3).join(', ') + (others.length > 3 ? ` +${others.length - 3}` : '') }) : t('sp.justYou')
   const role = t(space.info.role === 'owner' ? 'sp.youOwn' : space.info.role === 'editor' ? 'sp.youEdit' : 'sp.youView')
   return (
-    <div className="mb-6 flex items-center gap-3 rounded-2xl border px-4 py-3 animate-in fade-in-0 duration-200">
+    <div className="mb-6 flex items-center gap-3 rounded-surface border bg-surface px-4 py-3 shadow-card animate-in fade-in-0 duration-200">
       <SpaceIcon color={space.meta?.color} className="size-9 [&_svg]:size-4.5" />
       <div className="min-w-0 flex-1">
         <h1 className="truncate font-semibold">{spaceName(space)}</h1>

@@ -452,7 +452,7 @@ function BookmarkCard({ bookmark: b, categories, scopeId, onEdit, onChange, onTr
   const category = b.category && b.category !== scopeId ? categories.byId.get(b.category) : undefined
   const { primary, extra, moves } = bookmarkActions(b, tools, t, { onEdit, onChange, onTrash })
   return (
-    <li className="group relative flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-surface transition-shadow hover:shadow-md focus-within:shadow-md" {...dragProps(b, tools.readOnly || !!selection)}>
+    <li className="group relative flex min-w-0 flex-col overflow-hidden rounded-surface border bg-surface shadow-card transition-shadow hover:shadow-raised focus-within:shadow-raised" {...dragProps(b, tools.readOnly || !!selection)}>
       {selection && <SelectLayer bookmark={b} selection={selection} />}
       <a href={info.url} target="_blank" rel="noopener noreferrer" tabIndex={-1} aria-hidden className="block aspect-[1.91/1] bg-foreground/[0.05]">
         <Preview id={info.image} favicon={info.favicon} />

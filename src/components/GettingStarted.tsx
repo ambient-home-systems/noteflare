@@ -19,7 +19,7 @@ export function GettingStarted({ steps, onStep, onDismiss }: { steps: { step: On
   }
   const left = steps.filter((s) => !s.done).length
   return (
-    <section aria-labelledby="getting-started" className="mb-6 rounded-2xl border bg-surface p-4 animate-in fade-in-0 duration-300 sm:p-5">
+    <section aria-labelledby="getting-started" className="mb-6 rounded-surface border bg-surface p-4 shadow-card animate-in fade-in-0 duration-300 sm:p-5">
       <div className="mb-3 flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <h2 id="getting-started" className="font-semibold">
