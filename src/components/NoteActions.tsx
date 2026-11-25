@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Archive, ArchiveRestore, Bell, BellPlus, BookUp, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, Lock, Pin, PinOff, RotateCcw, Share2, StickyNote, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, BellPlus, BookUp, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, Lock, Pin, PinOff, RotateCcw, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip } from '@/components/ui/tooltip'
@@ -25,6 +25,8 @@ interface Props {
    * 'touch': a card on a touch screen: one ⋯ button with every action, so cards don't repeat a row of icons.
    */
   variant?: 'card' | 'editor' | 'touch'
+  /** The editor on a phone: "Insert table" sits in More, as the toolbar has no room for its button. */
+  onInsertTable?: () => void
 }
 
 function Act({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
@@ -55,7 +57,7 @@ export function PinButton({ note, onChange }: Pick<Props, 'note' | 'onChange'>) 
   )
 }
 
-export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant = 'card' }: Props) {
+export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant = 'card', onInsertTable }: Props) {
   const { t } = useI18n()
   const [sharing, setSharing] = useState(false)
   const inProtected = useInProtected()
@@ -97,6 +99,14 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
             </DropdownMenuTrigger>
           </Tooltip>
           <DropdownMenuContent align="end" side="top" collisionPadding={8} className="w-56">
+            {onInsertTable && !readOnly && (
+              <>
+                <DropdownMenuItem onSelect={onInsertTable} className="sm:hidden">
+                  <Table /> {t('ed.table')}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator className="sm:hidden" />
+              </>
+            )}
             <SecondaryItems note={note} readOnly={readOnly} canShare={canShare} onArchive={archive} onShare={() => setSharing(true)} onCopy={onCopy} onTrash={trash} />
           </DropdownMenuContent>
         </DropdownMenu>

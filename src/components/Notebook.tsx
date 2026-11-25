@@ -768,6 +768,12 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     })
   }
 
+  /** Bookmarks in your own order: a new position between its new neighbours in the list as shown. */
+  const reorderBookmark = (id: string, targetId: string) => {
+    const position = reorderPosition(bookmarksShown, id, targetId)
+    if (position !== null) transition(() => update(id, { position }, { immediate: true }))
+  }
+
   // Drag-and-drop reordering. A drop onto a card in the other section also pins or unpins.
   const [dragId, setDragId] = useState<string | null>(null)
   const [overId, setOverId] = useState<string | null>(null)
@@ -1014,7 +1020,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     <>
       <PlacesNav
         active={place}
-        counts={{ notes: counts.notes, bookmarks: counts.bookmarks, reminders: reminderCount, images: library.images.length }}
+        counts={{ notes: counts.notes, bookmarks: counts.bookmarks, reminders: reminderCount, images: library.images.length + library.files.length }}
         show={{ reminders: reminderCount > 0, images: showLibrary }}
         onPlace={goPlace}
       />
@@ -1459,6 +1465,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             onClearSearch={() => setQuery('')}
             filter={bmFilter}
             onFilter={setBmFilter}
+            onReorder={readOnly ? undefined : reorderBookmark}
+            onMove={readOnly ? undefined : (id, delta) => {
+              const target = neighbourId(bookmarksShown, id, delta)
+              if (target) reorderBookmark(id, target)
+            }}
             selection={selecting ? { selected: selected!, onSelect: toggleSelected } : undefined}
           />
         ) : view.kind === 'images' ? (

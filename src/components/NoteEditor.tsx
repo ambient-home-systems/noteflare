@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Button } from '@/components/ui/button'
 import { Segmented } from '@/components/ui/segmented'
 import { Tooltip } from '@/components/ui/tooltip'
-import { continueList, indentLines, sourceOffset, toggleChecklist, type Edit } from '@/lib/editing'
+import { continueList, indentLines, insertTable, sourceOffset, tableCellJump, toggleChecklist, type Edit } from '@/lib/editing'
 import { isEmptyNote, toggleTask, type Note, type NotePatch } from '@/lib/notes'
 import { contentChanged, noteSize } from '@/lib/noteModel'
 import { noteDates } from '@/lib/crypto'
@@ -19,6 +19,7 @@ import { NoteActions, PinButton } from './NoteActions'
 import { ReminderMenu } from './ReminderMenu'
 import { LabelMenu } from './LabelMenu'
 import { CategoryMenu } from './CategoryMenu'
+import { TableMenu } from './TableMenu'
 import { CategoryIcon } from './CategoryIcon'
 import type { Categories } from '@/lib/categories'
 import { ImagePlaceholder } from './ImagePlaceholder'
@@ -218,6 +219,25 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
     applyTo(el, toggleChecklist(el.value, el.selectionStart, el.selectionEnd))
   }
 
+  /** A table of `cols` × `rows` (header included) at the cursor; in reading mode, at the end of the note. */
+  const addTable = (cols: number, rows: number) => {
+    const put = (el: HTMLTextAreaElement) =>
+      applyTo(el, insertTable(el.value, el.selectionStart, el.selectionEnd, cols, rows, (n) => t('ed.tableColumn', { n })))
+    const el = bodyRef.current
+    if (preview || !el) {
+      setPreview(false)
+      requestAnimationFrame(() => {
+        const ta = bodyRef.current
+        if (!ta) return
+        ta.focus()
+        ta.setSelectionRange(ta.value.length, ta.value.length)
+        put(ta)
+      })
+      return
+    }
+    put(el)
+  }
+
   const onBodyKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     const el = e.currentTarget
     if (e.nativeEvent.isComposing) return
@@ -235,6 +255,11 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
       const ed = continueList(el.value, el.selectionStart, el.selectionEnd)
       if (ed) (e.preventDefault(), applyTo(el, ed))
       return
+    }
+    if (e.key === 'Tab' && !mod && !e.altKey && !el.value.slice(el.selectionStart, el.selectionEnd).includes('\n')) {
+      // In a table: the next (Shift: previous) cell, or a new row after the last one.
+      const jump = tableCellJump(el.value, el.selectionStart, e.shiftKey)
+      if (jump) return (e.preventDefault(), applyTo(el, jump))
     }
     if (e.key === 'Tab' && !mod && !e.altKey) {
       // Indent only inside lists or multi-line selections, so Tab still moves focus elsewhere.
@@ -628,6 +653,8 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               </Button>
             </Tooltip>
           )}
+          {/* Phones have no room for it on the toolbar: "Insert table" is in More there. */}
+          {!draft.trashedAt && !readOnly && <TableMenu className="max-sm:hidden" onInsert={addTable} />}
           {canAttach && (
             <>
               <Tooltip label={t('ed.attach')}>
@@ -651,6 +678,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           <NoteActions
             note={draft}
             variant="editor"
+            onInsertTable={() => addTable(3, 3)}
             onChange={(p) => change(p, 'trashedAt' in p || 'archived' in p)}
             onDeleteForever={() => onDeleteForever(draft.id)}
             onCopy={() => onCopy(draft)}

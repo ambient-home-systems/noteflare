@@ -44,6 +44,9 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 - Auto-lock after 1, 5, 15, 30 or 60 minutes without activity (Settings → Security), chosen on each device. 15 minutes is still the default; Protected keeps its own 5.
 - "Get started" after a new setup: add a passkey, import your notes, make a backup. Each step ticks itself off, and the list goes for good once they're done or you hide it.
 - A search that finds nothing offers "Create a note titled …".
+- Insert table, on the note editor's toolbar (in More on phones): pick a size on a grid, and the table goes in with its first heading selected, ready to type over. In a table, Tab moves to the next cell and Shift+Tab to the previous one; Tab in the last cell adds a row.
+- Put bookmarks in your own order: drag one onto another, in the list or as cards, or move the focused one with Alt+↑ and Alt+↓. New bookmarks still start at the top.
+- "Images" in the sidebar is now "Images and files", since it lists both, and its count includes files.
 - Passphrase fields say when Caps Lock is on, and where you repeat a new passphrase they say as you type whether the two match.
 - `node scripts/contrast.mjs` reports the contrast of muted text, links, code colors, input borders and the focus ring on every note color, in both themes. A test keeps them at WCAG AA.
 
@@ -60,7 +63,7 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 - The note editor: Edit/Preview sits under the title. Labels, Folder, Checklist, Color and Reminder stay on the toolbar; Archive, Share, Make a copy, Move to and Move to trash are in a More menu, with Move to trash last and set apart. The toolbar is one row on every screen, with Close at its end (Done at the top on phones). The bookmark dialog names Labels and Folder too.
 - A new note starts with the cursor in its title. One made from a search, or shared to the app, already has its title and starts in its text.
 - Editing a note shows its Markdown in a monospace font, so lists and code line up.
-- The sidebar marks only where you are (Notes, Bookmarks, Archive…). The notebook and the folder that narrow it get a lighter mark, and Archive, Trash and Images mark no folder.
+- The sidebar marks only where you are (Notes, Bookmarks, Archive…). The notebook and the folder that narrow it get a lighter mark, and Archive, Trash and Images and files mark no folder.
 - Plainer words: "Set passphrase" at setup; Passkeys, Verify your identity and API tokens in Settings; numbered steps in the Cloudflare setup, which says what Zero Trust is when it mentions it; and Change passphrase says your notes and your recovery code stay the same. A wrong passphrase and a wrong recovery code each have their own message. The iPhone Shortcut steps are five shorter ones.
 - Muted text, links and code colors are a step deeper (lighter in the dark theme) so they read on every note color, input borders are darker, and the focus ring is solid instead of half transparent.
 - Empty Trash, Archive, label and Reminders views, and searches that find nothing, say what belongs there. A search that finds nothing offers Clear search.
@@ -73,7 +76,7 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 - Cards, dialogs, menus, the note editor and the New note button share one set of corners, shadows and surface colors, in both themes. Dialogs are white (dark grey in the dark theme) like the editor, and the search box has a visible edge.
 - The lock screen's ciphertext is quieter and keeps clear of the form.
 - In list view, and in Bookmarks, the heading and Select line up with the notes.
-- Navigation moved to the sidebar: Notes, Bookmarks, Reminders and Images at the top, then your notebooks and folders, with Archive and Trash at the bottom. The ☰ button shows or hides it, and on phones opens it as a drawer. Wide screens show a sidebar icon for it; ☰ is for the drawer. The header is one row: labels sit under the page title, and the board says where you are ("Work / Notes"). Only the place you're in is marked: "All" has no count, and "All notes" in the folder list appears once you have a folder.
+- Navigation moved to the sidebar: Notes, Bookmarks, Reminders and Images and files at the top, then your notebooks and folders, with Archive and Trash at the bottom. The ☰ button shows or hides it, and on phones opens it as a drawer. Wide screens show a sidebar icon for it; ☰ is for the drawer. The header is one row: labels sit under the page title, and the board says where you are ("Work / Notes"). Only the place you're in is marked: "All" has no count, and "All notes" in the folder list appears once you have a folder.
 - The account menu holds your email and sync status, Settings, Keyboard shortcuts, Lock now and Sign out. Everything else moved to Settings.
 - Moving several notes to the trash, deleting a label and deleting a folder no longer ask first: each has Undo, like moving one note to the trash. Revoking an API token (it was "Click again to revoke") or a public link, and removing a passkey, now ask in the app's dialog.
 - The folder dialog and the label menu say how they differ: a note is in one folder, and can have many labels.

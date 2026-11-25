@@ -74,10 +74,13 @@ interface Props {
   /** All, To read or Archived: kept by the notebook, so the sidebar's Archive can open archived bookmarks. */
   filter: BookmarkFilter
   onFilter: (filter: BookmarkFilter) => void
+  /** Put a bookmark in another's place, or one place earlier or later, among those the list shows. */
+  onReorder?: (id: string, targetId: string) => void
+  onMove?: (id: string, delta: -1 | 1) => void
 }
 
 /** The bookmark list: newest first, with read-later, archive, tags, sites and search, as rows or cards. */
-export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit, onChange, onTrash, onCapture, onShown, selection, onClearSearch, filter, onFilter: setFilter }: Props) {
+export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit, onChange, onTrash, onCapture, onShown, selection, onClearSearch, filter, onFilter: setFilter, onReorder, onMove }: Props) {
   const { t } = useI18n()
   const [tag, setTag] = useState<string | undefined>()
   const [site, setSite] = useState<string | undefined>()
@@ -91,6 +94,9 @@ export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit
     }
   }
   const [reading, setReading] = useState<string | null>(null)
+  const [dragId, setDrag] = useState<string | null>(null)
+  const [overId, setOver] = useState<string | null>(null)
+  const order: BookmarkOrder | undefined = onReorder && onMove ? { dragId, overId, setDrag, setOver, onReorder, onMove } : undefined
   const tools = useBookmarkTools(bookmarks, onChange, setReading)
   const tags = useMemo(() => [...new Set(bookmarks.filter((b) => !b.archived || filter === 'archived').flatMap((b) => b.labels))].sort((a, b) => a.localeCompare(b)), [bookmarks, filter])
   const shown = useMemo(() => filterBookmarks(bookmarks, { filter, tag, site, query }), [bookmarks, filter, tag, site, query])
@@ -190,14 +196,14 @@ export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit
         // Columns of a fixed least width; each card's content can shrink (min-w-0), so a long title never widens the page.
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-3">
           {shown.map((b) => (
-            <BookmarkCard key={b.id} bookmark={b} categories={categories} scopeId={scopeId} onEdit={onEdit} onChange={onChange} onTrash={onTrash} onTag={setTag} onSite={setSite} tools={tools} selection={selection} />
+            <BookmarkCard key={b.id} bookmark={b} categories={categories} scopeId={scopeId} onEdit={onEdit} onChange={onChange} onTrash={onTrash} onTag={setTag} onSite={setSite} tools={tools} selection={selection} order={order} />
           ))}
         </ul>
       ) : (
         // A column of rows, not a grid: a grid's column grows to the longest one-line title, and the page then scrolls sideways.
         <ul className="flex flex-col gap-1">
           {shown.map((b) => (
-            <BookmarkRow key={b.id} bookmark={b} categories={categories} scopeId={scopeId} onEdit={onEdit} onChange={onChange} onTrash={onTrash} onTag={setTag} onSite={setSite} tools={tools} selection={selection} />
+            <BookmarkRow key={b.id} bookmark={b} categories={categories} scopeId={scopeId} onEdit={onEdit} onChange={onChange} onTrash={onTrash} onTag={setTag} onSite={setSite} tools={tools} selection={selection} order={order} />
           ))}
         </ul>
       )}
@@ -305,17 +311,68 @@ function bookmarkActions(b: Note, tools: Tools, t: ReturnType<typeof useI18n>['t
   return { primary, extra, moves }
 }
 
-/** Drag a bookmark onto a category in the sidebar, like a card. */
-const dragProps = (b: Note, readOnly: boolean) =>
-  readOnly
-    ? {}
-    : {
-        draggable: true,
-        onDragStart: (e: React.DragEvent) => {
-          e.dataTransfer.setData(NOTE_DRAG_TYPE, b.id)
-          e.dataTransfer.effectAllowed = 'move'
-        },
-      }
+/** Putting bookmarks in your own order, as on the board: the list's drag state and what to do on a drop. */
+export interface BookmarkOrder {
+  dragId: string | null
+  overId: string | null
+  setDrag: (id: string | null) => void
+  setOver: (id: string | null) => void
+  /** Put `id` where `targetId` is now. */
+  onReorder: (id: string, targetId: string) => void
+  /** Keyboard: one place earlier (-1) or later (1). */
+  onMove: (id: string, delta: -1 | 1) => void
+}
+
+/**
+ * Drag a bookmark onto a folder in the sidebar, like a card, or onto another bookmark to put it in
+ * that one's place; Alt+arrows move it a place with the keyboard. Off while reading only or selecting.
+ */
+const itemProps = (b: Note, disabled: boolean, order?: BookmarkOrder) => {
+  if (disabled) return {}
+  const ours = (e: React.DragEvent) => !!order?.dragId && order.dragId !== b.id && Array.from(e.dataTransfer.types).includes(NOTE_DRAG_TYPE)
+  return {
+    draggable: true,
+    'aria-keyshortcuts': order ? 'Alt+ArrowUp Alt+ArrowDown' : undefined,
+    onDragStart: (e: React.DragEvent) => {
+      e.dataTransfer.setData(NOTE_DRAG_TYPE, b.id)
+      e.dataTransfer.effectAllowed = 'move'
+      order?.setDrag(b.id)
+    },
+    onDragEnd: () => {
+      order?.setDrag(null)
+      order?.setOver(null)
+    },
+    onDragOver: (e: React.DragEvent) => {
+      if (!ours(e)) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'move'
+      if (order!.overId !== b.id) order!.setOver(b.id)
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (order?.overId === b.id && !e.currentTarget.contains(e.relatedTarget as Node | null)) order.setOver(null)
+    },
+    onDrop: (e: React.DragEvent) => {
+      if (!ours(e)) return
+      e.preventDefault()
+      const moved = order!.dragId!
+      order!.setDrag(null)
+      order!.setOver(null)
+      order!.onReorder(moved, b.id)
+    },
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (!order || !e.altKey) return
+      const delta = e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : 0
+      if (!delta) return
+      e.preventDefault()
+      order.onMove(b.id, delta)
+      // Keep focus on what was focused (the link), which moves with the bookmark.
+      const focused = document.activeElement as HTMLElement | null
+      requestAnimationFrame(() => focused?.focus())
+    },
+  }
+}
+/** How a bookmark looks while it's dragged, and while another is dragged over it. */
+const dragLook = (b: Note, order?: BookmarkOrder) => cn(order?.dragId === b.id && 'opacity-40', order?.overId === b.id && 'ring-[3px] ring-ring')
 
 /** The "…" menu: on a row, the extra actions (and on phones the everyday ones too); on a card, everything. */
 function MoreMenu({
@@ -416,6 +473,7 @@ type ItemProps = {
   onSite: (site: string) => void
   tools: Tools
   selection?: Props['selection']
+  order?: BookmarkOrder
 } & Pick<Props, 'onEdit' | 'onChange' | 'onTrash'>
 
 /** In select mode: a layer over the whole bookmark that picks it, with a check mark in its corner. */
@@ -445,14 +503,17 @@ function SelectLayer({ bookmark: b, selection }: { bookmark: Note; selection: No
 }
 
 /** A bookmark as a card: its preview image (or the site's icon), title, site, description and chips. */
-function BookmarkCard({ bookmark: b, categories, scopeId, onEdit, onChange, onTrash, onTag, onSite, tools, selection }: ItemProps) {
+function BookmarkCard({ bookmark: b, categories, scopeId, onEdit, onChange, onTrash, onTag, onSite, tools, selection, order }: ItemProps) {
   const { t } = useI18n()
   const info = b.bookmark!
   const host = hostOf(info.url)
   const category = b.category && b.category !== scopeId ? categories.byId.get(b.category) : undefined
   const { primary, extra, moves } = bookmarkActions(b, tools, t, { onEdit, onChange, onTrash })
   return (
-    <li className="group relative flex min-w-0 flex-col overflow-hidden rounded-surface border bg-surface shadow-card transition-shadow hover:shadow-raised focus-within:shadow-raised" {...dragProps(b, tools.readOnly || !!selection)}>
+    <li
+      className={cn('group relative flex min-w-0 flex-col overflow-hidden rounded-surface border bg-surface shadow-card transition-shadow hover:shadow-raised focus-within:shadow-raised', dragLook(b, order))}
+      {...itemProps(b, tools.readOnly || !!selection, order)}
+    >
       {selection && <SelectLayer bookmark={b} selection={selection} />}
       <a href={info.url} target="_blank" rel="noopener noreferrer" tabIndex={-1} aria-hidden className="block aspect-[1.91/1] bg-foreground/[0.05]">
         <Preview id={info.image} favicon={info.favicon} />
@@ -495,7 +556,7 @@ function Preview({ id, favicon }: { id?: unknown; favicon?: string }) {
   )
 }
 
-function BookmarkRow({ bookmark: b, categories, scopeId, onEdit, onChange, onTrash, onTag, onSite, tools, selection }: ItemProps) {
+function BookmarkRow({ bookmark: b, categories, scopeId, onEdit, onChange, onTrash, onTag, onSite, tools, selection, order }: ItemProps) {
   const { t } = useI18n()
   const info = b.bookmark!
   const host = hostOf(info.url)
@@ -513,8 +574,9 @@ function BookmarkRow({ bookmark: b, categories, scopeId, onEdit, onChange, onTra
       className={cn(
         'group relative flex gap-3 rounded-xl px-3 py-2.5 max-sm:-mx-2 max-sm:px-2 transition-colors hover:bg-foreground/[0.04] focus-within:bg-foreground/[0.04]',
         selection && 'pr-12',
+        dragLook(b, order),
       )}
-      {...dragProps(b, tools.readOnly || !!selection)}
+      {...itemProps(b, tools.readOnly || !!selection, order)}
     >
       {selection && <SelectLayer bookmark={b} selection={selection} />}
       <Favicon id={info.favicon} />

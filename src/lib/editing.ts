@@ -131,3 +131,92 @@ export function sourceOffset(source: string, texts: readonly string[], index: nu
   }
   return null
 }
+
+/**
+ * A Markdown table at the cursor (replacing any selection), on lines of its own with a blank line
+ * before and after so it never runs into a paragraph. `rows` counts the header row. Columns are
+ * padded to their header's width so the source reads as a table too. The first header cell ends
+ * up selected, so typing names it; Tab then moves on (see tableCellJump).
+ */
+export function insertTable(value: string, start: number, end: number, cols: number, rows: number, header: (n: number) => string): Edit {
+  const names = Array.from({ length: Math.max(1, cols) }, (_, i) => header(i + 1))
+  const line = (cells: string[]) => `| ${cells.join(' | ')} |`
+  const table = [
+    line(names),
+    line(names.map((n) => '-'.repeat(Math.max(3, n.length)))),
+    ...Array.from({ length: Math.max(1, rows - 1) }, () => line(names.map((n) => ' '.repeat(n.length)))),
+  ].join('\n')
+  const before = value.slice(0, start)
+  const after = value.slice(end)
+  // Blank lines around it, but no more than needed.
+  const lead = before === '' || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n'
+  const trail = after === '' ? '\n' : after.startsWith('\n\n') ? '' : after.startsWith('\n') ? '\n' : '\n\n'
+  const text = lead + table + trail
+  const first = start + lead.length + 2 // after "| "
+  return { from: start, to: end, text, selStart: first, selEnd: first + names[0].length }
+}
+
+const isRow = (line: string) => /^\s*\|/.test(line)
+const isDelimiter = (line: string) => /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(line)
+/** Where the unescaped pipes of a table row are, as offsets in the line. */
+const pipes = (line: string) => {
+  const at: number[] = []
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === '\\') i++
+    else if (line[i] === '|') at.push(i)
+  }
+  return at
+}
+
+/**
+ * Tab (or Shift+Tab, `back`) inside a Markdown table: select the next (previous) cell's text, so
+ * typing replaces it, moving across the row and then to the next (previous) row, over the
+ * |---| line. Tab in the last cell adds a new empty row. Null when the cursor isn't in a table
+ * row, or Shift+Tab is in the first cell, so Tab keeps its usual meaning there.
+ */
+export function tableCellJump(value: string, caret: number, back: boolean): Edit | null {
+  const lines = value.split('\n')
+  const starts: number[] = []
+  let offset = 0
+  for (const l of lines) {
+    starts.push(offset)
+    offset += l.length + 1
+  }
+  let row = starts.findLastIndex((s) => s <= caret)
+  if (!isRow(lines[row]) || isDelimiter(lines[row])) return null
+  const cellsOf = (r: number) => {
+    const p = pipes(lines[r])
+    return p.slice(0, -1).map((from, i) => ({ from: starts[r] + from + 1, to: starts[r] + p[i + 1] }))
+  }
+  const select = (cell: { from: number; to: number }): Edit => {
+    const raw = value.slice(cell.from, cell.to)
+    const lead = raw.length - raw.trimStart().length
+    const content = raw.trim()
+    const at = content ? cell.from + lead : Math.min(cell.to, cell.from + 1)
+    return { from: caret, to: caret, text: '', selStart: at, selEnd: content ? at + content.length : at }
+  }
+  let cells = cellsOf(row)
+  if (!cells.length) return null
+  let i = cells.findIndex((c) => caret <= c.to)
+  if (i === -1) i = cells.length - 1
+  i += back ? -1 : 1
+  while (i < 0 || i >= cells.length) {
+    // Off this row's end: on to the next table row, skipping the |---| line.
+    let next = row + (back ? -1 : 1)
+    while (next >= 0 && next < lines.length && isRow(lines[next]) && isDelimiter(lines[next])) next += back ? -1 : 1
+    if (next < 0 || next >= lines.length || !isRow(lines[next])) {
+      if (back) return null
+      // Past the last cell: a new empty row like this one, with the cursor in its first cell.
+      const end = starts[row] + lines[row].length
+      const p = pipes(lines[row])
+      const blank = p.slice(0, -1).map((from, k) => ' '.repeat(Math.max(1, p[k + 1] - from - 1)))
+      const added = `\n${lines[row].slice(0, p[0])}|${blank.join('|')}|`
+      const first = end + 1 + p[0] + 1 + Math.min(1, blank[0].length - 1)
+      return { from: end, to: end, text: added, selStart: first, selEnd: first }
+    }
+    row = next
+    cells = cellsOf(row)
+    i = back ? cells.length - 1 : 0
+  }
+  return select(cells[i])
+}
