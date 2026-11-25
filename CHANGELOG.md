@@ -90,6 +90,7 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- A shared note's page showed the note's Markdown as raw text: a table was a block of pipes and dashes. It now shows it formatted, as the app does: tables, headings, lists and checklists, quotes, code and links. HTML in a note still shows as text, and pictures show as their description.
 - Recovering with your code asked for the new passphrase once, so a typo locked you out again. It's asked twice now, as at setup.
 - On phones, the selection bar ran off the screen and cut off Move to trash, and the note editor's toolbar cut off Labels and the Edit/Preview switch.
 - In Bookmarks, the search box said "Search notes" and the empty folder list said "Group your notes". Archive in the sidebar counted archived notes; there it now counts and opens archived bookmarks, and the empty view's "Add bookmark" is "New bookmark", like the button.

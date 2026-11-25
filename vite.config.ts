@@ -1,4 +1,4 @@
-import { defineConfig, type Plugin } from 'vite'
+import { build, defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { createHash } from 'node:crypto'
@@ -44,6 +44,31 @@ function serviceWorker(): Plugin {
   }
 }
 
+/**
+ * Builds dist/share/markdown.js: the Markdown renderer for the public page of a shared note
+ * (src/share/markdown.ts), one self-contained file the Worker serves as /s/markdown.js. It's built
+ * apart from the app so the share host never needs any of the app's files.
+ */
+function shareMarkdown(): Plugin {
+  return {
+    name: 'noteflare-share-markdown',
+    apply: 'build',
+    async closeBundle() {
+      await build({
+        configFile: false,
+        logLevel: 'warn',
+        publicDir: false,
+        build: {
+          outDir: join(root, 'dist', 'share'),
+          emptyOutDir: false,
+          minify: true,
+          lib: { entry: join(root, 'src/share/markdown.ts'), formats: ['iife'], name: 'noteflareShare', fileName: () => 'markdown.js' },
+        },
+      })
+    },
+  }
+}
+
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const p = join(dir, name)
@@ -73,7 +98,7 @@ function demoHtml(): Plugin {
 
 export default defineConfig({
   base: demo ? '/demo/' : '/',
-  plugins: [react(), tailwindcss(), demo ? demoHtml() : serviceWorker()],
+  plugins: [react(), tailwindcss(), ...(demo ? [demoHtml()] : [serviceWorker(), shareMarkdown()])],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   // Dev: `bun run dev:api` (wrangler, port 8787) + `bun run dev` (vite). The service worker is build-only.
   server: { proxy: { '/api': { target: 'http://localhost:8787', ws: true } } },
