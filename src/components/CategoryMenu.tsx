@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, FolderInput, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useI18n } from '@/i18n'
 import { MAX_CATEGORY_NAME, type Categories } from '@/lib/categories'
-import { isCoarsePointer } from '@/lib/viewport'
+import { focusMenuSearch, menuSearchKey, stillPointer } from '@/lib/viewport'
 import { cn } from '@/lib/utils'
 import { CategoryIcon } from './CategoryIcon'
 
@@ -56,6 +56,9 @@ export function CategoryMenu({ value, categories, onChange, onCreate, disabled, 
 export function CategoryOptions({ value, categories, onChange, onCreate }: Pick<Props, 'value' | 'categories' | 'onChange' | 'onCreate'>) {
   const { t } = useI18n()
   const [query, setQuery] = useState('')
+  const input = useRef<HTMLInputElement>(null)
+  // The menu focuses itself as it opens; the search box takes focus after, so typing goes there.
+  useEffect(() => focusMenuSearch(input), [])
   const q = query.trim()
   const match = (name: string) => name.toLocaleLowerCase().includes(q.toLocaleLowerCase())
   const exact = [...categories.byId.values()].some((c) => c.title.toLocaleLowerCase() === q.toLocaleLowerCase())
@@ -65,7 +68,7 @@ export function CategoryOptions({ value, categories, onChange, onCreate }: Pick<
     setQuery('')
   }
   const option = (id: string | undefined, content: ReactNode, indent = false) => (
-    <DropdownMenuItem key={id ?? 'none'} onSelect={() => onChange(id)} className={cn(indent && 'pl-7')}>
+    <DropdownMenuItem key={id ?? 'none'} {...stillPointer} onSelect={() => onChange(id)} className={cn(indent && 'pl-7')}>
       {content}
       <span className="ml-auto grid size-4 place-items-center">{value === id && <Check />}</span>
     </DropdownMenuItem>
@@ -75,7 +78,7 @@ export function CategoryOptions({ value, categories, onChange, onCreate }: Pick<
       <DropdownMenuLabel>{t('cat.menu')}</DropdownMenuLabel>
       <div className="px-1 pb-1">
         <Input
-          autoFocus={!isCoarsePointer()}
+          ref={input}
           enterKeyHint="done"
           value={query}
           placeholder={t('cat.search')}
@@ -83,7 +86,7 @@ export function CategoryOptions({ value, categories, onChange, onCreate }: Pick<
           maxLength={MAX_CATEGORY_NAME}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
-            e.stopPropagation() // keep the menu's typeahead from swallowing keystrokes
+            menuSearchKey(e) // typing goes here, not to the menu's typeahead; arrows still move through it
             if (e.key === 'Enter') create()
           }}
         />
@@ -102,7 +105,7 @@ export function CategoryOptions({ value, categories, onChange, onCreate }: Pick<
       {q && !exact && (
         <>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={create}>
+          <DropdownMenuItem {...stillPointer} onSelect={create}>
             <Plus /> <span className="truncate">{t('cat.createNamed', { name: q })}</span>
           </DropdownMenuItem>
         </>

@@ -71,3 +71,40 @@ function revealFocused() {
 }
 
 export const isCoarsePointer = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+
+/**
+ * A search box at the top of a menu (labels, folders): typing goes to the box, not to the menu's
+ * typeahead, while arrows, Tab and Escape still move through or close the menu.
+ */
+export function menuSearchKey(e: { key: string; stopPropagation: () => void; preventDefault: () => void; currentTarget: EventTarget }) {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    // Into the list: the first choice (or the last, going up).
+    const items = (e.currentTarget as HTMLElement).closest('[role=menu]')?.querySelectorAll<HTMLElement>('[role=menuitem]:not([data-disabled])')
+    const to = items && (e.key === 'ArrowDown' ? items[0] : items[items.length - 1])
+    if (to) {
+      e.preventDefault()
+      e.stopPropagation()
+      to.focus()
+    }
+    return
+  }
+  if (e.key === 'Tab' || e.key === 'Escape') return
+  e.stopPropagation()
+}
+
+/** Focus a menu's search box once the menu has finished focusing itself (it does so on opening). */
+export function focusMenuSearch(input: { current: { focus: () => void } | null }) {
+  if (isCoarsePointer()) return // on phones, don't pop the keyboard just for picking one
+  requestAnimationFrame(() => requestAnimationFrame(() => input.current?.focus()))
+}
+
+/**
+ * For the items under a menu's search box: when the list changes as you type, the menu moves under a
+ * resting mouse and the browser reports a "move" that didn't happen, which would take focus from the
+ * box. Only a real move (one with distance) focuses an item.
+ */
+export function ignoreStillPointer(e: { movementX: number; movementY: number; preventDefault: () => void }) {
+  if (e.movementX === 0 && e.movementY === 0) e.preventDefault()
+}
+/** Spread on such an item: a pointer that didn't move neither focuses it nor, leaving it, the menu. */
+export const stillPointer = { onPointerMove: ignoreStillPointer, onPointerLeave: ignoreStillPointer }
