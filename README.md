@@ -100,6 +100,14 @@ Add a line here for each feature or change, so it's clear what differs from the 
 - `dev.vars.sample` empties the Access values, so local login works even though `wrangler.jsonc` sets them.
 - A new logo (the card stack, see [branding/](branding/)) replaces the note-with-a-cloud, in every icon and screenshot.
 - `.github/workflows/deploy.yml` checks pull requests and deploys `main` with GitHub Actions, applying migrations before the new code goes live.
+- Addresses and history (`src/lib/router.ts`, no router library): every place, notebook, folder, label, open note and Settings tab has a URL; Back closes the note, drawer and Settings first.
+- Settings is a page of its own (`/settings/<tab>`: General, Security, People, Your data, Advanced), and the account menu has five entries.
+- The sidebar has a notebook switcher, folders without an "All" row, and a Labels section; the page title is a breadcrumb.
+- Search ignores accents, looks in folder names, and lists matches from Bookmarks and the Archive after the place's own.
+- The note editor's toolbar is Checklist, Attach, Labels, Color and a named More menu; actions are defined once (`src/lib/noteActions.ts`) for the editor, cards and the touch menu.
+- Shared note links use a small Markdown renderer of their own (`src/share/renderMarkdown.ts`), with no library and no pictures.
+- Settings → General → Animations (Follow system, On, Off) is the kill switch for page transitions; no transition runs on unlock.
+- Cards build their menus only when reached, and the first screen of notes is decrypted and shown first, so the board appears in a fraction of a second.
 - `ALLOWED_EMAILS` names the administrators. They let other people in from **Settings → People** (D1 table `allowed_people`, migration `0015`), without a redeploy. Someone signed in to Cloudflare but not on the list sees "This NoteFlare is private" instead of a sign-in loop.
 
 ## Documentation

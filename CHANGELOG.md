@@ -6,6 +6,21 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Added
 
+- Family can sign in. `ALLOWED_EMAILS` names the administrators; they let other people in from **Settings → People** (an email, or `@domain` for everyone there), with no redeploy, and remove them again (their notes stay stored and come back if they're added again). Someone signed in to Cloudflare but not on the list sees "This NoteFlare is private" with "Use a different account", instead of an endless "Sign in again". Adding someone to a shared notebook says, under the address, when they can't open NoteFlare yet (administrators get a link to People) or haven't set it up yet.
+- Addresses for everything: `/notes`, `/bookmarks`, `/media`, `/reminders`, `/archive`, `/trash`, a shared notebook (`/nb/…`), an open note (`…/note/…`), Settings (`/settings/…`), and a folder, label or search in the address. Back closes the open note, the phone drawer and Settings before it leaves a place, so Android's Back no longer closes the app with a note open. Reloading and unlocking returns to where you were. An address to something that's gone shows the nearest place and says so; one in Protected asks for your passphrase first.
+- Settings → General → Animations: Follow system, On or Off, on this device. Off turns off every animation, the page transitions and the theme circle included.
+- After first setup, where passkeys work, a card offers "Unlock faster with Face ID, Touch ID or Windows Hello" once (Set up, or Not now for good). With a passkey, the lock screen offers it first.
+- Settings → Security → Lock automatically after: 4 hours, besides 1, 5, 15, 30 and 60 minutes.
+- Search finds matches in Bookmarks and the Archive too, listed after this place's own ("Bookmarks (2) →", "In Archive (1) →", each a jump there with the search kept), and a search that finds nothing here offers "Look in the Archive" when archived notes match.
+- Select several notes to give them a color or move them to another notebook (their images and files go with them). Moving several into a folder can be undone too.
+- An Attachments strip under the text while editing: each picture as a thumbnail (click for a larger view) and each file with its name and size, in order, each with Remove.
+- The note editor's More menu: Insert table…, Folder…, Remind me…, Move to notebook…, Share link…, Make a copy, Pin, Archive and Move to trash, each with its name.
+- Typing a letter in a note open for reading starts editing with it.
+- Labels in the sidebar, under Folders (they fold, and stay folded on this device). The label chips above the board stay on narrower screens, and the chosen one shows × to clear it.
+- Arrow keys move between cards; Tab stops once per card (and on its checkboxes), and on a card's buttons only once you're in it.
+- Bookmarks: a line under the filters says what the unread dot means, until "Got it". "Read later" on a new bookmark starts as the last one was saved on this device.
+- Lock now at the bottom of the menu on phones.
+- A note in the trash says so at the top: "This note is in the trash. Restore it to edit."
 - Protected notes. Move a note to **Protected** (Move to notebook, on any note), or write one there. Protected notes don't show on the board, in search, labels, reminders or images. Opening Protected asks for your passphrase or a passkey again, and it locks when you leave it, after 5 minutes without activity, or after a minute in the background. They're kept apart on the server too, never served to API tokens, and backups include them, still encrypted. Moving a note keeps its attachments and ends its public links.
 - Shared notebooks. Make one with the + beside Notebooks in the sidebar, then add people on this deployment by email address as editors or viewers. Before adding someone you see their key's fingerprint, to compare with what they see under Settings → Verify your identity. A shared notebook has its own folders, labels, bookmarks and trash; edits from different people merge like edits from your own devices and arrive while the app is open. Cards say who edited a note last. Move a note into a shared notebook, or back to your notes, from its actions. Viewers can read, pin and archive for themselves, and copy notes into their own. The owner changes roles, removes people (the notebook moves to a new key they don't get) and can delete it; others can leave. Everything in it, its name included, is encrypted for its members only. Images and files work there too: they're stored as the notebook's, under its key, and moving a note in or out copies them. Owners and editors can set reminders on its notes. Backups include your shared notebooks, still encrypted, and restoring one you've lost puts its notes in your own notes, in a folder named after it (without their files).
 - Bookmarks as cards, with the page's preview image (fetched by the Worker, shrunk and encrypted in your browser). Switch between list and cards above the bookmarks; older bookmarks can get a picture from their ⋯ menu.
@@ -39,7 +54,7 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 - Select several notes to pin or unpin them, or to archive them (in Archive, to take them out), each with Undo.
 - A Show button inside passphrase fields (setup, unlock, recovery, Change passphrase and Protected). The passphrase is hidden again when the form is sent, so password managers still recognise the field.
 - A "Skip to notes" link, the first thing Tab reaches once the notebook is open.
-- Settings, from the account menu: Security (passkeys, change passphrase, new recovery code, verify your identity, auto-lock), Your data (import, export and backup, storage, shared links, API tokens) and App (language, theme, install, about and updates).
+- Settings, from the account menu: General (language, theme, animations, install, keyboard shortcuts), Security (passkeys, change passphrase, auto-lock, verify your identity, new recovery code), People (administrators), Your data (import, export and backup, shared links, storage) and Advanced (API tokens, about and updates).
 - Settings → Security → New recovery code. After your passphrase, a new code replaces the old one, which stops working straight away. It's shown once, with Copy, Download and "I've stored this", as at setup. Backups you made before still open with the old code, so make a new one afterwards.
 - Auto-lock after 1, 5, 15, 30 or 60 minutes without activity (Settings → Security), chosen on each device. 15 minutes is still the default; Protected keeps its own 5.
 - "Get started" after a new setup: add a passkey, import your notes, make a backup. Each step ticks itself off, and the list goes for good once they're done or you hide it.
@@ -56,6 +71,18 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- The sidebar starts with a notebook switcher (My notes, Protected, your shared notebooks with their People and Rename, and New shared notebook), then New note (or New bookmark) on wide screens, the places, Folders, Labels, and Archive and Trash. There's no "All notes", "All bookmarks" or "All" chip any more: the place is everything, and choosing the chosen folder or label again leaves it. The page title is a breadcrumb, "Notes › Work › #dev", each part a way back.
+- Choosing a folder while on Images and files or Bookmarks, when nothing there is in it, shows its notes. Folder counts count what the place you're in lists, and say so ("Folders · bookmarks"); the chosen folder keeps its count. Images and files narrow to the chosen folder.
+- Settings has its own address and five tabs: General, Security, People (administrators), Your data and Advanced. The account menu keeps your email, sync status, Settings, Lock now and Sign out; Keyboard shortcuts are in Settings → General (and still on ?). An available update is marked in Settings → Advanced.
+- Plainer words: Storage says how much is used, with a bar only against a per-person limit; nothing mentions R2 or "included free". About says nothing about update checks when they're off. Change passphrase: "Only the lock on them changes."
+- The note editor's toolbar is Checklist, Attach, Labels, Color and More; nothing scrolls sideways on a phone. Open a saved note and the footer says "Click the text to edit" (or "Tap…").
+- Search ignores accents ("pho" finds "Phở", "dang" finds "Đặng"), and looks in folder names too. The search box says what it searches ("Search the archive", "Search Family").
+- Confirm buttons say exactly what happens: "Delete 4 notes forever", "Sign out and lose 2 unsynced changes", "Delete notebook for everyone".
+- Shared note links show a checklist as ☐ and ☑, and each picture as "Image not shared", with a line saying how many were left out. The page uses its own small Markdown renderer, with no library.
+- One or two pinned notes share the board with the others instead of a row of their own, and the board uses wide screens (6 columns at 1920 px).
+- Every passphrase field has a visible label and a Show/Hide toggle; setup counts characters until the passphrase is long enough.
+- The first notes show about a tenth of a second after unlocking (about 0.3 s on a new device), instead of 2–3 s with 600 notes: the first screen's notes are decrypted and shown first, and a card builds its menus only when you reach it. "Decrypting… n of m" shows until the rest are in.
+- "NoteFlare is saved on this device and now opens offline" waits for the first unlock instead of appearing on the passphrase screen.
 - Bookmarks call their tags labels, as notes do, and a label picker, on a note or a bookmark, offers the labels you use on either. The label chips above the board still filter notes, and Bookmarks still filters bookmarks.
 - A shared notebook has a ⋯ menu beside People on its banner, and on its row in the sidebar: Rename notebook, People, and Leave notebook (or Delete notebook, if it's yours). Before, these were only inside the People dialog.
 - Destructive actions ask in the app's own dialog instead of the browser's: a title, what will happen, Cancel, and a button named after the action, red when it deletes something, with focus on Cancel. Deleting one note forever from the trash, from its card or from the editor, now asks first too, naming the note.
@@ -93,6 +120,14 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- Unlocking no longer runs a page transition, and no more than 12 cards take part in any transition, with one transition at a time: Chromium's tab could crash shortly after unlocking a board of notes.
+- A note editor that fails to draw keeps what was typed, closes, and offers Reopen.
+- Ending a list with Enter on an empty item leaves a blank line, so the next line isn't part of the last item; an empty indented item moves out a level first.
+- The label and folder search boxes in a note get what you type (the menu took it), and Enter makes a new label.
+- A note in the trash opened editable; it's read-only now, with Restore and Delete forever.
+- The unselected side of Edit/Preview reads at AA contrast on every note color, in both themes.
+- Cards are articles with one open button instead of a button holding other buttons, and an untitled card is named by its first line.
+- After choosing a folder in the editor's More menu, More opened on the folder list again.
 - A shared note's page showed the note's Markdown as raw text: a table was a block of pipes and dashes. It now shows it formatted, as the app does: tables, headings, lists and checklists, quotes, code and links. HTML in a note still shows as text, and pictures show as their description.
 - Recovering with your code asked for the new passphrase once, so a typo locked you out again. It's asked twice now, as at setup.
 - On phones, the selection bar ran off the screen and cut off Move to trash, and the note editor's toolbar cut off Labels and the Edit/Preview switch.
