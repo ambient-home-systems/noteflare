@@ -149,6 +149,8 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
     <article
       ref={cardRef}
       data-note={note.id}
+      // A click on the card itself (its content not drawn yet, just scrolled in) opens it too.
+      onClick={(e) => e.target === e.currentTarget && activate()}
       onFocus={() => setActive(true)}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setActive(false)
