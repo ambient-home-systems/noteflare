@@ -41,7 +41,7 @@ export const fr: Record<MessageKey, string> = {
   'access.err.bad_request': 'Saisissez votre adresse e-mail, ou plusieurs séparées par des virgules.',
   'access.err.invalid_token': 'Cloudflare n’a pas accepté ce token. Copiez-le à nouveau, en entier.',
   'access.err.not_owner': 'Ce token ne voit pas la base de données de ce NoteFlare. Créez-le dans le compte Cloudflare où NoteFlare est déployé, avec les permissions que le lien sélectionne.',
-  'access.err.zero_trust': 'Cloudflare n’a pas pu activer Zero Trust pour ce compte. Ouvrez Zero Trust une fois dans le tableau de bord Cloudflare, choisissez un nom d’équipe et le plan Free, puis réessayez.',
+  'access.err.zero_trust': "Cloudflare n’a pas pu activer Zero Trust (son service de connexion gratuit, qui place la connexion devant NoteFlare) pour ce compte. Ouvrez Zero Trust une fois dans le tableau de bord Cloudflare, choisissez un nom d’équipe et le plan Free, puis réessayez.",
   'access.err.cloudflare': 'Cloudflare a refusé une étape. Vérifiez que le token a les permissions que le lien sélectionne.',
   'access.err.no_database': "La base de données de NoteFlare n’a pas encore de tables : le dernier déploiement ne s’est pas terminé. Lancez bun run db:migrate:remote, ou redéployez, puis réessayez.",
   'access.err.already_set_up': 'La connexion est déjà configurée. Rechargez la page pour vous connecter.',

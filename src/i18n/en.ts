@@ -39,7 +39,7 @@ export const en = {
   'access.err.bad_request': "Enter your email address, or several separated by commas.",
   'access.err.invalid_token': "Cloudflare did not accept this token. Copy it again, in full.",
   'access.err.not_owner': "This token can't see this NoteFlare's database. Create it in the Cloudflare account NoteFlare is deployed to, with the permissions the link selects.",
-  'access.err.zero_trust': "Cloudflare could not turn on Zero Trust for this account. Open Zero Trust in the Cloudflare dashboard once, choose a team name and the Free plan, then try again.",
+  'access.err.zero_trust': "Cloudflare could not turn on Zero Trust (its free sign-in service, which puts the login in front of NoteFlare) for this account. Open Zero Trust in the Cloudflare dashboard once, choose a team name and the Free plan, then try again.",
   'access.err.cloudflare': "Cloudflare refused a step. Check the token has the permissions the link selects.",
   'access.err.no_database': "NoteFlare's database has no tables yet, so the last deploy didn't finish. Run bun run db:migrate:remote, or deploy again, then try again.",
   'access.err.already_set_up': "The login is already set up. Reload the page to sign in.",
