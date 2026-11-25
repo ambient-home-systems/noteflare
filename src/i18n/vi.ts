@@ -966,4 +966,7 @@ export const vi: Record<MessageKey, string> = {
   'act.moveNotebook': "Chuyển sang sổ…",
   'act.shareLink': "Chia sẻ liên kết…",
   'ed.tableMenu': "Chèn bảng…",
+  'nb.movedMany': "Đã chuyển {n} ghi chú sang {name}",
+  'nb.coloredOne': "Đã đổi màu",
+  'nb.coloredMany': "Đã đổi màu {n} ghi chú",
 }

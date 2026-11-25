@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Archive, ArchiveRestore, Bell, Circle, CircleCheck, FileInput, FileUp, FolderTree, FolderUp, LayoutGrid, Lock, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Plus, RefreshCw, Rows3, Search, SearchX, Settings, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, BookUp, Circle, CircleCheck, FileInput, FileUp, FolderTree, FolderUp, LayoutGrid, Lock, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Plus, RefreshCw, Rows3, Search, SearchX, Settings, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -60,6 +60,7 @@ import { countByCategory, deleteCategoryChanges, moveCategory, newCategory, reor
 import { CategorySidebar } from './CategoryNav'
 import { CategoryDialog, type CategoryDialogMode, type CategoryValues } from './CategoryDialog'
 import { CategoryMenu } from './CategoryMenu'
+import { ColorPicker } from './ColorPicker'
 import { Bookmarks } from './Bookmarks'
 import { hostOf, type BookmarkFilter } from '@/lib/bookmarks'
 import { BookmarkDialog, type BookmarkDialogMode } from './BookmarkDialog'
@@ -665,37 +666,42 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
    * Between your notes and Protected the server moves the note in one step: same id, attachments
    * and all, with no copy left in a trash. The note must be saved first.
    */
-  const moveAcross = async (note: Note, to: 'protected' | 'notes') => {
+  const moveAcross = async (note: Note, to: 'protected' | 'notes', quiet = false): Promise<(() => void) | null> => {
     const from = to === 'protected' ? own : prot.store
     from.flush(note.id)
     await from.sync()
     const cur = from.current(note.id)
-    if (!cur) return
-    if (from.hasLocalWork(note.id)) return void toast.error(t('pr.moveUnsaved'))
+    if (!cur) return null
+    if (from.hasLocalWork(note.id)) {
+      toast.error(t('pr.moveUnsaved'))
+      return null
+    }
     try {
       const landed = await moveOnServer(dek, cur, to)
       setEditing((e) => (e?.id === note.id ? null : e))
-      await Promise.all([own.sync({ reconcile: true }), prot.store.sync({ reconcile: true })])
-      toast(to === 'protected' ? t('pr.movedIn') : t('sp.movedTo', { name: t('sp.myNotes') }), {
-        action: {
-          label: t('common.undo'),
-          onClick: () =>
-            void moveOnServer(dek, { ...cur, version: landed.version }, to === 'protected' ? 'notes' : 'protected')
-              .then(() => Promise.all([own.sync({ reconcile: true }), prot.store.sync({ reconcile: true })]))
-              .catch((err) => toast.error(moveError(err))),
-        },
-      })
+      if (!quiet) await Promise.all([own.sync({ reconcile: true }), prot.store.sync({ reconcile: true })])
+      const undo = () =>
+        void moveOnServer(dek, { ...cur, version: landed.version }, to === 'protected' ? 'notes' : 'protected')
+          .then(() => Promise.all([own.sync({ reconcile: true }), prot.store.sync({ reconcile: true })]))
+          .catch((err) => toast.error(moveError(err)))
+      if (!quiet) toast(to === 'protected' ? t('pr.movedIn') : t('sp.movedTo', { name: t('sp.myNotes') }), { action: { label: t('common.undo'), onClick: undo } })
+      return undo
     } catch (err) {
       toast.error(moveError(err))
+      return null
     }
   }
 
   /** Move a note to another notebook. Into or out of a shared notebook: a copy there, the original to this one's trash. One toast undoes it. */
-  const moveNote = async (note: Note, target: string | null) => {
-    if (notebookId === null && target === PROTECTED) return void moveAcross(note, 'protected')
-    if (notebookId === PROTECTED && target === null) return void moveAcross(note, 'notes')
+  /**
+   * Returns how to undo it (null when nothing moved). `quiet`: no toast of its own, for a batch that
+   * says it once (moveSelectedTo).
+   */
+  const moveNote = async (note: Note, target: string | null, quiet = false): Promise<(() => void) | null> => {
+    if (notebookId === null && target === PROTECTED) return moveAcross(note, 'protected', quiet)
+    if (notebookId === PROTECTED && target === null) return moveAcross(note, 'notes', quiet)
     const dest = target === null ? own : target === PROTECTED ? null : shared.manager?.engine(target)
-    if (!dest) return
+    if (!dest) return null
     // A bookmark stays a bookmark: its kind and link go with it.
     const { category: _, ...moved } = {
       ...copyNote(note),
@@ -708,13 +714,14 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     // until the note leaves the trash).
     if (attachmentRefs(note.body).length || hasBookmarkFiles(note.bookmark)) {
       const into = target === null ? undefined : (shared.manager?.uploadTarget(target) ?? null)
-      if (into === null) return
+      if (into === null) return null
       const copying = toast.loading(t('sp.copyingFiles'))
       try {
         if (attachmentRefs(note.body).length) moved.body = await copyAttachments(dek, note.body, into, maxUploadBytes)
         if (note.bookmark && hasBookmarkFiles(note.bookmark)) moved.bookmark = await copyBookmarkFiles(dek, note.bookmark, into)
       } catch {
-        return void toast.error(t('sp.copyFailed'), { id: copying })
+        toast.error(t('sp.copyFailed'), { id: copying })
+        return null
       }
       toast.dismiss(copying)
     }
@@ -725,15 +732,29 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       sourceUpdate(note.id, { trashedAt }, { immediate: true })
       setEditing((e) => (e?.id === note.id ? null : e))
     })
-    const name = target === null ? t('sp.myNotes') : spaceName(shared.spaces.find((v) => v.id === target)!)
-    toast(t('sp.movedTo', { name }), {
-      action: {
-        label: t('common.undo'),
-        onClick: () => {
-          dest.update(moved.id, { trashedAt: Date.now() }, { immediate: true })
-          sourceUpdate(note.id, { trashedAt: null }, { immediate: true })
-        },
-      },
+    const undo = () => {
+      dest.update(moved.id, { trashedAt: Date.now() }, { immediate: true })
+      sourceUpdate(note.id, { trashedAt: null }, { immediate: true })
+    }
+    if (!quiet) toast(t('sp.movedTo', { name: notebookName(target) }), { action: { label: t('common.undo'), onClick: undo } })
+    return undo
+  }
+  const notebookName = (target: string | null) =>
+    target === null ? t('sp.myNotes') : target === PROTECTED ? t('pr.title') : spaceName(shared.spaces.find((v) => v.id === target)!)
+  /** Move the picked notes to another notebook, one after another (each copies its files first). One toast undoes them all. */
+  const moveSelectedTo = async (target: string | null) => {
+    const notes = picked.filter((n) => !n.bookmark)
+    if (!notes.length) return
+    setSelected(null)
+    const undos: (() => void)[] = []
+    for (const n of notes) {
+      const undo = await moveNote(n, target, true)
+      if (undo) undos.push(undo)
+    }
+    if (target === PROTECTED || notebookId === PROTECTED) await Promise.all([own.sync({ reconcile: true }), prot.store.sync({ reconcile: true })])
+    if (!undos.length) return
+    toast(t('nb.movedMany', { n: undos.length, name: notebookName(target) }), {
+      action: { label: t('common.undo'), onClick: () => undos.forEach((u) => u()) },
     })
   }
   /** Rename a shared notebook (and change its color). */
@@ -1052,12 +1073,26 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       action: { label: t('common.undo'), onClick: () => transition(() => ids.forEach((id) => update(id, { pinned: !pinned }, { immediate: true }))) },
     })
   }
-  /** Move the picked notes into a category (or out of any). */
+  /** Move the picked notes into a category (or out of any). One toast undoes it, back to each one's folder. */
   const moveSelected = (category: string | undefined) => {
-    for (const n of picked) update(n.id, { category }, { immediate: true })
+    const before = picked.filter((n) => n.category !== category).map((n) => ({ id: n.id, category: n.category }))
+    if (!before.length) return
+    for (const b of before) update(b.id, { category }, { immediate: true })
     const name = category ? cats.byId.get(category)?.title : undefined
-    toast(name ? t('cat.movedTo', { n: picked.length, name }) : t('cat.movedOut', { n: picked.length }))
+    toast(name ? t('cat.movedTo', { n: before.length, name }) : t('cat.movedOut', { n: before.length }), {
+      action: { label: t('common.undo'), onClick: () => before.forEach((b) => update(b.id, { category: b.category }, { immediate: true })) },
+    })
   }
+  /** Give the picked notes one color. One toast puts each one's color back. */
+  const colorSelected = (color: Note['color']) => {
+    const before = picked.filter((n) => n.color !== color).map((n) => ({ id: n.id, color: n.color }))
+    if (!before.length) return
+    for (const b of before) update(b.id, { color }, { immediate: true })
+    toast(before.length === 1 ? t('nb.coloredOne') : t('nb.coloredMany', { n: before.length }), {
+      action: { label: t('common.undo'), onClick: () => before.forEach((b) => update(b.id, { color: b.color }, { immediate: true })) },
+    })
+  }
+  const pickedColor = picked.length && picked.every((n) => n.color === picked[0].color) ? picked[0].color : 'default'
   const pickedCategory = picked.length && picked.every((n) => n.category === picked[0].category) ? picked[0].category : undefined
   const categoryNav = {
     categories: cats,
@@ -1848,7 +1883,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
               {allPicked ? t('nb.selectNone') : t('nb.selectAll')}
             </Button>
           </div>
-          <div className="flex items-center gap-1 max-sm:w-full max-sm:justify-between max-sm:border-t max-sm:px-1 max-sm:pt-1.5">
+          <div className="flex items-center gap-1 max-sm:w-full max-sm:justify-between max-sm:gap-0 max-sm:border-t max-sm:px-0 max-sm:pt-1.5">
             <LabelMenu value={commonLabels(picked)} allLabels={allLabels} onToggle={labelSelected} disabled={!picked.length} />
             <CategoryMenu value={pickedCategory} categories={cats} onChange={moveSelected} onCreate={createCategory} disabled={!picked.length} />
             {view.kind === 'bookmarks' ? (
@@ -1864,11 +1899,32 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 </Button>
               </Tooltip>
             )}
+            {view.kind !== 'bookmarks' && !readOnly && <ColorPicker value={pickedColor} onChange={colorSelected} disabled={!picked.length} />}
             <Tooltip label={pickedAllArchived ? t('act.unarchive') : t('act.archive')}>
               <Button variant="ghost" size="icon-sm" aria-label={pickedAllArchived ? t('act.unarchive') : t('act.archive')} disabled={!picked.length} onClick={archiveSelected}>
                 {pickedAllArchived ? <ArchiveRestore /> : <Archive />}
               </Button>
             </Tooltip>
+            {view.kind !== 'bookmarks' && targetList.length > 0 && (
+              <DropdownMenu>
+                <Tooltip label={t('act.moveNotebook')}>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon-sm" aria-label={t('act.moveNotebook')} disabled={!picked.length}>
+                      <BookUp />
+                    </Button>
+                  </DropdownMenuTrigger>
+                </Tooltip>
+                <DropdownMenuContent align="end" side="top" className="w-56">
+                  <DropdownMenuLabel>{t('sp.moveTo')}</DropdownMenuLabel>
+                  {targetList.map((target) => (
+                    <DropdownMenuItem key={target.id ?? 'own'} onSelect={() => void moveSelectedTo(target.id)}>
+                      {target.id === PROTECTED ? <Lock /> : target.id ? <SpaceIcon color={'color' in target ? target.color : undefined} className="size-5 [&_svg]:size-3" /> : <StickyNote />}
+                      <span className="truncate">{target.name}</span>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
             <Button variant="outline" size="sm" className="max-sm:aspect-square max-sm:px-0" disabled={!picked.length} onClick={trashSelected}>
               <Trash2 /> <span className="max-sm:sr-only">{t('nb.trashSelected')}</span>
             </Button>

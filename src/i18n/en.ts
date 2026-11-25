@@ -964,6 +964,9 @@ export const en = {
   'act.moveNotebook': "Move to notebook…",
   'act.shareLink': "Share link…",
   'ed.tableMenu': "Insert table…",
+  'nb.movedMany': "{n} notes moved to {name}",
+  'nb.coloredOne': "Color changed",
+  'nb.coloredMany': "{n} notes recolored",
 } as const
 
 export type MessageKey = keyof typeof en

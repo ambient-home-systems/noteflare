@@ -966,4 +966,7 @@ export const pt: Record<MessageKey, string> = {
   'act.moveNotebook': "Mover para caderno…",
   'act.shareLink': "Compartilhar link…",
   'ed.tableMenu': "Inserir tabela…",
+  'nb.movedMany': "{n} notas movidas para {name}",
+  'nb.coloredOne': "Cor alterada",
+  'nb.coloredMany': "{n} notas com nova cor",
 }
