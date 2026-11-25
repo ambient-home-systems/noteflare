@@ -6,7 +6,7 @@ import { blobCache } from './blobCache'
 import { keepOfflineCopy } from './pwa'
 import { transition } from './motion'
 import { watchIdle } from './idleLock'
-import { createVault, newPasskeySalt, rewrapVault, unlockWithPasskey as unwrapWithPasskey, unlockWithPassphrase, unlockWithRecovery, wrapDekForPasskey, WrongSecretError } from './crypto'
+import { createVault, newPasskeySalt, newRecoveryCode as wrapForNewCode, rewrapVault, unlockWithPasskey as unwrapWithPasskey, unlockWithPassphrase, unlockWithRecovery, wrapDekForPasskey, WrongSecretError } from './crypto'
 import { createPasskey, getPasskeySecret, passkeysSupported } from './passkeys'
 import { setShareOrigin } from './share'
 import { deleteSpaceStores } from './sync/spaces'
@@ -75,6 +75,11 @@ interface VaultState {
   removePasskey(id: string): Promise<void>
   recover(code: string, newPassphrase: string): Promise<void>
   changePassphrase(current: string, next: string): Promise<void>
+  /**
+   * Replace the recovery code: the passphrase proves it's you, a new code wraps the data key and is
+   * saved over the old one, which stops working. Returns the new code for the person to store.
+   */
+  newRecoveryCode(passphrase: string): Promise<string>
   /**
    * Prove it's you again while unlocked (to open protected notes): your passphrase, or with no
    * argument one of your passkeys. Resolves when it matches; throws WrongSecretError (or the
@@ -283,6 +288,19 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     [saveRewrap],
   )
 
+  const newRecoveryCode = useCallback(
+    async (passphrase: string) => {
+      const latest = await api.getVault() // always start from the latest copy before overwriting
+      const res = await wrapForNewCode(latest, passphrase)
+      // Prove the new code opens the vault before the old one is replaced.
+      await unlockWithRecovery(res.record, res.recoveryCode)
+      const { version } = await api.putVault(res.record)
+      await keepRecord({ ...res.record, version })
+      return res.recoveryCode
+    },
+    [keepRecord],
+  )
+
   // Another tab signed out: drop the key and leave too.
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return
@@ -306,7 +324,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
 
   return (
     <VaultContext.Provider
-      value={{ status, email, offline, attachments, maxUploadBytes, dek, setup, finishSetup, unlock, passkeySupport, passkeys, unlockWithPasskey, addPasskey, removePasskey, recover, changePassphrase, verify, lock, signOut }}
+      value={{ status, email, offline, attachments, maxUploadBytes, dek, setup, finishSetup, unlock, passkeySupport, passkeys, unlockWithPasskey, addPasskey, removePasskey, recover, changePassphrase, newRecoveryCode, verify, lock, signOut }}
     >
       {children}
     </VaultContext.Provider>

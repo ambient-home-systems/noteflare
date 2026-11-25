@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -57,10 +57,16 @@ export function ChangePassphraseDialog({ open, onOpenChange }: { open: boolean; 
           <DialogTitle>{t('pw.title')}</DialogTitle>
           <DialogDescription>{t('pw.body')}</DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="grid gap-3">
-          <PassphraseInput autoComplete="current-password" aria-label={t('pw.current')} placeholder={t('pw.current')} value={current} onChange={(e) => setCurrent(e.target.value)} />
-          <PassphraseInput autoComplete="new-password" aria-label={t('pw.new')} placeholder={t('pw.new')} value={next} onChange={(e) => setNext(e.target.value)} />
-          <PassphraseInput autoComplete="new-password" aria-label={t('pw.repeat')} placeholder={t('pw.repeat')} value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+        <form onSubmit={submit} className="grid gap-4">
+          <Labelled label={t('pw.current')}>
+            {(id) => <PassphraseInput id={id} autoComplete="current-password" autoFocus value={current} onChange={(e) => setCurrent(e.target.value)} />}
+          </Labelled>
+          <Labelled label={t('pw.new')} hint={t('unlock.passphraseHint', { n: MIN_PASSPHRASE })}>
+            {(id, hintId) => <PassphraseInput id={id} aria-describedby={hintId} autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />}
+          </Labelled>
+          <Labelled label={t('pw.repeat')}>
+            {(id) => <PassphraseInput id={id} autoComplete="new-password" repeatOf={next} value={confirm} onChange={(e) => setConfirm(e.target.value)} />}
+          </Labelled>
           {error && (
             <p role="alert" className="text-sm text-destructive">
               {error}
@@ -74,5 +80,24 @@ export function ChangePassphraseDialog({ open, onOpenChange }: { open: boolean; 
         </form>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** A field with its label above it, and a hint under it. */
+function Labelled({ label, hint, children }: { label: string; hint?: string; children: (id: string, hintId?: string) => ReactNode }) {
+  const id = useId()
+  const hintId = hint ? `${id}-hint` : undefined
+  return (
+    <div className="grid gap-1.5">
+      <label htmlFor={id} className="text-sm font-medium">
+        {label}
+      </label>
+      {children(id, hintId)}
+      {hint && (
+        <p id={hintId} className="text-sm text-muted-foreground">
+          {hint}
+        </p>
+      )}
+    </div>
   )
 }

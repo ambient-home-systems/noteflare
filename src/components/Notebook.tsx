@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Archive, ArchiveRestore, Bell, Check, Circle, CircleCheck, ChevronLeft, ChevronRight, Download, FileInput, Fingerprint, FileUp, FolderTree, FolderUp, HardDrive, HardDriveDownload, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, Link2, Lock, LogOut, Menu, Moon, Pencil, Pin, PinOff, Plug, Plus, RefreshCw, Rows3, Search, SearchX, ShieldCheck, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, Check, Circle, CircleCheck, ChevronLeft, ChevronRight, Download, FileInput, Fingerprint, FileUp, FolderTree, FolderUp, HardDrive, HardDriveDownload, Import, Info, Keyboard, KeyRound, Languages, LayoutGrid, LifeBuoy, Link2, Lock, LogOut, Menu, Moon, Pencil, Pin, PinOff, Plug, Plus, RefreshCw, Rows3, Search, SearchX, ShieldCheck, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -22,6 +22,7 @@ import { LabelMenu } from './LabelMenu'
 import { bulkLabelChanges, commonLabels, labelChoices, renameLabelChanges, resolveLabel, restoreLabelChanges, undoLabelChanges } from '@/lib/bulkLabels'
 import { RenameLabelDialog } from './RenameLabelDialog'
 import { ChangePassphraseDialog } from './ChangePassphraseDialog'
+import { NewRecoveryCodeDialog } from './RecoveryCode'
 import { PasskeysDialog } from './PasskeysDialog'
 import { StorageDialog } from './StorageDialog'
 import { FileShareContext, FileShareDialog, type ShareableFile } from './FileShareDialog'
@@ -118,6 +119,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   // The note that just closed keeps the top layer while it settles back into the grid.
   const [focusId, setFocusId] = useState<string | null>(null)
   const [pwOpen, setPwOpen] = useState(false)
+  const [rcOpen, setRcOpen] = useState(false)
   const [pkOpen, setPkOpen] = useState(false)
   const [intOpen, setIntOpen] = useState(false)
   const [backupOpen, setBackupOpen] = useState(false)
@@ -1312,6 +1314,9 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                     <DropdownMenuItem onSelect={() => setPwOpen(true)}>
                       <KeyRound /> {t('nb.changePassphrase')}
                     </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setRcOpen(true)}>
+                      <LifeBuoy /> {t('rc.title')}
+                    </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => setKeyOpen(true)}>
                       <ShieldCheck /> {t('nb.yourKey')}
                     </DropdownMenuItem>
@@ -1582,7 +1587,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
       <ImportDropzone
         ref={importer}
-        enabled={!editing && !readOnly && !unlockOpen && !drawerOpen && !pwOpen && !pkOpen && !intOpen && !backupOpen && !aboutOpen && !keysOpen && !storageOpen && !linksOpen && !shareFile && !keyOpen && !spaceDialog && !membersOf}
+        enabled={!editing && !readOnly && !unlockOpen && !drawerOpen && !pwOpen && !rcOpen && !pkOpen && !intOpen && !backupOpen && !aboutOpen && !keysOpen && !storageOpen && !linksOpen && !shareFile && !keyOpen && !spaceDialog && !membersOf}
         // Imports go to the notebook that's open: yours, Protected, or a shared one you can edit (its images
         // stored as the notebook's). From a notebook you can only read, they go to your own notes.
         images={{ enabled: attachments, upload: (file) => uploadAttachment(dek, file, { maxBytes: maxUploadBytes, space: importsHere ? spaceTarget : undefined }) }}
@@ -1639,6 +1644,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       <CategoryDialog mode={catDialog} categories={cats} onClose={() => setCatDialog(null)} onSave={saveCategory} />
       <RenameLabelDialog label={renaming} labels={labels} onClose={() => setRenaming(null)} onRename={renameLabel} />
       <ChangePassphraseDialog open={pwOpen} onOpenChange={setPwOpen} />
+      <NewRecoveryCodeDialog open={rcOpen} onOpenChange={setRcOpen} />
       <PasskeysDialog open={pkOpen} onOpenChange={setPkOpen} />
       <StorageDialog open={storageOpen} onOpenChange={setStorageOpen} maxUploadBytes={maxUploadBytes} />
       <FileShareDialog file={shareFile} onOpenChange={(o) => !o && setShareFile(null)} />

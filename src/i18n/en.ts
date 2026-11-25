@@ -846,6 +846,20 @@ export const en = {
   'bm.duplicate': "Already saved as “{title}”.",
   'bm.openExisting': "Open it",
   'bm.dialogHint': "Paste a link. Its title, description and icon are filled in for you.",
+  'unlock.capsLock': "Caps Lock is on",
+  'unlock.repeatMatches': "The two passphrases match",
+  'unlock.repeatDiffers': "This doesn't match the passphrase above",
+  'rc.title': "New recovery code",
+  'rc.body': "Your recovery code opens your notes if you forget your passphrase. Make a new one if you've lost it or someone else may have seen it. The old code stops working straight away.",
+  'rc.backups': "Backups you made before keep the old code: they still open with it. Make a new backup afterwards.",
+  'rc.passphrase': "Your passphrase",
+  'rc.make': "Make a new code",
+  'rc.making': "Making…",
+  'rc.failed': "Couldn't make a new code. Check your connection and try again.",
+  'rc.savedTitle': "Save your new recovery code",
+  'rc.savedBody': "Your old code no longer works. This one is shown only now: store it somewhere safe, apart from your passphrase.",
+  'rc.done': "Done",
+  'rc.made': "New recovery code saved",
 } as const
 
 export type MessageKey = keyof typeof en
