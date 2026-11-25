@@ -188,8 +188,3 @@ export function bookmarkletCode(app: string) {
     `'noteflare-bookmark','width=600,height=760')})()`
   )
 }
-
-/** The owner's ready-made iPhone Shortcut (IOS_SHORTCUT_URL from /api/me), if there is one (BM-02). */
-let shortcutUrl: string | null = null
-export const setIosShortcutUrl = (url: string | undefined) => void (shortcutUrl = url ?? null)
-export const iosShortcutUrl = () => shortcutUrl

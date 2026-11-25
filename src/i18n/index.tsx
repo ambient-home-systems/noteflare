@@ -1,10 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { en, type MessageKey } from './en'
-import { vi } from './vi'
-import { es } from './es'
-import { fr } from './fr'
-import { de } from './de'
-import { pt } from './pt'
 
 export type { MessageKey }
 export type Lang = 'en' | 'vi' | 'es' | 'fr' | 'de' | 'pt'
@@ -17,7 +12,33 @@ export const LANGS: { code: Lang; name: string }[] = [
   { code: 'vi', name: 'Tiếng Việt' },
 ]
 
-const dicts: Record<Lang, Record<MessageKey, string>> = { en, vi, es, fr, de, pt }
+type Dict = Record<MessageKey, string>
+
+/**
+ * English is built in (it's also the fallback); each other language is its own file, fetched only
+ * when it's the one in use (PERF-01): the lock screen doesn't carry five languages it won't show.
+ */
+const dicts: Partial<Record<Lang, Dict>> = { en }
+const loaders: Record<Exclude<Lang, 'en'>, () => Promise<Dict>> = {
+  vi: () => import('./vi').then((m) => m.vi),
+  es: () => import('./es').then((m) => m.es),
+  fr: () => import('./fr').then((m) => m.fr),
+  de: () => import('./de').then((m) => m.de),
+  pt: () => import('./pt').then((m) => m.pt),
+}
+
+/** Fetch a language's strings (once). English until they arrive, or if they can't be fetched. */
+export async function loadLang(l: Lang): Promise<void> {
+  if (dicts[l] || l === 'en') return
+  try {
+    dicts[l] = await loaders[l]()
+  } catch {
+    /* offline and not cached: English */
+  }
+}
+
+/** Before the first render: the language in use, so the first screen isn't English for a moment. */
+export const ready = () => loadLang(current)
 
 /**
  * Pick the first browser language we speak, by prefix ('es-419' → 'es',
@@ -58,7 +79,7 @@ let current: Lang = readLang()
  * where it reads the language last set by <I18nProvider>.
  */
 export function t(key: MessageKey, vars?: Record<string, string | number>): string {
-  let s = dicts[current][key] ?? en[key]
+  let s = dicts[current]?.[key] ?? en[key]
   if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v))
   return s
 }
@@ -90,13 +111,15 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   }, [lang])
 
   const setLang = useCallback((l: Lang) => {
-    current = l
     try {
       localStorage.setItem('lang', l)
     } catch {
       /* ignore */
     }
-    setLangState(l)
+    void loadLang(l).then(() => {
+      current = l
+      setLangState(l)
+    })
   }, [])
 
   // A new `t` per language so memoized components re-render too.

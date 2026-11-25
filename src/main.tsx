@@ -6,6 +6,7 @@ import { setupPwa } from './lib/pwa'
 import { setupViewport } from './lib/viewport'
 import { setupLaunch } from './lib/launch'
 import { applyAnimationsClass } from './lib/motion'
+import { ready } from './i18n'
 
 // Apply the theme before first render to avoid a flash.
 try {
@@ -21,8 +22,11 @@ setupPwa()
 setupViewport()
 setupLaunch()
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
+// The language in use is fetched first (unless it's English), then the app draws once, in it.
+void ready().finally(() =>
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  ),
 )

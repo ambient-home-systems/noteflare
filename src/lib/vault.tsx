@@ -10,8 +10,7 @@ import { AUTO_LOCK_KEY, autoLockMs, readAutoLock, saveAutoLock, type AutoLockMin
 import { createVault, newPasskeySalt, newRecoveryCode as wrapForNewCode, rewrapVault, unlockWithPasskey as unwrapWithPasskey, unlockWithPassphrase, unlockWithRecovery, wrapDekForPasskey, WrongSecretError } from './crypto'
 import { createPasskey, getPasskeySecret, passkeysSupported } from './passkeys'
 import { setShareOrigin } from './share'
-import { setIosShortcutUrl } from './bookmarks'
-import { deleteSpaceStores } from './sync/spaces'
+import { setIosShortcutUrl } from './deployConfig'
 
 /** The on-device database of protected notes (protected.tsx). */
 export const PROTECTED_DB = 'noteflare-protected'
@@ -26,7 +25,7 @@ const SIGN_OUT_CHANNEL = 'noteflare:sign-out'
  */
 async function wipeDevice() {
   // Shared notebooks have a database each on this device, and protected notes one of their own; they go too.
-  const steps: Promise<unknown>[] = [localStore.destroy(), blobCache.destroy(), deleteSpaceStores(), createLocalStore(PROTECTED_DB).destroy()]
+  const steps: Promise<unknown>[] = [localStore.destroy(), blobCache.destroy(), import('./sync/spaces').then((m) => m.deleteSpaceStores()), createLocalStore(PROTECTED_DB).destroy()]
   try {
     const channel = new BroadcastChannel(SIGN_OUT_CHANNEL)
     channel.postMessage('sign-out')

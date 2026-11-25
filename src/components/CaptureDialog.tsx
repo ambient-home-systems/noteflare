@@ -4,7 +4,8 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useI18n } from '@/i18n'
-import { bookmarkletCode, iosShortcutUrl } from '@/lib/bookmarks'
+import { bookmarkletCode } from '@/lib/bookmarks'
+import { iosShortcutUrl } from '@/lib/deployConfig'
 
 /** How to save links from a browser, Android's share sheet and an iOS Shortcut. */
 export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {

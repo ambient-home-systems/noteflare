@@ -1,13 +1,12 @@
 import { maskEmail } from '@/lib/maskEmail'
 import { confirm } from '@/lib/confirm'
-import { localStore } from '@/lib/sync/localStore'
-import { lockedProtectedPending } from '@/lib/protected'
+import { createLocalStore, localStore } from '@/lib/sync/localStore'
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { CloudOff, ExternalLink, Fingerprint, KeyRound, LockKeyhole, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Field as LabelledField } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { useVault } from '@/lib/vault'
+import { PROTECTED_DB, useVault } from '@/lib/vault'
 import { UnsafeKdfError, WrongSecretError } from '@/lib/crypto'
 import { cipherNoise } from '@/lib/motion'
 import { PasskeyCancelledError } from '@/lib/passkeys'
@@ -291,7 +290,7 @@ function LockedFlow() {
 
   /** "Not you? Sign out": changes still on this device (not yet sent) are counted first, and lost on sign-out. */
   const notYou = async () => {
-    const unsent = (await localStore.allOutbox().catch(() => [])).length + (await lockedProtectedPending().catch(() => 0))
+    const unsent = (await localStore.allOutbox().catch(() => [])).length + (await createLocalStore(PROTECTED_DB).allOutbox().catch(() => [])).length
     const ok = await confirm({
       title: t('unlock.notYouTitle'),
       message: unsent ? t('nb.signOutUnsynced', { n: unsent }) : t('unlock.notYouBody'),
