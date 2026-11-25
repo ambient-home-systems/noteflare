@@ -1,9 +1,10 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { Bold, Code, CloudUpload, Heading2, Italic, Link2, List, ListChecks, ListOrdered, Paperclip, Quote } from 'lucide-react'
+import { Bold, Camera, Code, CloudUpload, Heading2, Italic, Link2, List, ListChecks, ListOrdered, Paperclip, Quote } from 'lucide-react'
 import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Segmented } from '@/components/ui/segmented'
 import { Tooltip } from '@/components/ui/tooltip'
 import { continueList, formatEdit, formatShortcut, indentLines, insertTable, sourceOffset, tableCellJump, toggleChecklist, type Edit, type FormatAction } from '@/lib/editing'
@@ -92,6 +93,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   const narrow = useMediaQuery('(max-width: 639px)')
   const coarse = useMediaQuery('(pointer: coarse)')
   const fileInput = useRef<HTMLInputElement>(null)
+  const cameraInput = useRef<HTMLInputElement>(null)
   const attachments = useAttachments()
   const [uploads, setUploads] = useState<{ key: string; name: string; preview?: string; progress: number; controller: AbortController; gate: UploadGate; paused: boolean }[]>([])
   const running = useRef(new Set<AbortController>())
@@ -494,7 +496,8 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           />
           <PinButton note={draft} onChange={(p) => change(p)} />
           {/* Phones: Done sits at the top, where the thumb and the eye already are. */}
-          <Button variant="ghost" size="sm" className="-mr-2 font-semibold sm:hidden" onClick={() => onClose(draft)}>
+          {/* Editing a saved note, Done goes back to reading it (no Edit/Preview switch on phones); reading, it closes. */}
+          <Button variant="ghost" size="sm" className="-mr-2 font-semibold sm:hidden" onClick={() => (narrow && !preview && !locked && !isNew && draft.body ? setPreview(true) : onClose(draft))}>
             {t('ed.done')}
           </Button>
         </div>
@@ -512,7 +515,8 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
             </p>
             {!locked && (
               <Segmented
-                className="shrink-0"
+                // Phones: tap the text to edit, Done to read again (MOB-01).
+                className="shrink-0 max-sm:hidden"
                 label={t('ed.mode')}
                 value={preview ? 'preview' : 'edit'}
                 onChange={edit}
@@ -704,16 +708,50 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           )}
           {canAttach && (
             <>
-              <Tooltip label={t('ed.attach')}>
-                <Button variant="ghost" size="icon-sm" aria-label={t('ed.attach')} onClick={() => fileInput.current?.click()}>
-                  <Paperclip />
-                </Button>
-              </Tooltip>
+              {coarse ? (
+                // Touch screens: pick files, or take a photo with the camera (MOB-01).
+                <DropdownMenu>
+                  <Tooltip label={t('ed.attach')}>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" aria-label={t('ed.attach')}>
+                        <Paperclip />
+                      </Button>
+                    </DropdownMenuTrigger>
+                  </Tooltip>
+                  <DropdownMenuContent align="start">
+                    <DropdownMenuItem onSelect={() => fileInput.current?.click()}>
+                      <Paperclip /> {t('ed.attachFiles')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => cameraInput.current?.click()}>
+                      <Camera /> {t('ed.takePhoto')}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : (
+                <Tooltip label={t('ed.attach')}>
+                  <Button variant="ghost" size="icon-sm" aria-label={t('ed.attach')} onClick={() => fileInput.current?.click()}>
+                    <Paperclip />
+                  </Button>
+                </Tooltip>
+              )}
               <input
                 ref={fileInput}
                 type="file"
                 hidden
                 multiple
+                accept="image/*,video/*,*/*"
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? [])
+                  e.target.value = ''
+                  void addFiles(files)
+                }}
+              />
+              <input
+                ref={cameraInput}
+                type="file"
+                hidden
+                accept="image/*"
+                capture="environment"
                 onChange={(e) => {
                   const files = Array.from(e.target.files ?? [])
                   e.target.value = ''

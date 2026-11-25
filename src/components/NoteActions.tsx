@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { useCardTabIndex } from '@/lib/cardFocus'
-import { Archive, ArchiveRestore, Bell, BellPlus, BookUp, Palette, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, Lock, Pin, PinOff, RotateCcw, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, BellPlus, BookCopy, Palette, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, Lock, Pin, PinOff, RotateCcw, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip } from '@/components/ui/tooltip'
@@ -17,7 +17,7 @@ import { SpaceIcon } from './SpaceDialogs'
 import { CategoryOptions } from './CategoryMenu'
 import type { Categories } from '@/lib/categories'
 import { editorMoreActions, noteActions, type NoteActionId } from '@/lib/noteActions'
-import { FolderInput } from 'lucide-react'
+import { Folder } from 'lucide-react'
 import { TableGrid } from './TableMenu'
 
 interface Props {
@@ -108,6 +108,8 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
     return (
       <>
         {!readOnly && <ColorPicker value={note.color} onChange={(color) => onChange({ color })} />}
+        {/* Reminder on the toolbar itself (MOB-01): Checklist, Attach, Labels, Color, Reminder, More. */}
+        {canRemind && <ReminderMenu note={note} onChange={onChange} variant="icon" />}
         <EditorMore
           note={note}
           onChange={onChange}
@@ -291,7 +293,7 @@ function MoveMenu({ note }: { note: Note }) {
       <Tooltip label={t('sp.moveTo')}>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon-sm" tabIndex={tabIndex} aria-label={t('sp.moveTo')} onClick={(e) => e.stopPropagation()}>
-            <BookUp />
+            <BookCopy />
           </Button>
         </DropdownMenuTrigger>
       </Tooltip>
@@ -467,20 +469,14 @@ function EditorMore({
             )}
             {has('category') && categories && onCreateCategory && (
               <DropdownMenuItem onSelect={go('folder')}>
-                <FolderInput /> <span className="flex-1">{t('act.folder')}</span>
+                <Folder /> <span className="flex-1">{t('act.folder')}</span>
                 {folder && <span className="max-w-24 truncate text-xs text-muted-foreground">{folder.title}</span>}
-                <ChevronRight className="text-muted-foreground" />
-              </DropdownMenuItem>
-            )}
-            {has('remind') && (
-              <DropdownMenuItem onSelect={go('remind')}>
-                {note.reminder ? <Bell /> : <BellPlus />} <span className="flex-1">{t('act.remind')}</span>
                 <ChevronRight className="text-muted-foreground" />
               </DropdownMenuItem>
             )}
             {has('move') && (
               <DropdownMenuItem onSelect={go('move')}>
-                <BookUp /> <span className="flex-1">{t('act.moveNotebook')}</span>
+                <BookCopy /> <span className="flex-1">{t('act.moveNotebook')}</span>
                 <ChevronRight className="text-muted-foreground" />
               </DropdownMenuItem>
             )}
@@ -542,7 +538,7 @@ export function NoteActionsPreview({ note }: { note: Note }) {
       {icon('archive', note.archived ? <ArchiveRestore /> : <Archive />)}
       {acts.includes('share') && icon('share', <Share2 />)}
       {icon('copy', <Copy />)}
-      {acts.includes('move') && icon('move', <BookUp />)}
+      {acts.includes('move') && icon('move', <BookCopy />)}
       {acts.includes('trash') && icon('trash', <Trash2 />)}
     </>
   )

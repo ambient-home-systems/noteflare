@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Archive, ArchiveRestore, Bell, BookUp, Circle, CircleCheck, FileInput, FileUp, FolderTree, FolderUp, LayoutGrid, Lock, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Plus, RefreshCw, Rows3, Search, SearchX, Settings, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, BookCopy, Circle, CircleCheck, FileInput, FileUp, FolderTree, FolderUp, LayoutGrid, Lock, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Plus, RefreshCw, Rows3, Search, SearchX, Settings, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -34,7 +34,8 @@ import { FileShareContext, FileShareDialog, type ShareableFile } from './FileSha
 import { SharedLinksDialog } from './SharedLinksDialog'
 import { YourKeyDialog } from './YourKeyDialog'
 import { IdentityContext, useIdentitySetup } from '@/lib/identity'
-import { NoteMoveContext, personName, SpaceBoardContext, spaceName, useSpaces, useSpaceStore, type SpaceBoard } from '@/lib/spaces'
+import { NoteMoveContext, personName, SpaceBoardContext, spaceName, useJoinedNotices, useReadyInvites, useSpaces, useSpaceStore, type SpaceBoard } from '@/lib/spaces'
+import { MoveNotesPicker } from './MoveNotesPicker'
 import { exitSpace, SpaceDialog, SpaceIcon, SpaceMembersDialog, SpaceMenu, type SpaceDialogMode } from './SpaceDialogs'
 import { NotebookSwitcher } from './SpaceNav'
 import { BinsNav, LabelsNav, NavDrawer, PlacesNav, type Place } from './Sidebar'
@@ -166,6 +167,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   // The notebook the board shows: your own notes (null), Protected, or a shared notebook.
   const shared = useSpaces(identity, email)
   spaceLive.current = shared.onLive
+  // SHR-01: "<owner> shared <name> with you" once per notebook, and "<email> is ready — Add now" for invites.
+  useJoinedNotices(shared.spaces, email, shared.loaded, (id) => pickNotebook(id))
+  useReadyInvites(shared.manager, shared.spaces)
+  /** The shared notebook whose "Move notes into …" picker is open. */
+  const [moveInto, setMoveInto] = useState<string | null>(null)
   const [spaceId, setSpaceId] = useState<string | null>(() =>
     initialRoute?.notebook && initialRoute.notebook !== PROTECTED_SEGMENT ? initialRoute.notebook : null,
   )
@@ -726,9 +732,10 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
    * Returns how to undo it (null when nothing moved). `quiet`: no toast of its own, for a batch that
    * says it once (moveSelectedTo).
    */
-  const moveNote = async (note: Note, target: string | null, quiet = false): Promise<(() => void) | null> => {
-    if (notebookId === null && target === PROTECTED) return moveAcross(note, 'protected', quiet)
-    if (notebookId === PROTECTED && target === null) return moveAcross(note, 'notes', quiet)
+  /** `from`: the store the note is in, when it isn't the board on show (your own notes, moved from the picker). */
+  const moveNote = async (note: Note, target: string | null, quiet = false, from?: { update: typeof update }): Promise<(() => void) | null> => {
+    if (!from && notebookId === null && target === PROTECTED) return moveAcross(note, 'protected', quiet)
+    if (!from && notebookId === PROTECTED && target === null) return moveAcross(note, 'notes', quiet)
     const dest = target === null ? own : target === PROTECTED ? null : shared.manager?.engine(target)
     if (!dest) return null
     // A bookmark stays a bookmark: its kind and link go with it.
@@ -754,7 +761,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       }
       toast.dismiss(copying)
     }
-    const sourceUpdate = update
+    const sourceUpdate = from?.update ?? update
     const trashedAt = Date.now()
     transition(() => {
       dest.upsert(moved, { immediate: true })
@@ -781,6 +788,19 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       if (undo) undos.push(undo)
     }
     if (target === PROTECTED || notebookId === PROTECTED) await Promise.all([own.sync({ reconcile: true }), prot.store.sync({ reconcile: true })])
+    if (!undos.length) return
+    toast(t('nb.movedMany', { n: undos.length, name: notebookName(target) }), {
+      action: { label: t('common.undo'), onClick: () => undos.forEach((u) => u()) },
+    })
+  }
+  /** "Move notes into <name>": your own notes and bookmarks picked in MoveNotesPicker, with one Undo. */
+  const moveOwnInto = async (ids: string[], target: string) => {
+    const undos: (() => void)[] = []
+    for (const id of ids) {
+      const n = own.byId.get(id)
+      const undo = n ? await moveNote(n, target, true, own) : null
+      if (undo) undos.push(undo)
+    }
     if (!undos.length) return
     toast(t('nb.movedMany', { n: undos.length, name: notebookName(target) }), {
       action: { label: t('common.undo'), onClick: () => undos.forEach((u) => u()) },
@@ -1983,7 +2003,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 <Tooltip label={t('act.moveNotebook')}>
                   <DropdownMenuTrigger asChild>
                     <Button variant="ghost" size="icon-sm" aria-label={t('act.moveNotebook')} disabled={!picked.length}>
-                      <BookUp />
+                      <BookCopy />
                     </Button>
                   </DropdownMenuTrigger>
                 </Tooltip>
@@ -2029,7 +2049,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
       <ImportDropzone
         ref={importer}
-        enabled={!editing && !readOnly && !unlockOpen && !drawerOpen && !settingsOpen && !pwOpen && !rcOpen && !pkOpen && !intOpen && !backupOpen && !aboutOpen && !keysOpen && !storageOpen && !linksOpen && !shareFile && !keyOpen && !spaceDialog && !membersOf}
+        enabled={!editing && !readOnly && !unlockOpen && !drawerOpen && !settingsOpen && !pwOpen && !rcOpen && !pkOpen && !intOpen && !backupOpen && !aboutOpen && !keysOpen && !storageOpen && !linksOpen && !shareFile && !keyOpen && !spaceDialog && !membersOf && !moveInto}
         // Imports go to the notebook that's open: yours, Protected, or a shared one you can edit (its images
         // stored as the notebook's). From a notebook you can only read, they go to your own notes.
         images={{ enabled: attachments, upload: (file) => uploadAttachment(dek, file, { maxBytes: maxUploadBytes, space: importsHere ? spaceTarget : undefined }) }}
@@ -2132,6 +2152,14 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         onRename={(v) => v.meta && setSpaceDialog({ kind: 'edit', id: v.id, meta: v.meta })}
         onDeparting={(id) => (departing.current = id)}
         onOpenPeople={admin ? () => (setMembersOf(null), openSettings('people')) : undefined}
+        onMoveNotes={(v) => setMoveInto(v.id)}
+      />
+      <MoveNotesPicker
+        open={moveInto !== null}
+        onOpenChange={(o) => !o && setMoveInto(null)}
+        name={moveInto ? notebookName(moveInto) : ''}
+        items={own.items}
+        onMove={(ids) => (moveInto ? moveOwnInto(ids, moveInto) : undefined)}
       />
       <IntegrationsDialog open={intOpen} onOpenChange={setIntOpen} />
       <BackupDialog

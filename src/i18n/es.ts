@@ -1040,4 +1040,6 @@ export const es: Record<MessageKey, string> = {
   'rem.doneNamed': "Marcar como hecho el recordatorio de {name}",
   'rem.snooze': "1 hora",
   'rem.snoozeNamed': "Recordarme {name} de nuevo en 1 hora",
+  'ed.attachFiles': "Elegir archivos",
+  'ed.takePhoto': "Hacer una foto",
 }

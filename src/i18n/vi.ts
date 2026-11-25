@@ -1040,4 +1040,6 @@ export const vi: Record<MessageKey, string> = {
   'rem.doneNamed': "Đánh dấu xong lời nhắc của {name}",
   'rem.snooze': "1 giờ",
   'rem.snoozeNamed': "Nhắc lại {name} sau 1 giờ",
+  'ed.attachFiles': "Chọn tệp",
+  'ed.takePhoto': "Chụp ảnh",
 }

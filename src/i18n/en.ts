@@ -1038,6 +1038,8 @@ export const en = {
   'rem.doneNamed': "Mark the reminder on {name} done",
   'rem.snooze': "1 hour",
   'rem.snoozeNamed': "Remind me about {name} again in 1 hour",
+  'ed.attachFiles': "Choose files",
+  'ed.takePhoto': "Take a photo",
 } as const
 
 export type MessageKey = keyof typeof en
