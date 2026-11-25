@@ -1109,6 +1109,28 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
   const isNewDraft = !!editing && editing.version === 0 && !store.byId.has(editing.id)
 
+  // Phones: the New note button folds to its icon while you scroll down, so it covers less of the cards,
+  // and opens out again when you scroll up or reach the top.
+  const [fabCompact, setFabCompact] = useState(false)
+  useEffect(() => {
+    let last = window.scrollY
+    let frame = 0
+    const onScroll = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const y = window.scrollY
+        if (Math.abs(y - last) < 12) return
+        setFabCompact(y > last && y > 120)
+        last = y
+      })
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      cancelAnimationFrame(frame)
+    }
+  }, [])
+
   // Import starts from Settings → Your data: each choice opens a file picker, and Settings closes for the import.
   const importItems = (
     <>
@@ -1454,14 +1476,14 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         ) : (
           <>
             {pinned.length > 0 && (
-              <Section label={t('nb.pinned')} layout={layout}>
+              <Section label={t('nb.pinned')} layout={layout} count={pinned.length}>
                 {pinned.map((n, i) => (
                   <NoteCard key={n.id} {...cardProps(n, i, board, cardHandlers)} />
                 ))}
               </Section>
             )}
             {others.length > 0 && (
-              <Section label={pinned.length ? t('nb.others') : undefined} layout={layout}>
+              <Section label={pinned.length ? t('nb.others') : undefined} layout={layout} count={others.length}>
                 {others.map((n, i) => (
                   <NoteCard key={n.id} {...cardProps(n, pinned.length + i, board, cardHandlers)} />
                 ))}
@@ -1530,12 +1552,13 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             'hover:-translate-y-0.5 hover:shadow-overlay active:translate-y-0 active:scale-[0.97]',
             'focus-visible:ring-2 focus-visible:ring-ring',
             isNewDraft && 'opacity-0',
+            fabCompact && 'max-sm:w-14 max-sm:justify-center max-sm:px-0',
             // Out of the way while typing on a phone (search box, dialogs).
             '[html[data-keyboard=open]_&]:pointer-events-none [html[data-keyboard=open]_&]:opacity-0',
           )}
         >
-          <Plus className="size-5 transition-transform duration-300 ease-[var(--ease-spring)] group-hover:rotate-90" />
-          {view.kind === 'bookmarks' ? t('bm.new') : t('nb.newNote')}
+          <Plus className="size-5 shrink-0 transition-transform duration-300 ease-[var(--ease-spring)] group-hover:rotate-90" />
+          <span className={cn(fabCompact && 'max-sm:sr-only')}>{view.kind === 'bookmarks' ? t('bm.new') : t('nb.newNote')}</span>
         </button>
       )}
 
@@ -1699,7 +1722,7 @@ function Chip({ active, quiet, onClick, count, title, children, icon, label }: C
         aria-current={active ? 'true' : undefined}
         style={active && !quiet ? { viewTransitionName: 'chip-active' } : undefined}
         className={cn(
-          'relative flex h-9 items-center gap-2 rounded-full px-4 text-sm outline-none max-sm:px-3 focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:h-10',
+          'relative flex h-9 items-center gap-2 rounded-full px-4 text-sm outline-none max-sm:px-3 focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:h-11',
           active ? (quiet ? 'bg-foreground/[0.07] font-medium text-foreground' : 'font-medium text-primary-foreground') : 'text-foreground/75 hover:bg-accent hover:text-foreground',
         )}
       >
@@ -1712,11 +1735,14 @@ function Chip({ active, quiet, onClick, count, title, children, icon, label }: C
   )
 }
 
-function Section({ label, layout, children }: { label?: string; layout: Layout; children: ReactNode }) {
+function Section({ label, layout, count, children }: { label?: string; layout: Layout; count: number; children: ReactNode }) {
   return (
     <section className={cn('mb-8', layout === 'list' && 'mx-auto max-w-2xl')}>
       {label && <h2 className="mb-3 px-1 text-sm font-medium text-muted-foreground">{label}</h2>}
-      <div className={layout === 'list' ? 'grid gap-3' : 'masonry'}>{children}</div>
+      {/* At most one column per card: two pinned notes share the row instead of leaving half of it empty. */}
+      <div className={layout === 'list' ? 'grid gap-3' : 'masonry'} style={layout === 'list' ? undefined : { columnCount: count }}>
+        {children}
+      </div>
     </section>
   )
 }
