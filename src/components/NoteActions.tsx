@@ -1,6 +1,6 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useContext, useRef, useState, type ReactNode } from 'react'
 import { useCardTabIndex } from '@/lib/cardFocus'
-import { Archive, ArchiveRestore, Bell, BellPlus, BookCopy, Palette, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, Lock, Pin, PinOff, RotateCcw, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, BellPlus, BookCopy, Palette, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, History, Lock, Pin, PinOff, RotateCcw, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip } from '@/components/ui/tooltip'
@@ -19,6 +19,12 @@ import type { Categories } from '@/lib/categories'
 import { editorMoreActions, noteActions, type NoteActionId } from '@/lib/noteActions'
 import { Folder } from 'lucide-react'
 import { TableGrid } from './TableMenu'
+import { isNote } from '@/lib/kinds'
+import { lazyDialog } from '@/lib/lazyDialog'
+import { RevisionsContext } from '@/lib/revisions'
+
+// Loaded the first time it opens: the dialog and the line diff stay out of the main bundle.
+const VersionHistoryDialog = lazyDialog(() => import('./VersionHistoryDialog').then((m) => m.VersionHistoryDialog))
 
 interface Props {
   note: Note
@@ -36,6 +42,10 @@ interface Props {
   /** The editor: folders, for "Folder…" in More. */
   categories?: Categories
   onCreateCategory?: (name: string) => string
+  /** The editor: Version history's "Copy to a new note", a copy of this note with that title and text. */
+  onCopyText?: (text: { title: string; body: string }) => void
+  /** The editor: whether the note has reached the server (its draft keeps the version it was opened with). */
+  saved?: boolean
 }
 
 function Act({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
@@ -68,9 +78,13 @@ export function PinButton({ note, onChange }: Pick<Props, 'note' | 'onChange'>) 
   )
 }
 
-export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant = 'card', onInsertTable, categories, onCreateCategory }: Props) {
+export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant = 'card', onInsertTable, categories, onCreateCategory, onCopyText, saved }: Props) {
   const { t } = useI18n()
   const [sharing, setSharing] = useState(false)
+  const [history, setHistory] = useState(false)
+  // Version history: where the notebook keeps versions, for a saved note (not a bookmark or folder), viewers too.
+  const revisions = useContext(RevisionsContext)
+  const hasHistory = !!revisions && (saved ?? note.version > 0) && !note.trashedAt && isNote(note)
   const inProtected = useInProtected()
   const readOnly = useReadOnly()
   const move = useNoteMove()
@@ -123,8 +137,19 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
           onShare={() => setSharing(true)}
           onCopy={onCopy}
           onTrash={trash}
+          onHistory={hasHistory ? () => setHistory(true) : undefined}
         />
         {share}
+        {revisions && hasHistory && (
+          <VersionHistoryDialog
+            open={history}
+            onOpenChange={setHistory}
+            note={note}
+            source={revisions}
+            onRestore={(text) => onChange(text)}
+            onCopy={(text) => (onCopyText ? onCopyText(text) : onCopy())}
+          />
+        )}
       </>
     )
   }
@@ -306,7 +331,10 @@ function EditorMore({
   onShare,
   onCopy,
   onTrash,
+  onHistory,
 }: Omit<SecondaryProps, 'readOnly'> & {
+  /** Opens Version history; absent when the note has none here. */
+  onHistory?: () => void
   onChange: (patch: NotePatch) => void
   readOnly: boolean
   inProtected: boolean
@@ -330,6 +358,7 @@ function EditorMore({
     inProtected,
     demo: !canShare && !inProtected,
     canMove: !!move?.targets.length && !note.bookmark,
+    history: !!onHistory,
   })
   const has = (a: Parameters<typeof actions.includes>[0]) => actions.includes(a)
   const back = (
@@ -454,6 +483,11 @@ function EditorMore({
             <DropdownMenuItem onSelect={onArchive}>
               {note.archived ? <ArchiveRestore /> : <Archive />} {note.archived ? t('act.unarchive') : t('act.archive')}
             </DropdownMenuItem>
+            {has('history') && onHistory && (
+              <DropdownMenuItem onSelect={onHistory}>
+                <History /> {t('act.history')}
+              </DropdownMenuItem>
+            )}
             {has('trash') && (
               <>
                 <DropdownMenuSeparator />

@@ -8,6 +8,9 @@ import type {
   EncryptedNote,
   MeResponse,
   MoveNoteBody,
+  KeepRevisionBody,
+  NoteRevision,
+  NoteRevisionInfo,
   SpacesBackup,
   PutNoteBody,
   PasskeyRecord,
@@ -239,6 +242,13 @@ export const api = {
   deleteProtected: (id: string) => req<void>(`/protected/${id}`, { method: 'DELETE' }),
   /** Your shared notebooks for a downloaded backup, still encrypted; null when there are none. */
   backupSpaces: () => req<SpacesBackup | null>('/backup/spaces'),
+  // Earlier versions of a note (web app only). `base` is /notes/<id>, /protected/<id> or /spaces/<space>/items/<id>.
+  listRevisions: (base: string) => req<NoteRevisionInfo[]>(`${base}/revisions`),
+  getRevision: (base: string, version: number) => req<NoteRevision>(`${base}/revisions/${version}`),
+  keepRevision: (base: string, version: number) =>
+    req<NoteRevision>(`${base}/revisions`, { method: 'POST', body: JSON.stringify({ version } satisfies KeepRevisionBody) }),
+  deleteRevision: (base: string, version: number) => req<void>(`${base}/revisions/${version}`, { method: 'DELETE' }),
+  deleteRevisions: (base: string) => req<void>(`${base}/revisions`, { method: 'DELETE' }),
   moveNote: (body: MoveNoteBody) => req<EncryptedNote>('/protected/move', { method: 'POST', body: JSON.stringify(body) }),
   listTokens: () => req<ApiToken[]>('/tokens'),
   createToken: (body: CreateTokenBody) =>

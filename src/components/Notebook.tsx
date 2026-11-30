@@ -41,7 +41,9 @@ import { exitSpace, SpaceDialog, SpaceIcon, SpaceMembersDialog, SpaceMenu, type 
 import { NotebookSwitcher } from './SpaceNav'
 import { BinsNav, LabelsNav, NavDrawer, PlacesNav, type Place } from './Sidebar'
 import { ProtectedBanner, ProtectedUnlockDialog } from './ProtectedDialogs'
-import { lockedProtectedPending, moveOnServer, PROTECTED, ProtectedBoardContext, protectedBackupRows, useProtected } from '@/lib/protected'
+import { lockedProtectedPending, moveOnServer, PROTECTED, ProtectedBoardContext, protectedBackupRows, protectedCipher, useProtected } from '@/lib/protected'
+import { revisionSource, RevisionsContext, type RevisionSource } from '@/lib/revisions'
+import { dekCipher } from '@/lib/sync/engine'
 import { api, ApiError } from '@/lib/api'
 import { intoOwnNotes, type RestoredSpace } from '@/lib/spaceBackup'
 import type { SpaceView } from '@/lib/sync/spaces'
@@ -185,6 +187,21 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const readOnly = activeSpace?.info.role === 'viewer'
   const spaceStore = useSpaceStore(shared.manager, activeSpace?.id ?? null, readOnly)
   const store = activeSpace ? spaceStore : inProtected ? prot.store : own
+  // Version history for the notebook on show (docs/PLAN.md section 9). `store` is a new object every
+  // render, so the source reads it through a ref.
+  const storeRef = useRef(store)
+  storeRef.current = store
+  const activeCipher = activeSpace ? (shared.manager?.cipher(activeSpace.id) ?? null) : null
+  const revisions = useMemo<RevisionSource | null>(() => {
+    const store = () => storeRef.current
+    if (activeSpace) {
+      if (!activeCipher) return null
+      const space = activeSpace.id
+      return revisionSource({ base: (id) => `/spaces/${space}/items/${id}`, cipher: activeCipher, store, http: api, canChange: !readOnly, shared: true })
+    }
+    if (inProtected) return revisionSource({ base: (id) => `/protected/${id}`, cipher: protectedCipher(dek), store, http: api, canChange: true, shared: false })
+    return revisionSource({ base: (id) => `/notes/${id}`, cipher: dekCipher(dek), store, http: api, canChange: true, shared: false })
+  }, [activeSpace?.id, activeCipher, inProtected, readOnly, dek]) // eslint-disable-line react-hooks/exhaustive-deps
   const activeName = activeSpace ? spaceName(activeSpace) : null
   const spaceBoard = useMemo<SpaceBoard | null>(
     () => (activeSpace && activeName && email ? { id: activeSpace.id, name: activeName, me: email, readOnly } : null),
@@ -729,8 +746,10 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
    * Between your notes and Protected the server moves the note in one step: same id, attachments
    * and all, with no copy left in a trash. The note must be saved first.
    */
-  const moveAcross = async (note: Note, to: 'protected' | 'notes', quiet = false): Promise<(() => void) | null> => {
+  const moveAcross = async (note: Note, to: 'protected' | 'notes', quiet = false, asked = false): Promise<(() => void) | null> => {
     const from = to === 'protected' ? own : prot.store
+    // Its earlier versions can't go with it (the other side uses other additional data): ask first.
+    if (!asked && !(await confirmLosingHistory(await historyCount([note.id], to)))) return null
     from.flush(note.id)
     await from.sync()
     const cur = from.current(note.id)
@@ -755,15 +774,27 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     }
   }
 
+  /** How many earlier versions these notes have on the side they leave (none when that can't be read). */
+  const historyCount = async (ids: string[], to: 'protected' | 'notes') => {
+    const side = to === 'protected' ? 'notes' : 'protected'
+    const counts = await Promise.all(ids.map((id) => api.listRevisions(`/${side}/${id}`).then((l) => l.length, () => 0)))
+    return counts.reduce((a, b) => a + b, 0)
+  }
+  /** Moving into or out of Protected deletes a note's history: say so when there is some. True to go on. */
+  const confirmLosingHistory = (n: number) =>
+    n === 0
+      ? Promise.resolve(true)
+      : confirm({ title: t('vh.moveTitle'), message: n === 1 ? t('vh.moveOne') : t('vh.moveMany', { n }), confirmLabel: t('vh.moveConfirm'), destructive: true })
+
   /** Move a note to another notebook. Into or out of a shared notebook: a copy there, the original to this one's trash. One toast undoes it. */
   /**
    * Returns how to undo it (null when nothing moved). `quiet`: no toast of its own, for a batch that
    * says it once (moveSelectedTo).
    */
   /** `from`: the store the note is in, when it isn't the board on show (your own notes, moved from the picker). */
-  const moveNote = async (note: Note, target: string | null, quiet = false, from?: { update: typeof update }): Promise<(() => void) | null> => {
-    if (!from && notebookId === null && target === PROTECTED) return moveAcross(note, 'protected', quiet)
-    if (!from && notebookId === PROTECTED && target === null) return moveAcross(note, 'notes', quiet)
+  const moveNote = async (note: Note, target: string | null, quiet = false, from?: { update: typeof update }, asked = false): Promise<(() => void) | null> => {
+    if (!from && notebookId === null && target === PROTECTED) return moveAcross(note, 'protected', quiet, asked)
+    if (!from && notebookId === PROTECTED && target === null) return moveAcross(note, 'notes', quiet, asked)
     const dest = target === null ? own : target === PROTECTED ? null : shared.manager?.engine(target)
     if (!dest) return null
     // A bookmark stays a bookmark: its kind and link go with it.
@@ -809,10 +840,13 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const moveSelectedTo = async (target: string | null) => {
     const notes = picked.filter((n) => !n.bookmark)
     if (!notes.length) return
+    // Into or out of Protected: ask once for all of them when any has earlier versions.
+    const across = notebookId === null && target === PROTECTED ? 'protected' : notebookId === PROTECTED && target === null ? 'notes' : null
+    if (across && !(await confirmLosingHistory(await historyCount(notes.map((n) => n.id), across)))) return
     setSelected(null)
     const undos: (() => void)[] = []
     for (const n of notes) {
-      const undo = await moveNote(n, target, true)
+      const undo = await moveNote(n, target, true, undefined, !!across)
       if (undo) undos.push(undo)
     }
     if (target === PROTECTED || notebookId === PROTECTED) await Promise.all([own.sync({ reconcile: true }), prot.store.sync({ reconcile: true })])
@@ -2168,6 +2202,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         }}
       />
 
+      <RevisionsContext.Provider value={revisions}>
       <EditorBoundary resetKey={editing?.id ?? null} onError={editorCrashed}>
       <NoteEditor
         note={editing}
@@ -2195,6 +2230,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         }
       />
       </EditorBoundary>
+      </RevisionsContext.Provider>
       <BookmarkDialog
         mode={bmDialog}
         items={store.items}

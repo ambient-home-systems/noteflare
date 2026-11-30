@@ -201,7 +201,7 @@ never sent automatically by browsers, so this is safe).
 | GET | `/notes?since=<ms>` | read | Notes with `updatedAt > since`, oldest first; `since=0` returns all. Optional `limit` (1–1000) and `after=<id>` page through them (see Syncing) |
 | GET | `/notes/index` | read | `[{ id, version }]` for every note |
 | GET | `/notes/{id}` | read | One note |
-| PUT | `/notes/{id}` | write | Create (`baseVersion: 0`) or update (`baseVersion: <current>`) |
+| PUT | `/notes/{id}` | write | Create (`baseVersion: 0`) or update (`baseVersion: <current>`). Optional `keep: true` on an update that changed the title or text: the server keeps the copy it replaces as an earlier version (at most one every 5 minutes) |
 | POST | `/notes/batch` | write | Create up to 40 notes in one transaction: `{ "notes": [{ id, …NoteWrite }] }` |
 | DELETE | `/notes/{id}` | write | Delete forever; the note must already be in the trash |
 | GET | `/blobs/{id}` | read | An encrypted attachment (binary) |
@@ -212,7 +212,7 @@ never sent automatically by browsers, so this is safe).
 | POST | `/files/{id}/complete` | write | `{ parts: [{ n, etag }, …] }`, every part in order |
 | GET | `/files/{id}` | read | The encrypted file, whole or a `Range`; its key and header in `X-File-Key` / `X-File-Header` |
 | DELETE | `/files/{id}` | write | Delete a file, or cancel its upload |
-| GET | `/storage` | read | `{ used, bucket, freeTier, partial, limit }`: bytes in R2, for a storage meter; `limit` is the most each person may store, or `null` |
+| GET | `/storage` | read | `{ used, bucket, freeTier, partial, limit, versions }`: bytes in R2, for a storage meter; `limit` is the most each person may store, or `null`; `versions` is what this person's earlier versions of notes take, which counts toward `limit` beside `used` |
 
 A deleted attachment (either format) is kept, still encrypted and still readable, for 30 days before the daily cron removes it. The web app (session only) can see which are kept, `GET /api/attachments/retired` → `{ ids }`, and keep the ones a note still uses, `POST /api/attachments/keep { ids }` → `{ kept }`. Kept-for-deletion attachments don't count against the storage limit.
 | GET | `/backups` | read | `{ "backups": [{ "date": "2026-11-16", "size": 12345 }] }`, newest first; empty without the R2 binding |
@@ -249,6 +249,13 @@ A note as stored on the server:
 
 To write, send the same fields except `id`, `version`, `createdAt` and
 `updatedAt`, plus `baseVersion`. Generate the id yourself (UUID v4).
+
+Add `keep: true` when an update changes the note's title or text (not for a
+pin, an archive or a move to the trash): the server then keeps the copy the
+save replaces as an earlier version, for Version history in the web app. It
+keeps at most one every 5 minutes and ignores `keep` on a create. Listing,
+reading, restoring and deleting earlier versions (`/notes/{id}/revisions`) is
+for the web app only: a token gets `403` there.
 
 ## Attachments
 

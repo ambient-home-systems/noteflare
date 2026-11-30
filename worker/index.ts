@@ -31,6 +31,7 @@ import {
 } from './fileShares'
 import { FILE_SHARE_SW, fileSharePage } from './fileSharePage'
 import * as spaces from './spaces'
+import * as revisions from './revisions'
 import {
   BATCH_MAX_BYTES,
   BATCH_MAX_NOTES,
@@ -53,6 +54,7 @@ import {
   type MoveNoteBody,
   type PasskeyRecord,
   type PutNoteBody,
+  type SpaceRole,
   type TokenScope,
   type VaultRecord,
 } from '../shared/types'
@@ -452,6 +454,9 @@ function noteRoutes(prefix: string, table: NoteTable) {
     // The trash time is the server's: the client only says whether the note is in the trash.
     // A device with a wrong clock must not get a note purged early (the cron deletes 30 days
     // after this time), and a note that stays in the trash keeps the time it went there.
+    // A save that changed the title or text keeps the copy it replaces (see worker/revisions.ts).
+    const scope = revisions.scopeOf(table)
+    const keep = body.keep === true && body.baseVersion > 0 ? revisions.keepNoteStatement(c.env.DB, scope, user, id, body.baseVersion, now) : null
     const res =
       body.baseVersion === 0
         ? await c.env.DB.prepare(
@@ -460,14 +465,21 @@ function noteRoutes(prefix: string, table: NoteTable) {
           )
             .bind(id, user, body.ciphertext, body.iv, body.pinned ? 1 : 0, body.archived ? 1 : 0, trashed, now, body.position, now, now)
             .run()
-        : await c.env.DB.prepare(
-            `UPDATE ${table} SET ciphertext = ?, iv = ?, pinned = ?, archived = ?,
-               trashed_at = CASE WHEN ? THEN COALESCE(trashed_at, ?) END, position = ?,
-               version = version + 1, updated_at = ?
-             WHERE user_id = ? AND id = ? AND version = ?`,
-          )
-            .bind(body.ciphertext, body.iv, body.pinned ? 1 : 0, body.archived ? 1 : 0, trashed, now, body.position, now, user, id, body.baseVersion)
-            .run()
+        : await revisions
+            .saveKeeping(
+              c.env.DB,
+              c.env.DB.prepare(
+                `UPDATE ${table} SET ciphertext = ?, iv = ?, pinned = ?, archived = ?,
+                   trashed_at = CASE WHEN ? THEN COALESCE(trashed_at, ?) END, position = ?,
+                   version = version + 1, updated_at = ?
+                 WHERE user_id = ? AND id = ? AND version = ?`,
+              ).bind(body.ciphertext, body.iv, body.pinned ? 1 : 0, body.archived ? 1 : 0, trashed, now, body.position, now, user, id, body.baseVersion),
+              keep,
+            )
+            .then(async ({ res, kept }) => {
+              if (kept) await revisions.countKeptNote(c.env.DB, user, scope, id, body.baseVersion)
+              return res
+            })
 
     // A note moved to the trash stops being shared; restoring it doesn't bring its links back.
     if (res.meta.changes && body.trashedAt !== null && table === 'notes') await revokeNoteShares(c.env.DB, user, id)
@@ -520,12 +532,45 @@ function noteRoutes(prefix: string, table: NoteTable) {
     return c.json(out)
   })
 
+  // Earlier versions (web app only; see worker/revisions.ts). Protected is session-only already.
+  const scope = revisions.scopeOf(table)
+  const noteId = (c: Ctx) => {
+    const id = c.req.param('id') ?? ''
+    return ID_RE.test(id) ? id : null
+  }
+  api.get(`${prefix}/:id/revisions`, sessionOnly, async (c) => {
+    const id = noteId(c)
+    return id ? send(c, await revisions.listNoteRevisions(c.env.DB, c.get('user'), scope, id)) : c.json({ error: 'bad_request' }, 400)
+  })
+  api.post(`${prefix}/:id/revisions`, sessionOnly, async (c) => {
+    const id = noteId(c)
+    return id ? send(c, await revisions.keepNoteNow(c.env.DB, c.get('user'), scope, id, await jsonBody(c))) : c.json({ error: 'bad_request' }, 400)
+  })
+  api.delete(`${prefix}/:id/revisions`, sessionOnly, async (c) => {
+    const id = noteId(c)
+    return id ? send(c, await revisions.deleteNoteRevisions(c.env.DB, c.get('user'), scope, id)) : c.json({ error: 'bad_request' }, 400)
+  })
+  api.get(`${prefix}/:id/revisions/:version`, sessionOnly, async (c) => {
+    const id = noteId(c)
+    const v = revisions.parseVersion(c.req.param('version'))
+    return id && v ? send(c, await revisions.getNoteRevision(c.env.DB, c.get('user'), scope, id, v)) : c.json({ error: 'bad_request' }, 400)
+  })
+  api.delete(`${prefix}/:id/revisions/:version`, sessionOnly, async (c) => {
+    const id = noteId(c)
+    const v = revisions.parseVersion(c.req.param('version'))
+    return id && v ? send(c, await revisions.deleteNoteRevisions(c.env.DB, c.get('user'), scope, id, v)) : c.json({ error: 'bad_request' }, 400)
+  })
+
   /** Delete forever (only notes already in the trash). */
   api.delete(`${prefix}/:id`, needWrite, async (c) => {
     const id = c.req.param('id') ?? ''
-    const res = await c.env.DB.prepare(`DELETE FROM ${table} WHERE user_id = ? AND id = ? AND trashed_at IS NOT NULL`)
-      .bind(c.get('user'), id)
-      .run()
+    const user = c.get('user')
+    // Its earlier versions go with it, in the same batch, only once it's gone.
+    const [res] = await revisions.batchWith(
+      c.env.DB,
+      [c.env.DB.prepare(`DELETE FROM ${table} WHERE user_id = ? AND id = ? AND trashed_at IS NOT NULL`).bind(user, id)],
+      revisions.forgetNoteStatements(c.env.DB, user, revisions.scopeOf(table), id, { unlessIn: table }),
+    )
     if (!res.meta.changes) return c.json({ error: 'not_found' }, 404)
     if (table === 'notes') {
       await revokeNoteShares(c.env.DB, c.get('user'), id)
@@ -552,7 +597,9 @@ api.post('/protected/move', sessionOnly, async (c) => {
   const to: NoteTable = body.to === 'protected' ? 'protected_notes' : 'notes'
   const from = otherTable(to)
   const now = Date.now()
-  const [inserted, deleted] = await c.env.DB.batch([
+  // The note's earlier versions on the side it leaves go too, once it has left: the other side
+  // uses other additional data, and history left behind would defeat the move.
+  const [inserted, deleted] = await revisions.batchWith(c.env.DB, [
     c.env.DB.prepare(
       `INSERT INTO ${to} (id, user_id, ciphertext, iv, pinned, archived, trashed_at, position, version, created_at, updated_at)
        SELECT id, user_id, ?, ?, pinned, archived, trashed_at, position, 1, created_at, ?
@@ -564,7 +611,7 @@ api.post('/protected/move', sessionOnly, async (c) => {
       `DELETE FROM ${from} WHERE user_id = ? AND id = ? AND version = ?
        AND EXISTS (SELECT 1 FROM ${to} WHERE user_id = ? AND id = ? AND updated_at = ? AND ciphertext = ?)`,
     ).bind(user, body.id, body.baseVersion, user, body.id, now, body.ciphertext),
-  ])
+  ], revisions.forgetNoteStatements(c.env.DB, user, revisions.scopeOf(from), body.id, { unlessIn: from }))
   if (!inserted.meta.changes || !deleted.meta.changes) {
     const current = await getNote(c.env.DB, user, body.id, from)
     if (!current) return c.json({ error: 'not_found' }, 404)
@@ -838,6 +885,32 @@ api.put('/spaces/:id/items/:item', sessionOnly, async (c) =>
   itemChange(c, await spaces.putItem(c.env.DB, c.get('user'), c.req.param('id') ?? '', c.req.param('item') ?? '', await jsonBody(c)), (b) => (b as { version: number }).version),
 )
 api.delete('/spaces/:id/items/:item', sessionOnly, async (c) => itemChange(c, await spaces.deleteItem(c.env.DB, c.get('user'), c.req.param('id') ?? '', c.req.param('item') ?? ''), () => 0))
+// Earlier versions of a shared note: any member reads them; owners and editors keep and delete.
+const itemRevisions = async (c: Ctx, run: (m: { role: SpaceRole } | null, space: string, item: string) => Promise<{ status: number; body: unknown }>) => {
+  const space = (c.req.param('id') ?? '').toLowerCase()
+  const item = (c.req.param('item') ?? '').toLowerCase()
+  if (!ID_RE.test(item)) return c.json({ error: 'not_found' }, 404)
+  return send(c, await run(await spaces.memberOf(c.env.DB, space, c.get('user')), space, item))
+}
+const badVersion = { status: 400, body: { error: 'bad_request' } }
+api.get('/spaces/:id/items/:item/revisions', sessionOnly, (c) => itemRevisions(c, (m, s, i) => revisions.listItemRevisions(c.env.DB, m, s, i)))
+api.post('/spaces/:id/items/:item/revisions', sessionOnly, async (c) => {
+  const input = await jsonBody(c)
+  return itemRevisions(c, (m, s, i) => revisions.keepItemNow(c.env.DB, m, c.get('user'), s, i, input))
+})
+api.delete('/spaces/:id/items/:item/revisions', sessionOnly, (c) => itemRevisions(c, (m, s, i) => revisions.deleteItemRevisions(c.env.DB, m, s, i)))
+api.get('/spaces/:id/items/:item/revisions/:version', sessionOnly, (c) =>
+  itemRevisions(c, async (m, s, i) => {
+    const v = revisions.parseVersion(c.req.param('version'))
+    return v ? revisions.getItemRevision(c.env.DB, m, s, i, v) : badVersion
+  }),
+)
+api.delete('/spaces/:id/items/:item/revisions/:version', sessionOnly, (c) =>
+  itemRevisions(c, async (m, s, i) => {
+    const v = revisions.parseVersion(c.req.param('version'))
+    return v ? revisions.deleteItemRevisions(c.env.DB, m, s, i, v) : badVersion
+  }),
+)
 api.put('/spaces/:id/items/:item/flags', sessionOnly, async (c) =>
   send(c, await spaces.putFlags(c.env.DB, c.get('user'), c.req.param('id') ?? '', c.req.param('item') ?? '', await jsonBody(c))),
 )
@@ -1370,11 +1443,13 @@ export default {
       await push.runPushCron(env).catch((err) => console.error('push cron', err))
       return
     }
-    await env.DB.prepare('DELETE FROM notes WHERE trashed_at IS NOT NULL AND trashed_at < ?')
-      .bind(Date.now() - TRASH_TTL_MS)
-      .run()
+    const cutoff = Date.now() - TRASH_TTL_MS
+    // Earlier versions of the notes about to go first, found from the (small) set in the trash.
+    await revisions.purgeTrashedNoteRevisions(env.DB, 'notes', cutoff)
+    await env.DB.prepare('DELETE FROM notes WHERE trashed_at IS NOT NULL AND trashed_at < ?').bind(cutoff).run()
+    await revisions.purgeTrashedNoteRevisions(env.DB, 'protected', cutoff)
     await env.DB.prepare('DELETE FROM protected_notes WHERE trashed_at IS NOT NULL AND trashed_at < ?')
-      .bind(Date.now() - TRASH_TTL_MS)
+      .bind(cutoff)
       .run()
       .catch(() => {}) // the table may not exist yet
     await purgeShares(env.DB).catch(() => {}) // the shares table may not exist yet
@@ -1382,6 +1457,8 @@ export default {
     await spaces.purgeSpaceTrash(env.DB).catch(() => {})
     await live.purgeNoteUpdates(env.DB)
     await push.purgeSentReminders(env.DB).catch(() => {}) // the table may not exist yet
+    // Thin and expire earlier versions, then count what each person's take.
+    await revisions.dailyRevisions(env.DB).catch(() => {})
     if (env.ATTACHMENTS) await purgeStaleUploads(env.DB, env.ATTACHMENTS).catch(() => {})
     if (env.ATTACHMENTS) await purgeRetired(env.DB, env.ATTACHMENTS).catch(() => {})
     await runScheduledBackups(env)

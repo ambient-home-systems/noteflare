@@ -72,11 +72,14 @@ export function StorageDialog({ open, onOpenChange, maxUploadBytes }: { open: bo
               <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
                 <dt className="text-muted-foreground">{t('st.yours')}</dt>
                 <dd className="text-right tabular-nums">{formatStorage(info.used)}</dd>
+                <dt className="text-muted-foreground">{t('st.versions')}</dt>
+                <dd className="text-right tabular-nums">{formatStorage(info.versions ?? 0)}</dd>
                 <dt className="text-muted-foreground">{t('st.rest')}</dt>
                 <dd className="text-right tabular-nums">{formatStorage(Math.max(0, info.bucket - info.used))}</dd>
               </dl>
             )}
-            {info && info.limit !== null && <Allowance used={info.used} limit={info.limit} />}
+            {/* Earlier versions of notes count toward the allowance beside attachments. */}
+            {info && info.limit !== null && <Allowance used={info.used + (info.versions ?? 0)} limit={info.limit} />}
             {warn && <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{t('st.warn')}</p>}
             {info?.partial && <p className="text-xs text-muted-foreground">{t('st.partial')}</p>}
           </div>

@@ -10,6 +10,7 @@ import type { ParsedNote } from '../src/lib/importMarkdown'
 import { createLocalStore, type LocalStore } from '../src/lib/sync/localStore'
 import { NoteSync, PULL_PAGE, type SyncApi } from '../src/lib/sync/engine'
 import { isCategory, newCategory } from '../src/lib/categories'
+import { newBookmark } from '../src/lib/bookmarks'
 
 /** In-memory server with the same version semantics as worker/index.ts. */
 class FakeServer implements SyncApi {
@@ -21,6 +22,8 @@ class FakeServer implements SyncApi {
   /** When set, every write is refused with this status (a 4xx the client can't fix by retrying). */
   refuse: number | null = null
   puts = 0
+  /** Each put's `keep`, in order: whether it asked to keep the copy it replaces. */
+  keeps: boolean[] = []
 
   private check() {
     if (this.mode === 'offline') throw new TypeError('Failed to fetch')
@@ -56,7 +59,8 @@ class FakeServer implements SyncApi {
     if (b.ciphertext.length > MAX_NOTE_CIPHERTEXT) throw new ApiError(400, { error: 'bad_request' })
     const now = ++this.clock
     const cur = this.rows.get(id)
-    const { baseVersion, ...fields } = b
+    const { baseVersion, keep, ...fields } = b
+    this.keeps.push(keep === true)
     if (baseVersion === 0) {
       if (cur) throw new ApiError(409, { error: 'conflict', current: { ...cur } })
       const row = { id, ...fields, version: 1, createdAt: now, updatedAt: now }
@@ -936,5 +940,92 @@ describe('fields from a newer app version', () => {
     await settle(e)
     expect(await readServer(id)).toMatchObject({ title: 'Groceries – Saturday', extra: changed })
     e.stop()
+  })
+})
+
+describe('keeping earlier versions (keep on a save)', () => {
+  async function saved(e: NoteSync, over: Partial<ReturnType<typeof emptyNote>> = {}) {
+    const note = { ...emptyNote(), title: 'Plan', body: 'one', ...over }
+    e.upsert(note, { immediate: true })
+    await settle(e)
+    server.keeps.length = 0
+    return note
+  }
+
+  it('is asked for when the text changes, not for a pin, a color or a label, nor on a create', async () => {
+    const e = newEngine()
+    await e.start()
+    const note = { ...emptyNote(), title: 'Plan', body: 'one' }
+    e.upsert(note, { immediate: true })
+    await settle(e)
+    expect(server.keeps).toEqual([false])
+    for (const patch of [{ pinned: true }, { color: 'yellow' as const }, { labels: ['home'] }]) {
+      e.update(note.id, patch, { immediate: true })
+      await settle(e)
+    }
+    expect(server.keeps).toEqual([false, false, false, false])
+    e.update(note.id, { body: 'two' }, { immediate: true })
+    await settle(e)
+    e.update(note.id, { title: 'Plan B' }, { immediate: true })
+    await settle(e)
+    expect(server.keeps).toEqual([false, false, false, false, true, true])
+  })
+
+  it('is not asked for by bookmarks or folders', async () => {
+    const e = newEngine()
+    await e.start()
+    const bookmark = newBookmark({ url: 'https://example.com', title: 'Example' })
+    const folder = newCategory('Work')
+    e.upsert(bookmark, { immediate: true })
+    e.upsert(folder, { immediate: true })
+    await settle(e)
+    e.update(bookmark.id, { title: 'Example site', body: 'notes' }, { immediate: true })
+    e.update(folder.id, { title: 'Work stuff' }, { immediate: true })
+    await settle(e)
+    expect(server.keeps).toEqual([false, false, false, false])
+  })
+
+  it('is sent once for a text edit and a pin queued together offline', async () => {
+    const e = newEngine()
+    await e.start()
+    const note = await saved(e)
+    server.mode = 'offline'
+    e.update(note.id, { body: 'two' }, { immediate: true })
+    await settle(e)
+    e.update(note.id, { pinned: true }, { immediate: true })
+    await settle(e)
+    server.mode = 'up'
+    await settle(e)
+    expect(server.keeps).toEqual([true])
+    expect(server.rows.get(note.id)!.pinned).toBe(true)
+  })
+
+  it('is not asked for when the text is typed and put back before it is saved', async () => {
+    const e = newEngine()
+    await e.start()
+    const note = await saved(e)
+    e.update(note.id, { body: 'one!' })
+    e.update(note.id, { body: 'one' })
+    e.flushDirty(note.id)
+    await settle(e)
+    expect(server.keeps).toEqual([false])
+  })
+
+  it('is asked for by the resend after a merged conflict', async () => {
+    const e = newEngine()
+    await e.start()
+    const note = await saved(e, { body: 'a\nb\nc' })
+    server.mode = 'offline'
+    e.update(note.id, { body: 'a\nb\nc\nd' }, { immediate: true })
+    await settle(e)
+    server.mode = 'up'
+    await remoteEditBody(note.id, 'Plan', 'A\nb\nc')
+    server.keeps.length = 0
+    await e.sync({ reconcile: true })
+    await settle(e)
+    expect(events).toEqual(['merged'])
+    // The first send loses the conflict; the merged resend keeps the other device's copy.
+    expect(server.keeps).toEqual([true, true])
+    expect((await decryptNote(dek, note.id, server.rows.get(note.id)!.ciphertext, server.rows.get(note.id)!.iv)).body).toBe('A\nb\nc\nd')
   })
 })

@@ -782,6 +782,8 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
             onChange={(p) => change(p, 'trashedAt' in p || 'archived' in p)}
             onDeleteForever={() => onDeleteForever(draft.id)}
             onCopy={() => onCopy(draft)}
+            onCopyText={(text) => onCopy({ ...draft, ...text })}
+            saved={draft.version > 0 || (current?.version ?? 0) > 0}
           />
           {/* How to start editing, said where you look for the buttons (not in a tooltip). Phones have no room. */}
           {preview && !locked && (

@@ -99,6 +99,11 @@ export function openApiSpec(origin: string) {
             trashedAt: { type: ['integer', 'null'], description: 'null = not in the trash; any number = in the trash. The server records its own time, and keeps it while the note stays in the trash' },
             position: { type: 'number' },
             baseVersion: { type: 'integer', description: '0 to create; otherwise the version this edit is based on' },
+            keep: {
+              type: 'boolean',
+              description:
+                'Set on an update that changed the title or text: the server keeps the copy this save replaces as an earlier version (at most one every 5 minutes; ignored on a create). Earlier versions are read and restored in the web app only (/notes/{id}/revisions is not open to tokens).',
+            },
           },
         },
         Conflict: {
