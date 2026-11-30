@@ -137,7 +137,8 @@ async function walk(entry: FileSystemEntry, out: SourceFile[]): Promise<void> {
 
 /**
  * Turn a Markdown file into a note:
- * - YAML frontmatter: `title`, `tags`/`labels`, `category`, `reminder`, `color`, `pinned`, `archived`, `created`/`date`, `updated`/`modified` (the rest is dropped)
+ * - YAML frontmatter: `title`, `tags`/`labels`, `category`, `reminder`, `color`, `pinned`, `archived`, `created`/`date`, `updated`/`modified` (the rest is dropped).
+ *   Only lines that read as YAML count (`isFrontmatter`): a file that opens with a rule and has another further down keeps the text between them.
  * - title: frontmatter → first `# Heading` → file name
  * - category: frontmatter (`Work` or `Work/Clients`), else the file's folders when `foldersAsCategories`
  * - labels: tags + the file's folder (relative to the dropped folder), when it isn't the category
@@ -147,7 +148,7 @@ export function parseMarkdown(path: string, raw: string, modifiedAt = Date.now()
   const meta: Record<string, string | string[]> = {}
 
   const fm = text.match(/^---\n([\s\S]*?)\n(?:---|\.\.\.)[ \t]*(?:\n|$)/)
-  if (fm) {
+  if (fm && isFrontmatter(fm[1])) {
     Object.assign(meta, parseFrontmatter(fm[1]))
     text = text.slice(fm[0].length)
   }
@@ -252,6 +253,20 @@ function folderLabel(folder: string): string {
 function metaDate(v: string | string[] | undefined): number | undefined {
   const ts = typeof v === 'string' ? Date.parse(v.replace(/^["']|["']$/g, '')) : NaN
   return Number.isFinite(ts) ? ts : undefined
+}
+
+/**
+ * Whether the lines between two `---` at the top of a file are YAML, not the note's own text between
+ * two rules: at least one `key: value` (or `key:`), and besides those only list items, indented
+ * lines, `#` comments and blank lines. Anything else is text, which stays in the body.
+ */
+function isFrontmatter(src: string): boolean {
+  let keys = 0
+  for (const line of src.split('\n')) {
+    if (/^[^\s#:-][^:]*:(?:\s|$)/.test(line)) keys++
+    else if (line.trim() && !/^(?:\s|-\s|#)/.test(line)) return false
+  }
+  return keys > 0
 }
 
 /** Minimal YAML: `key: value`, `key: [a, b]` and `- item` lists. */

@@ -49,6 +49,28 @@ describe('parseMarkdown', () => {
     const n = parseMarkdown('x.md', 'Đầu\n\n---\n\nCuối')
     expect(n.body).toBe('Đầu\n\n---\n\nCuối')
   })
+
+  it('keeps the text between two rules when a file opens with one', () => {
+    for (const src of ['---\n\n# one\n\ntext\n\n---\n\n# two', '---\nJust a line\n---\nrest', '---\n# only a heading\n---\nrest', '---\n\n---\nrest']) {
+      expect(parseMarkdown('x.md', src), JSON.stringify(src)).toMatchObject({ title: 'x', body: src })
+    }
+  })
+
+  it('still reads front matter with comments, nested and many-word keys, and a closing ...', () => {
+    const n = parseMarkdown('x.md', '---\n# exported\ntitle: Plan\ndate created: 2020-01-01\n\naliases:\n- one\nmeta:\n  deep: 1\n...\nbody')
+    expect(n).toMatchObject({ title: 'Plan', body: 'body' })
+  })
+
+  it('gets back a body that opens with a rule from its own export', () => {
+    const body = '---\n\n# one\n\ntext\n\n---\n\n# two'
+    const note = { ...emptyNote(), id: 'n1', title: 'Rules', body }
+    expect(parseMarkdown('NoteFlare/Rules.md', toMarkdownFile(note))).toMatchObject({ title: 'Rules', body })
+  })
+
+  it('reads front matter once: a body that opens with a rule keeps it', () => {
+    const n = parseMarkdown('x.md', '---\ntitle: Plan\n---\n\n---\n\n# one\n\n---\n\nend')
+    expect(n).toMatchObject({ title: 'Plan', body: '---\n\n# one\n\n---\n\nend' })
+  })
 })
 
 describe('isMarkdownPath', () => {
