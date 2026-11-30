@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { applyEdit, continueList, formatEdit, formatShortcut, indentLines, insertLink, insertNoteLink, insertTable, noteLinkQuery, noteLinkTrigger, sourceOffset, tableCellJump, toggleChecklist, toggleLinePrefix, toggleWrap, type Edit } from '../src/lib/editing'
+import { applyEdit, continueList, formatEdit, formatShortcut, indentLines, insertLink, insertNoteLink, insertTable, noteLinkQuery, noteLinkTrigger, replaceAllMatches, replaceMatch, sourceOffset, tableCellJump, toggleChecklist, toggleLinePrefix, toggleWrap, type Edit } from '../src/lib/editing'
+import { findMatches, findText } from '../src/lib/find'
 
 /** Runs an edit on text with "|" marking the cursor (or two "|" a selection) and returns the result with markers. */
 function run(marked: string, fn: (v: string, s: number, e: number) => Edit | null) {
@@ -288,5 +289,42 @@ describe('links to notes', () => {
     expect(out).toBe('See [Trip \\[v2\\]](/notes/note/abc) and more')
     expect(out.slice(0, e.selStart)).toBe('See [Trip \\[v2\\]](/notes/note/abc)')
     expect(e.selEnd).toBe(e.selStart)
+  })
+})
+
+describe('replaceAllMatches', () => {
+  it('replaces every match as one edit from the first to the last', () => {
+    const value = 'x a y a z a w'
+    const matches = [2, 6, 10].map((s) => ({ start: s, end: s + 1 }))
+    const edit = replaceAllMatches(value, matches, 'BB')!
+    expect(edit.from).toBe(2)
+    expect(edit.to).toBe(11)
+    expect(applyEdit(value, edit)).toBe('x BB y BB z BB w')
+    expect(edit.selStart).toBe(edit.selEnd)
+    expect(edit.selStart).toBe('x BB y BB z BB'.length)
+  })
+
+  it('replaces matches found with accents forgiven, leaving no stray mark', () => {
+    const value = 'Café, CAFE, café!'
+    const { matches } = findMatches(findText(value), 'cafe', false)
+    expect(matches.length).toBe(3)
+    expect(applyEdit(value, replaceAllMatches(value, matches, 'tea')!)).toBe('tea, tea, tea!')
+  })
+
+  it('handles a replacement holding the search, an empty one, and none to replace', () => {
+    const value = 'a b a'
+    const { matches } = findMatches(findText(value), 'a', false)
+    expect(applyEdit(value, replaceAllMatches(value, matches, 'aa')!)).toBe('aa b aa')
+    expect(applyEdit(value, replaceAllMatches(value, matches, '')!)).toBe(' b ')
+    expect(replaceAllMatches(value, [], 'x')).toBeNull()
+  })
+})
+
+describe('replaceMatch', () => {
+  it('replaces one match and puts the caret after it', () => {
+    const edit = replaceMatch({ start: 2, end: 5 }, 'dog')
+    expect(applyEdit('a cat b', edit)).toBe('a dog b')
+    expect(edit.selStart).toBe(5)
+    expect(edit.selEnd).toBe(5)
   })
 })

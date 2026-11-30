@@ -9,7 +9,8 @@ import type { Note } from './noteModel'
 import type { Categories } from './categories'
 
 /** Letters Unicode doesn't take apart into a base letter and a mark. */
-const FOLD: Record<string, string> = { đ: 'd', ð: 'd', ø: 'o', ß: 'ss', æ: 'ae', œ: 'oe', ł: 'l', ħ: 'h', ı: 'i' }
+// ς is σ, so a word-final sigma needs no context and the fold can be done a code point at a time (foldMap).
+const FOLD: Record<string, string> = { đ: 'd', ð: 'd', ø: 'o', ß: 'ss', æ: 'ae', œ: 'oe', ł: 'l', ħ: 'h', ı: 'i', ς: 'σ' }
 const FOLD_RE = new RegExp(`[${Object.keys(FOLD).join('')}]`, 'g')
 
 /**
@@ -23,6 +24,62 @@ export function searchText(s: string): string {
     .toLowerCase()
     .replace(FOLD_RE, (c) => FOLD[c])
     .replace(/\s+/g, ' ')
+}
+
+/** Folded text, and for each of its UTF-16 units the source range it came from: source.slice(starts[i], ends[i]). */
+export interface FoldMap {
+  text: string
+  starts: number[]
+  ends: number[]
+}
+
+const foldCache = new Map<string, string>()
+/** One code point folded as searchText folds it, white space aside. */
+function foldChar(ch: string): string {
+  let f = foldCache.get(ch)
+  if (f === undefined) foldCache.set(ch, (f = ch.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(FOLD_RE, (c) => FOLD[c])))
+  return f
+}
+const SPACE_RE = /\s/
+
+/**
+ * The same text as `searchText(source)`, with a map back to the source, so a match found in the
+ * folded text can be marked where it is ("ß" folds to two units that both point at the one "ß").
+ * Folding one code point at a time equals folding the whole: NFKD only reorders marks, which go
+ * anyway, and the one context rule in toLowerCase (final sigma) is in FOLD.
+ */
+export function foldMap(source: string): FoldMap {
+  // One folded unit each, joined at the end: appending to a string and reading its last character
+  // makes V8 flatten it every time, and a long note takes minutes.
+  const out: string[] = []
+  const starts: number[] = []
+  const ends: number[] = []
+  let space = false // the last unit written is the single space a run of white space folds to
+  for (let i = 0; i < source.length; ) {
+    const code = source.codePointAt(i)!
+    const len = code > 0xffff ? 2 : 1
+    const f = code < 128 ? (code >= 65 && code <= 90 ? String.fromCharCode(code + 32) : source[i]) : foldChar(len === 1 ? source[i] : source.slice(i, i + 2))
+    // A mark that folds to nothing belongs to the letter before it, so a match never splits "e" from its accent.
+    if (!f.length && ends.length) ends[ends.length - 1] = i + len
+    for (let k = 0; k < f.length; k++) {
+      const c = f[k]
+      if (c === ' ' || (c >= '\t' && c <= '\r') || (c > '\x7f' && SPACE_RE.test(c))) {
+        if (space) {
+          ends[ends.length - 1] = i + len
+          continue
+        }
+        space = true
+        out.push(' ')
+      } else {
+        space = false
+        out.push(c)
+      }
+      starts.push(i)
+      ends.push(i + len)
+    }
+    i += len
+  }
+  return { text: out.join(''), starts, ends }
 }
 
 /**

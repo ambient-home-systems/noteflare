@@ -413,3 +413,27 @@ export function insertNoteLink(_value: string, from: number, to: number, href: s
   const caret = from + text.length
   return { from, to, text, selStart: caret, selEnd: caret }
 }
+
+/** One match replaced (find and replace); the caret lands after the new text. */
+export function replaceMatch(match: { start: number; end: number }, replacement: string): Edit {
+  const at = match.start + replacement.length
+  return { from: match.start, to: match.end, text: replacement, selStart: at, selEnd: at }
+}
+
+/**
+ * Every match replaced, as one edit from the first match to the last (the text between them kept),
+ * so one Undo takes it all back and a live session sees one paste. Null when there are none.
+ */
+export function replaceAllMatches(value: string, matches: readonly { start: number; end: number }[], replacement: string): Edit | null {
+  if (!matches.length) return null
+  const from = matches[0].start
+  const to = matches[matches.length - 1].end
+  const parts: string[] = []
+  let at = from
+  for (const m of matches) {
+    parts.push(value.slice(at, m.start), replacement)
+    at = m.end
+  }
+  const text = parts.join('')
+  return { from, to, text, selStart: from + text.length, selEnd: from + text.length }
+}

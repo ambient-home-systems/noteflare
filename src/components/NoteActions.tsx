@@ -1,6 +1,6 @@
 import { useContext, useRef, useState, type ReactNode } from 'react'
 import { useCardTabIndex } from '@/lib/cardFocus'
-import { Archive, ArchiveRestore, Bell, BellPlus, BookCopy, Palette, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, History, Link2, Lock, Pin, PinOff, RotateCcw, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, BellPlus, BookCopy, Palette, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, History, Link2, Lock, Pin, PinOff, RotateCcw, Search, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip } from '@/components/ui/tooltip'
@@ -24,6 +24,7 @@ import { lazyDialog } from '@/lib/lazyDialog'
 import { RevisionsContext } from '@/lib/revisions'
 import { noteHref } from '@/lib/noteLinks'
 import { toast } from 'sonner'
+import { isMac } from '@/lib/platform'
 
 const BASE = import.meta.env.BASE_URL
 
@@ -50,6 +51,8 @@ interface Props {
   onCopyText?: (text: { title: string; body: string }) => void
   /** The editor: whether the note has reached the server (its draft keeps the version it was opened with). */
   saved?: boolean
+  /** The editor: opens Find in note. */
+  onFind?: () => void
 }
 
 function Act({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
@@ -82,7 +85,7 @@ export function PinButton({ note, onChange }: Pick<Props, 'note' | 'onChange'>) 
   )
 }
 
-export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant = 'card', onInsertTable, categories, onCreateCategory, onCopyText, saved }: Props) {
+export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant = 'card', onInsertTable, categories, onCreateCategory, onCopyText, saved, onFind }: Props) {
   const { t } = useI18n()
   const [sharing, setSharing] = useState(false)
   const [history, setHistory] = useState(false)
@@ -105,9 +108,16 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
   })
   const has = (a: NoteActionId) => acts.includes(a)
   if (note.trashedAt) {
-    if (!has('restore')) return null
+    // A note in the trash has no More menu: in the editor, Find sits on the toolbar beside Restore.
+    const find = variant === 'editor' && onFind && (
+      <Act label={t('find.inNote')} onClick={onFind}>
+        <Search />
+      </Act>
+    )
+    if (!has('restore')) return find || null
     return (
       <>
+        {find}
         <Act label={t('act.restore')} onClick={() => onChange({ trashedAt: null })}>
           <RotateCcw />
         </Act>
@@ -156,6 +166,7 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
           onCopyLink={onCopyLink}
           onTrash={trash}
           onHistory={hasHistory ? () => setHistory(true) : undefined}
+          onFind={onFind}
         />
         {share}
         {revisions && hasHistory && (
@@ -358,7 +369,10 @@ function EditorMore({
   onCopyLink,
   onTrash,
   onHistory,
+  onFind,
 }: Omit<SecondaryProps, 'readOnly'> & {
+  /** Opens Find in note. */
+  onFind?: () => void
   /** Opens Version history; absent when the note has none here. */
   onHistory?: () => void
   onChange: (patch: NotePatch) => void
@@ -374,6 +388,8 @@ function EditorMore({
   const [panel, setPanel] = useState<'main' | 'folder' | 'remind' | 'move' | 'table'>('main')
   // A table goes in once the menu has closed and let go of focus, so the cursor lands in it.
   const pendingTable = useRef<{ cols: number; rows: number } | null>(null)
+  // Find likewise, so focus lands in the find field and not back on More.
+  const pendingFind = useRef(false)
   const go = (p: typeof panel) => (e: Event) => {
     e.preventDefault()
     setPanel(p)
@@ -385,6 +401,7 @@ function EditorMore({
     demo: !canShare && !inProtected,
     canMove: !!move?.targets.length && !note.bookmark,
     history: !!onHistory,
+    find: !!onFind,
   })
   const has = (a: Parameters<typeof actions.includes>[0]) => actions.includes(a)
   const back = (
@@ -424,6 +441,11 @@ function EditorMore({
         collisionPadding={8}
         className="max-h-[min(30rem,var(--radix-dropdown-menu-content-available-height))] w-64 overflow-y-auto"
         onCloseAutoFocus={(e) => {
+          if (pendingFind.current && onFind) {
+            pendingFind.current = false
+            e.preventDefault()
+            return onFind()
+          }
           const chosen = pendingTable.current
           if (!chosen || !onInsertTable) return
           pendingTable.current = null
@@ -473,6 +495,12 @@ function EditorMore({
           </>
         ) : (
           <>
+            {has('find') && onFind && (
+              <DropdownMenuItem onSelect={() => (pendingFind.current = true)}>
+                <Search /> <span className="flex-1">{t('find.inNote')}</span>
+                <span className="text-xs text-muted-foreground max-sm:hidden">{isMac ? '⌘F' : 'Ctrl+F'}</span>
+              </DropdownMenuItem>
+            )}
             {onInsertTable && !readOnly && (
               <>
                 <DropdownMenuItem onSelect={go('table')}>

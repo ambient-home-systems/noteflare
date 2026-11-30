@@ -1,6 +1,6 @@
 # Feature plan
 
-Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Sections 9–19 were added on 2026-11-30: [version history](#9-version-history), [links between notes](#10-links-between-notes) and [Outline](#11-outline) are built (2026-11-30), 12–19 are **open**; see [The next batch](#the-next-batch). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
+Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Sections 9–19 were added on 2026-11-30: [version history](#9-version-history), [links between notes](#10-links-between-notes), [Outline](#11-outline) and [find and replace](#12-find-and-replace) are built (2026-11-30), 13–19 are **open**; see [The next batch](#the-next-batch). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
 
 | # | Feature | Size | Status |
 | --- | --- | --- | --- |
@@ -16,7 +16,7 @@ Status: **everything planned in sections 0–7 is built** (2026-11-24); [push re
 | 9 | [Version history](#9-version-history) | M | Done |
 | 10 | [Links between notes, and backlinks](#10-links-between-notes) | S–M | Done |
 | 11 | [Outline](#11-outline) | S | Done |
-| 12 | [Find and replace in a note](#12-find-and-replace) | S | **Open** |
+| 12 | [Find and replace in a note](#12-find-and-replace) | S | Done |
 | 13 | [Quick switcher](#13-quick-switcher) | S | **Open** |
 | 14 | [Sort and filter](#14-sort-and-filter) | S | **Open** |
 | 15 | [Diagrams and math](#15-diagrams-and-math) | S–M | **Open** |
@@ -700,7 +700,29 @@ The plan as written:
 
 ## 12. Find and replace
 
-**Open (2026-11-30).** Size S.
+**Done (2026-11-30).** Size S.
+
+**What was built.** **Ctrl/⌘+F** with a note open shows a find bar above the note's text (it spans the dialog and never scrolls with the text): the field with "3 of 12" inside its right edge, **Aa**, previous and next, from 640px up a **Replace** button, and close. Enter is next, Shift+Enter previous, Esc closes the bar and leaves the note open; a second Ctrl/⌘+F with focus in the bar is the browser's own find. **Find in note** is first in the editor's More menu on every screen (with its shortcut beside it from 640px up); a note in the trash, which has no More menu, gets a Find button on its toolbar. Matching forgives case and accents exactly as search does, and **Aa** matches both exactly. Every match is marked and the current one more strongly, and it is scrolled into view: while reading with the CSS Custom Highlight API over the drawn text, while editing with marks drawn under the textarea's text. **Replace** and **Replace all** while editing (Ctrl+H, ⌘⌥F on a Mac), never for a viewer or in the trash; Replace all is one edit, so one Ctrl/⌘+Z takes it back, and a live session sees it as one paste. A note opened from the board while a search is typed (or from "Search all notebooks") opens with that search in the bar, its first match in view and nothing focused. Shared links are unchanged: the public page is an ordinary page, and the browser's own find works on it. New: `src/lib/find.ts` (matches, the drawn text joined), `src/components/FindBar.tsx` (the bar, the marks, `useFind`), `src/lib/platform.ts` (`isMac`, moved out of `ShortcutsDialog.tsx`). Changed: `src/lib/search.ts` (`foldMap`, and `ς`), `src/lib/editing.ts` (`replaceMatch`, `replaceAllMatches`), `src/lib/noteActions.ts`, `NoteEditor.tsx`, `NoteActions.tsx`, `LiveCarets.tsx` (`rangesRects`: many ranges measured from one copy of the text), `Notebook.tsx`, `ShortcutsDialog.tsx`, `index.css` (five tokens and the two `::highlight` rules), `scripts/contrast.mjs` (four rows), i18n. No server change. Tests: `tests/find.test.ts`; in `tests/search.test.ts` `foldMap` checked against `searchText` for every code point and for 3,000 generated strings; replace in `tests/editing.test.ts`; `tests/noteActions.test.ts`.
+
+**How it differs from the plan** (decided while building it):
+
+1. **Reading looks in the text as drawn; editing looks in the Markdown.** While reading, `**bold**` markers and a link's address aren't on screen, so they aren't matched; while editing they are. The counts can differ between the two, and that is right.
+2. **As written first, then each word.** A find bar that marks "fish" and "sauce" apart when `fish sauce` was typed is wrong for find and useless for replace. What's typed is looked for as one run of text (any run of white space matches any other in the forgiving mode). Only when the note doesn't have it that way does the bar fall back to search's rule: each word on its own, `"quoted phrases"` as phrases. That is what makes a board search like `onion ginger` show its matches in the note. With two or more words found apart, the count says "each word" and Replace is off, with a line saying why.
+3. **The current match is drawn, not selected, while the bar has focus.** A textarea doesn't show its selection while another field has focus, Safari can move focus to a field whose selection is set from script, and in a live session every selection change is sent to the others. Closing the bar with Esc while editing gives the text focus with the current match selected.
+4. **Esc belongs to the bar only when focus is in it.** A note opened from a search shows the bar without focusing it, and Esc there closes the note, as it always has: "search, open, Esc" stays one key.
+5. **A search carried in never takes focus and never shows an empty bar.** If the note matched by its title, a label or its folder and its text has none of it, the bar doesn't appear.
+6. **The title isn't searched.** The bar is about the note's text.
+7. **`ς` folds to `σ` in search.** A one-entry addition to the fold, slightly more forgiving in Greek, and what lets `foldMap` fold one code point at a time and still equal `searchText` exactly.
+8. **The replace row.** From 640px up a **Replace** button (or the shortcut) opens it; on phones there's no room for that button, so the row shows whenever the bar is open and the note is being edited. Its two buttons are named from 640px up and icons on phones. The format bar is hidden on phones while the find bar is open.
+9. **Marks while editing are drawn under the text**, from one hidden copy of it measured with DOM `Range`s (`rangesRects`), not one copy per match. They are measured again when the text wraps differently (the Contents column, a resized window).
+10. **The current match is a place in the text, not a number.** A longer query continues from where you are, and edits keep the current match near where it was. It starts at the caret while editing and at the text at the top of the view while reading.
+11. **The drawn note is no longer rebuilt each time the editor renders.** Its checkbox handler was a new function every render, so links and checkboxes became new nodes and the highlights pointed at nothing; it is now one function for the note's life. The marks are made again when the drawn text really changes (a box ticked, code highlighted, an edit from elsewhere).
+12. **Ctrl+H works with focus in the find field too**, to open the replace row from there; only Ctrl/⌘+F is left to the browser.
+13. **While reading, at most 500 matches around the current one are marked** (500 ranges); the count is always the whole. While editing, at most 1,000 are drawn.
+
+**Left for later:** F3 and Ctrl/⌘+G; whole words and patterns; keeping the case of what's replaced; finding in the title; finding inside Version history; a search's matches marked on cards.
+
+The plan as written:
 
 **What EdgeEver does.** Find inside a note with a count and previous/next, replace all as one undo step, and a search term carried from the list into the note you open.
 

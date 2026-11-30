@@ -42,21 +42,40 @@ export function caretPosition(el: HTMLTextAreaElement, index: number): { top: nu
   return out
 }
 
-/** The boxes text from `start` to `end` fills in a textarea (one per line it runs over), relative to its top left. */
-export function rangeRects(el: HTMLTextAreaElement, start: number, end: number): { top: number; left: number; width: number; height: number }[] {
-  if (end <= start) return []
+export type Box = { top: number; left: number; width: number; height: number }
+
+/**
+ * The boxes each range of a textarea's text fills (one per line it runs over), relative to its top
+ * left. One hidden copy of the text, measured once per range, so many matches cost one layout.
+ */
+export function rangesRects(el: HTMLTextAreaElement, ranges: readonly { start: number; end: number }[]): Box[][] {
+  if (!ranges.length) return []
   const style = getComputedStyle(el)
   const mirror = mirrorOf(style)
-  const span = document.createElement('span')
-  span.textContent = el.value.slice(start, end)
-  mirror.append(el.value.slice(0, start), span, el.value.slice(end))
+  const text = document.createTextNode(el.value)
+  mirror.append(text)
   document.body.appendChild(mirror)
   const box = mirror.getBoundingClientRect()
   const x = box.left + (parseFloat(style.borderLeftWidth) || 0) + el.scrollLeft
   const y = box.top + (parseFloat(style.borderTopWidth) || 0) + el.scrollTop
-  const out = [...span.getClientRects()].filter((r) => r.width > 0).map((r) => ({ top: r.top - y, left: r.left - x, width: r.width, height: r.height }))
+  const len = el.value.length
+  const range = document.createRange()
+  const out = ranges.map(({ start, end }) => {
+    const a = Math.min(start, len)
+    const b = Math.min(end, len)
+    if (b <= a) return []
+    range.setStart(text, a)
+    range.setEnd(text, b)
+    return [...range.getClientRects()].filter((r) => r.width > 0).map((r) => ({ top: r.top - y, left: r.left - x, width: r.width, height: r.height }))
+  })
   mirror.remove()
   return out
+}
+
+/** The boxes text from `start` to `end` fills in a textarea (one per line it runs over), relative to its top left. */
+export function rangeRects(el: HTMLTextAreaElement, start: number, end: number): Box[] {
+  if (end <= start) return []
+  return rangesRects(el, [{ start, end }])[0]
 }
 
 type RemoteCursor = { conn: string; user: string; at: { field: string; anchor: number; head: number } }

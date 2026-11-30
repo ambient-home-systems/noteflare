@@ -147,6 +147,12 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const [view, setView] = useState<View>(() => viewOf(initialRoute))
   const [query, setQuery] = useState(initialRoute?.query ?? '')
   const [editing, setEditing] = useState<Note | null>(null)
+  // The search a note was opened from, handed to its find bar. In memory only, like the search itself.
+  const findSeed = useRef<{ id: string; query: string } | null>(null)
+  // Every other way a note opens (a link, a reminder, Back, a new note) leaves the seed behind.
+  useEffect(() => {
+    if (findSeed.current && findSeed.current.id !== editing?.id) findSeed.current = null
+  }, [editing?.id])
   // Select mode: the ids picked so far; null when the board is in its normal mode.
   const [selected, setSelected] = useState<ReadonlySet<string> | null>(null)
   /** The bookmarks the list shows (after its own filters), for selecting them. */
@@ -585,6 +591,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const open = (id: string) => {
     const n = store.byId.get(id)
     if (n && isBookmark(n)) return setBmDialog({ kind: 'edit', id })
+    // Opened from a search: the note opens with it in its find bar (docs/PLAN.md section 12).
+    findSeed.current = n && query.trim() ? { id, query: query.trim() } : null
     // Nothing else moves when a note opens: only its card morphs into the editor.
     if (n) transition(() => setEditing(n), { id })
   }
@@ -2182,7 +2190,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
               <ul className="grid gap-1">
                 {otherHits.slice(0, 50).map(({ note: n, book }) => (
                   <li key={n.id}>
-                    <button type="button" className="flex w-full min-w-0 items-baseline gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-accent" onClick={() => openReminder(n.id)}>
+                    <button type="button" className="flex w-full min-w-0 items-baseline gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-accent" onClick={() => {
+                        findSeed.current = query.trim() ? { id: n.id, query: query.trim() } : null
+                        openReminder(n.id)
+                      }}
+                    >
                       <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium">{book}</span>
                       <span className="truncate text-sm font-medium">{cardName(n, t('card.untitled'))}</span>
                     </button>
@@ -2317,6 +2329,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         onDeleteForever={deleteForever}
         onCopy={copy}
         startWith={startWith}
+        findQuery={editing && findSeed.current?.id === editing.id ? findSeed.current.query : undefined}
         current={editing ? store.byId.get(editing.id) : undefined}
         conflictCopy={(title, body) => editing && upsert({ ...copyNote(store.byId.get(editing.id) ?? editing), title: t('store.conflictCopy', { title }), body })}
         live={

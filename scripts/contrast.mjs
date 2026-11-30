@@ -106,6 +106,9 @@ export function measure(css = readFileSync(CSS, 'utf8')) {
     for (const bg of ['--background', '--surface', ...TINTS.map((t) => `--note-${t}`)]) rows.push({ theme, fg: '--ring', bg, ratio: contrast(color('--ring'), color(bg)), need: 3 })
     rows.push({ theme, fg: '--destructive-foreground', bg: '--destructive', ratio: contrast(color('--destructive-foreground'), color('--destructive')), need: 4.5 })
     rows.push({ theme, fg: '--primary-foreground', bg: '--primary', ratio: contrast(color('--primary-foreground'), color('--primary')), need: 4.5 })
+    // Find in note: the marked words while reading (their own ink) and while editing (the theme's text over the mark).
+    for (const [fg, bg] of [['--find-ink', '--find'], ['--find-ink', '--find-current'], ['--foreground', '--find-under'], ['--foreground', '--find-under-current']])
+      rows.push({ theme, fg, bg, ratio: contrast(color(fg), color(bg)), need: 4.5 })
   }
   return rows
 }
