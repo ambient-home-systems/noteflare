@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { markdownZip, noteFileName, noteHtml, noteMarkdown, noteMarkdownFile, noteNeeds, webPage, type NoteAssets } from '../src/lib/exportNote'
-import { printHtml, PRINT_ROOT_ID, type PrintEnv } from '../src/lib/printNote'
+import { discardPrint, preparePrint, printHtml, printNeedsGesture, printNote, printPrepared, PRINT_ROOT_ID, type PrintEnv } from '../src/lib/printNote'
 import { parseMarkdown as importMarkdown } from '../src/lib/importMarkdown'
 import { emptyNote, type Note } from '../src/lib/noteModel'
 import { editorMoreActions, type ActionContext } from '../src/lib/noteActions'
@@ -180,6 +180,95 @@ describe('printing', () => {
     expect(root.removed).toBe(false)
     listeners.get('afterprint')!()
     expect(root.removed).toBe(true)
+  })
+})
+
+describe('printing where print() must come from the tap (WebKit: iPhone, iPad, Safari)', () => {
+  const words = { picture: 'picture', diagram: 'Diagram' }
+  /** A page whose elements come and go, and a print() that records what was on the page when it was called. */
+  function page() {
+    const body: { id: string; innerHTML: string; isConnected: boolean; remove(): void }[] = []
+    const listeners = new Map<string, () => void>()
+    const printed: string[] = []
+    const doc = {
+      createElement: () => {
+        const el = {
+          id: '',
+          innerHTML: '',
+          setAttribute() {},
+          querySelectorAll: () => [],
+          get isConnected() {
+            return body.includes(el)
+          },
+          remove() {
+            const i = body.indexOf(el)
+            if (i >= 0) body.splice(i, 1)
+          },
+        }
+        return el
+      },
+      getElementById: (id: string) => body.find((e) => e.id === id) ?? null,
+      body: { append: (el: (typeof body)[number]) => void body.push(el) },
+    }
+    const win = {
+      print: () => void printed.push(body.map((e) => e.innerHTML).join('')),
+      addEventListener: (type: string, fn: () => void) => void listeners.set(type, fn),
+      removeEventListener: (type: string) => void listeners.delete(type),
+      setTimeout: vi.fn(),
+    }
+    return { env: { doc, win } as unknown as PrintEnv, body, printed, listeners }
+  }
+
+  it('knows which browsers need it', () => {
+    const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1'
+    const chromeOnIphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0 Mobile/15E148 Safari/604.1'
+    const safariMac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15'
+    const chromeMac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+    const firefox = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0'
+    const edge = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0'
+    expect([iphone, chromeOnIphone, safariMac].map((ua) => printNeedsGesture(ua))).toEqual([true, true, true])
+    expect([chromeMac, firefox, edge].map((ua) => printNeedsGesture(ua))).toEqual([false, false, false])
+  })
+
+  it('prints a note drawn ahead, synchronously, and takes it away after', async () => {
+    const { env, body, printed, listeners } = page()
+    const n = note({ title: 'Packing', body: '- [ ] tent' })
+    await preparePrint(n, null, words, env)
+    expect(body).toHaveLength(1)
+    expect(printed).toEqual([]) // drawn, not printed
+    // The tap: nothing awaited between it and print().
+    expect(printPrepared(n, env)).not.toBeNull()
+    expect(printed).toHaveLength(1)
+    expect(printed[0]).toContain('Packing')
+    listeners.get('afterprint')!()
+    expect(body).toHaveLength(0)
+    // Gone: a second tap has nothing ready to print.
+    expect(printPrepared(n, env)).toBeNull()
+  })
+
+  it('never prints a copy that no longer matches the note', async () => {
+    const { env, printed } = page()
+    await preparePrint(note({ title: 'A', body: 'old' }), null, words, env)
+    expect(printPrepared(note({ title: 'A', body: 'old, then edited' }), env)).toBeNull()
+    expect(printed).toEqual([])
+  })
+
+  it('keeps one copy at a time, reuses it for the same text, and discards it', async () => {
+    const { env, body } = page()
+    const a = note({ title: 'A', body: 'x' })
+    const first = await preparePrint(a, null, words, env)
+    expect(await preparePrint(a, null, words, env)).toBe(first)
+    await preparePrint(note({ title: 'B', body: 'y' }), null, words, env)
+    expect(body).toHaveLength(1)
+    expect(body[0].innerHTML).toContain('B')
+    discardPrint()
+    expect(body).toHaveLength(0)
+  })
+
+  it('elsewhere, draws and prints in one go', async () => {
+    const { env, printed } = page()
+    await printNote(note({ title: 'Now', body: 'text' }), null, words, env)
+    expect(printed[0]).toContain('Now')
   })
 })
 
