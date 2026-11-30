@@ -8,6 +8,7 @@ import type { EncryptedNote, SpacesBackup, VaultRecord } from '../../shared/type
 import { decryptNote, noteDates } from './crypto'
 import type { ParsedNote } from './importMarkdown'
 import type { Note } from './noteModel'
+import { rewriteNoteLinks } from './noteLinks'
 import type { ZipEntry } from './zip'
 
 const ATTACHMENT_URL = /\/api\/blobs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:#[\w=&.-]*)?/gi
@@ -47,21 +48,38 @@ const safeName = (s: string) =>
     .trim()
     .slice(0, 100) || 'note'
 
+/** A path segment as it is written in a Markdown link: percent-encoded, parentheses too, so no viewer misreads it. */
+const linkSegment = (s: string) => encodeURIComponent(s).replace(/\(/g, '%28').replace(/\)/g, '%29')
+
+/** The relative link from a file in `fromFolder` to the file at `to` (both under the same root). */
+export function relativeLink(fromFolder: string, to: string): string {
+  const from = fromFolder.split('/')
+  const parts = to.split('/')
+  let same = 0
+  while (same < from.length && same < parts.length - 1 && from[same] === parts[same]) same++
+  return '../'.repeat(from.length - same) + parts.slice(same).map(linkSegment).join('/')
+}
+
 /**
  * One .md file per note that is not in the trash, with unique names. A note in a category goes in
  * that category's folder (`folderOf`, e.g. ["Work", "Clients"]); otherwise a label like "work/q4"
  * becomes a folder. `attachments` maps an attachment id to its file name in `<root>/attachments/`;
- * links to those are rewritten to relative paths so the images show in any Markdown viewer.
+ * links to those are rewritten to relative paths so the images show in any Markdown viewer. Links
+ * between exported notes of `notebook` (the router's notation: null is My notes) become relative
+ * paths between their files too (`../Work/Trip%20plan.md`), so they work in any Markdown app and
+ * an import puts them back; links to notes left out stay as they are.
  */
 export function markdownEntries(
   notes: Note[],
   root = 'NoteFlare',
   attachments?: ReadonlyMap<string, string>,
   folderOf: (n: Note) => string[] = () => [],
+  notebook: string | null = null,
 ): ZipEntry[] {
   const enc = new TextEncoder()
   const used = new Set<string>()
-  return notes
+  // First every file's place, so a note can link to one written after it.
+  const placed = notes
     .filter((n) => !n.trashedAt)
     .map((n) => {
       const category = folderOf(n)
@@ -71,15 +89,22 @@ export function markdownEntries(
       let name = base
       for (let i = 2; used.has(`${folder}/${name}`.toLowerCase()); i++) name = `${base} (${i})`
       used.add(`${folder}/${name}`.toLowerCase())
-      const up = '../'.repeat(folder.split('/').length - 1)
-      const body = attachments
-        ? n.body.replace(ATTACHMENT_URL, (url, id: string) => {
-            const file = attachments.get(id.toLowerCase())
-            return file ? `${up}attachments/${file}` : url
-          })
-        : n.body
-      return { name: `${folder}/${name}.md`, data: enc.encode(toMarkdownFile({ ...n, body }, category)), modifiedAt: noteDates(n).updatedAt }
+      return { n, category, folder, file: `${folder}/${name}.md` }
     })
+  const fileOf = new Map(placed.map((p) => [p.n.id, p.file]))
+  return placed.map(({ n, category, folder, file }) => {
+    const up = '../'.repeat(folder.split('/').length - 1)
+    let body = rewriteNoteLinks(n.body, (l) => {
+      const target = l.ref.notebook === notebook ? fileOf.get(l.ref.id) : undefined
+      return target ? relativeLink(folder, target) : null
+    })
+    if (attachments)
+      body = body.replace(ATTACHMENT_URL, (url, id: string) => {
+        const name = attachments.get(id.toLowerCase())
+        return name ? `${up}attachments/${name}` : url
+      })
+    return { name: file, data: enc.encode(toMarkdownFile({ ...n, body }, category)), modifiedAt: noteDates(n).updatedAt }
+  })
 }
 
 // ---------------------------------------------------------------- encrypted backup
