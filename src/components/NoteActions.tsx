@@ -141,7 +141,7 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
   const canRemind = has('remind')
   const archive = () => onChange({ archived: !note.archived, pinned: false })
   const trash = () => onChange({ trashedAt: Date.now(), pinned: false })
-  const share = canShare && <ShareDialog note={note} open={sharing} onOpenChange={setSharing} />
+  const share = canShare && <ShareDialog note={note} open={sharing} onOpenChange={setSharing} onChange={onChange} />
   // The note's whole address, so it can be pasted anywhere; pasted into a note it becomes a link again.
   const onCopyLink = has('copyLink')
     ? () => {

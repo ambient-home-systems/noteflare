@@ -19,7 +19,8 @@ const enc = (s: string) => new TextEncoder().encode(s)
 export const b64url = (b: Uint8Array) => toB64(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 export const fromB64url = (s: string) => fromB64(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4))
 
-async function seal(key: CryptoKey, plain: Uint8Array<ArrayBuffer>, aad: string): Promise<string> {
+/** base64(iv || AES-GCM(key, plain)) with `aad`. */
+export async function seal(key: CryptoKey, plain: Uint8Array<ArrayBuffer>, aad: string): Promise<string> {
   const iv = crypto.getRandomValues(new Uint8Array(12))
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc(aad) }, key, plain))
   const out = new Uint8Array(12 + ct.length)
@@ -49,6 +50,10 @@ export async function passwordKey(password: string, kdf: ShareKdf): Promise<Cryp
 
 /** The owner's copy of a link key: sealed under the data key so the link can be copied again later. */
 export const sealOwnerKey = (dek: CryptoKey, id: string, raw: Uint8Array<ArrayBuffer>) => seal(dek, raw, `sharekey:${id}`)
+/** The owner's copy of a link's password: sealed under the data key, AAD "sharepass:<id>" (docs/PLAN.md section 19b). */
+export const sealOwnerPassword = (dek: CryptoKey, id: string, password: string) => seal(dek, enc(password), `sharepass:${id}`)
+/** The password from the owner's copy. */
+export const openOwnerPassword = async (dek: CryptoKey, id: string, sealed: string) => new TextDecoder().decode(await unseal(dek, sealed, `sharepass:${id}`))
 /** The link key (base64url, as in the link) from the owner's copy. */
 export const openOwnerKey = async (dek: CryptoKey, id: string, ownerKey: string) => b64url(await unseal(dek, ownerKey, `sharekey:${id}`))
 
@@ -88,6 +93,8 @@ export async function sealFileShare(dek: CryptoKey, fileId: string, wrapped: str
     fileId,
     key: await seal(linkKey, fileKey, `fileshare:${id}`),
     ...(raw && { ownerKey: await sealOwnerKey(dek, id, raw) }),
+    // The owner keeps the password, sealed, so "Copy link and password" works later too (19b).
+    ...(opts.password && { ownerPassword: await sealOwnerPassword(dek, id, opts.password) }),
     ...(message && { message: await seal(linkKey, enc(message.slice(0, 2000)), `fileshare:${id}:message`) }),
     ...(kdf && { kdf }),
     expiresAt: opts.expiresAt,

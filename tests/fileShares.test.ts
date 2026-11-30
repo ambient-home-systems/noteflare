@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import worker from '../worker/index'
 import { browserFamily, purgeFileShares, TICKET_MS } from '../worker/fileShares'
 import { createFileKey, decryptFile, decryptFileHeader, encryptFile, encryptFileHeader, wrapFileKey } from '../src/lib/crypto'
-import { fileShareUrl, openFileShareKey, openOwnerKey, sealFileShare } from '../src/lib/fileShare'
+import { fileShareUrl, openFileShareKey, openOwnerKey, openOwnerPassword, sealFileShare } from '../src/lib/fileShare'
 import type { FileShareInfo, PublicFileShare, ShareEvent } from '../shared/types'
 import { downloadCount, endOfDay } from '../src/components/FileShareDialog'
 import { sqliteD1 } from './helpers/d1'
@@ -174,6 +174,18 @@ describe('file links', () => {
     expect(pub.kdf).toMatchObject({ name: 'PBKDF2-SHA256', iterations: 100_000 })
     await expect(openFileShareKey(sealed.body.id, pub, { password: 'wrong horse' })).rejects.toThrow()
     expect((await openFileShareKey(sealed.body.id, pub, { password: 'correct horse' })).fileKey).toHaveLength(32)
+  })
+
+  it('keeps the password for its owner, sealed, so link and password can be copied later (19b)', async () => {
+    const s = await setup()
+    const { sealed, info } = await s.share({ expiresAt: null, maxDownloads: null, password: 'correct horse', iterations: 100_000 })
+    expect(info.ownerPassword).toBeTruthy()
+    expect(JSON.stringify(await s.db.prepare('SELECT * FROM file_shares').all())).not.toContain('correct horse')
+    expect(await openOwnerPassword(s.dek, sealed.body.id, info.ownerPassword!)).toBe('correct horse')
+    // Sealed for this link only, and refused without a password to keep.
+    await expect(openOwnerPassword(s.dek, 'AAAAAAAAAAA', info.ownerPassword!)).rejects.toThrow()
+    const plain = await sealFileShare(s.dek, FILE, (await s.bucket.head(`${ME}/${FILE}`))!.customMetadata.key, { expiresAt: null, maxDownloads: null })
+    expect((await s.call('POST', '/api/file-shares', { json: { ...plain.body, ownerPassword: info.ownerPassword } })).status).toBe(400)
   })
 
   it('refuses links to files that are not this user’s chunked files, and bad settings', async () => {

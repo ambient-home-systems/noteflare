@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import worker from '../worker/index'
 import { purgeShares } from '../worker/shares'
-import { createShareLink, openShare, sealShare, shareUrl } from '../src/lib/share'
+import { createShareLink, openShare, openShareWith, ownerSecret, sealShare, shareUrl, updateShareLink } from '../src/lib/share'
 import { api, ApiError } from '../src/lib/api'
 import type { ShareInfo, SharedNote } from '../shared/types'
 
@@ -11,39 +11,90 @@ vi.mock('cloudflare:workers', () => ({ DurableObject: class {} }))
 const NOTE_ID = '11111111-2222-4333-8444-555555555555'
 const ME = 'me@example.com'
 
-interface Share { id: string; user: string; noteId: string; ciphertext: string; iv: string; expiresAt: number | null; createdAt: number }
+interface Share { id: string; user: string; noteId: string; ciphertext: string; iv: string; expiresAt: number | null; createdAt: number; ownerKey?: string | null; kdf?: string | null; ownerPassword?: string | null; updatedAt?: number | null }
 interface NoteRow { id: string; user: string; trashedAt: number | null }
 
 /** A tiny D1 stand-in with the notes and shares tables. */
 function fakeDb() {
   const notes: NoteRow[] = [{ id: NOTE_ID, user: ME, trashedAt: null }]
   const shares: Share[] = []
+  const shareFiles: { shareId: string; fileId: string }[] = []
+  const columns = (s: Share) => ({
+    id: s.id,
+    note_id: s.noteId,
+    expires_at: s.expiresAt,
+    created_at: s.createdAt,
+    owner_key: s.ownerKey ?? null,
+    kdf: s.kdf ?? null,
+    owner_password: s.ownerPassword ?? null,
+    updated_at: s.updatedAt ?? null,
+    files: shareFiles.filter((f) => f.shareId === s.id).length,
+  })
   const noteRow = (n: NoteRow) => ({ id: n.id, ciphertext: 'Y3Q=', iv: 'aXY=', pinned: 0, archived: 0, trashed_at: n.trashedAt, position: 0, version: 1, created_at: 1, updated_at: 1 })
   const run = (sql: string, a: unknown[]) => {
     if (sql.includes('FROM settings')) return { results: [] }
     // Earlier versions (worker/revisions.ts) aren't what these tests are about: none are kept.
     if (sql.includes('note_revisions') || sql.includes('storage_usage')) return { changes: 0, results: [], first: null }
     if (sql.startsWith('SELECT s.ciphertext')) {
-      const [id, now] = a as [string, number]
+      const [id] = a as [string]
+      const s = shares.find((x) => x.id === id)
+      const n = s && notes.find((x) => x.user === s.user && x.id === s.noteId && x.trashedAt === null)
+      return { first: s && n ? { ciphertext: s.ciphertext, iv: s.iv, expires_at: s.expiresAt, kdf: s.kdf ?? null } : null }
+    }
+    // Update link: the link, if it still works and its note isn't in the trash.
+    if (sql.startsWith('SELECT s.note_id FROM shares s')) {
+      const [user, id, now] = a as [string, string, number]
+      const s = shares.find((x) => x.user === user && x.id === id && (x.expiresAt === null || x.expiresAt > now))
+      const n = s && notes.find((x) => x.user === s.user && x.id === s.noteId && x.trashedAt === null)
+      return { first: s && n ? { note_id: s.noteId } : null }
+    }
+    if (sql.startsWith('UPDATE shares SET ciphertext')) {
+      const [ciphertext, iv, at, user, id] = a as [string, string, number, string, string]
+      const s = shares.find((x) => x.user === user && x.id === id)
+      if (!s) return { changes: 0 }
+      Object.assign(s, { ciphertext, iv, updatedAt: at })
+      return { changes: 1 }
+    }
+    // A picture of a link: only one it lists, while it works and its note isn't in the trash.
+    if (sql.startsWith('SELECT s.user_id FROM shares s')) {
+      const [id, fileId, now] = a as [string, string, number]
       const s = shares.find((x) => x.id === id && (x.expiresAt === null || x.expiresAt > now))
       const n = s && notes.find((x) => x.user === s.user && x.id === s.noteId && x.trashedAt === null)
-      return { first: s && n ? { ciphertext: s.ciphertext, iv: s.iv, expires_at: s.expiresAt } : null }
+      const listed = s && shareFiles.some((f) => f.shareId === id && f.fileId === fileId)
+      return { first: s && n && listed ? { user_id: s.user } : null }
+    }
+    if (sql.startsWith('DELETE FROM share_files WHERE share_id = ?')) {
+      const before = shareFiles.length
+      for (let i = shareFiles.length - 1; i >= 0; i--) if (shareFiles[i].shareId === a[0]) shareFiles.splice(i, 1)
+      return { changes: before - shareFiles.length }
+    }
+    if (sql.startsWith('DELETE FROM share_files WHERE share_id NOT IN')) {
+      const before = shareFiles.length
+      for (let i = shareFiles.length - 1; i >= 0; i--) if (!shares.some((x) => x.id === shareFiles[i].shareId)) shareFiles.splice(i, 1)
+      return { changes: before - shareFiles.length }
+    }
+    if (sql.startsWith('INSERT INTO share_files')) {
+      shareFiles.push({ shareId: a[0] as string, fileId: a[1] as string })
+      return { changes: 1 }
     }
     if (sql.startsWith('SELECT id, ciphertext') && sql.includes('FROM notes')) {
       const n = notes.find((x) => x.user === a[0] && x.id === a[1])
       return { first: n ? noteRow(n) : null }
     }
-    if (sql.startsWith('SELECT COUNT(*) AS n FROM shares')) return { first: { n: shares.filter((s) => s.user === a[0]).length } }
+    if (sql.startsWith('SELECT COUNT(*) AS n FROM shares'))
+      return { first: { n: shares.filter((s) => s.user === a[0] && (s.expiresAt === null || s.expiresAt > (a[1] as number))).length } }
+    if (sql.startsWith('SELECT id, note_id') && sql.endsWith('WHERE id = ?')) {
+      const s = shares.find((x) => x.id === a[0])
+      return { first: s ? columns(s) : null }
+    }
     if (sql.startsWith('SELECT id, note_id')) {
-      const results = shares
-        .filter((s) => s.user === a[0] && (s.expiresAt === null || s.expiresAt > (a[1] as number)))
-        .map((s) => ({ id: s.id, note_id: s.noteId, expires_at: s.expiresAt, created_at: s.createdAt }))
+      const results = shares.filter((s) => s.user === a[0] && (s.expiresAt === null || s.expiresAt > (a[1] as number))).map(columns)
       return { results }
     }
     if (sql.startsWith('INSERT INTO shares')) {
-      const [id, user, noteId, ciphertext, iv, expiresAt, createdAt] = a as [string, string, string, string, string, number | null, number]
+      const [id, user, noteId, ciphertext, iv, expiresAt, createdAt, ownerKey, kdf, ownerPassword] = a as [string, string, string, string, string, number | null, number, string | null, string | null, string | null]
       if (shares.some((s) => s.id === id)) return { changes: 0 }
-      shares.push({ id, user, noteId, ciphertext, iv, expiresAt, createdAt })
+      shares.push({ id, user, noteId, ciphertext, iv, expiresAt, createdAt, ownerKey, kdf, ownerPassword })
       return { changes: 1 }
     }
     if (sql.startsWith('DELETE FROM shares WHERE user_id = ? AND id = ?')) return { changes: remove((s) => s.user === a[0] && s.id === a[1]) }
@@ -78,13 +129,26 @@ function fakeDb() {
   return {
     notes,
     shares,
+    shareFiles,
     prepare: (sql: string) => stmt(sql.trim().replace(/\s+/g, ' ')),
     batch: (statements: ReturnType<typeof stmt>[]) => Promise.all(statements.map((x) => x.run())),
   }
 }
 
 type Db = ReturnType<typeof fakeDb>
-const devEnv = (db: Db) => ({ ACCESS_TEAM_DOMAIN: '', ACCESS_AUD: '', DEV_USER_EMAIL: ME, DB: db }) as never
+const devEnv = (db: Db, bucket?: ReturnType<typeof fakeBucket>) => ({ ACCESS_TEAM_DOMAIN: '', ACCESS_AUD: '', DEV_USER_EMAIL: ME, DB: db, ...(bucket && { ATTACHMENTS: bucket }) }) as never
+
+/** A tiny R2 stand-in holding stored files (`<user>/<id>`) with their wrapped key and encrypted header. */
+function fakeBucket() {
+  const objects = new Map<string, { body: Uint8Array; header: string; key: string }>()
+  const meta = (o: { body: Uint8Array; header: string; key: string }) => ({ size: o.body.length, customMetadata: { header: o.header, key: o.key } })
+  return {
+    objects,
+    put: (user: string, id: string, body: Uint8Array, header = 'aGVhZGVy') => void objects.set(`${user}/${id}`, { body, header, key: 'a2V5' }),
+    head: async (k: string) => (objects.has(k) ? meta(objects.get(k)!) : null),
+    get: async (k: string) => (objects.has(k) ? { ...meta(objects.get(k)!), body: new Blob([objects.get(k)!.body]).stream() } : null),
+  }
+}
 /** A deployment behind Access, called without an Access token. */
 const accessEnv = (db: Db) => ({ ACCESS_TEAM_DOMAIN: 'https://team.cloudflareaccess.com', ACCESS_AUD: 'aud', DB: db }) as never
 const call = (e: never, method: string, path: string, body?: unknown, host = 'localhost') =>
@@ -123,7 +187,7 @@ afterEach(() => {
 describe('share crypto', () => {
   it('round-trips a snapshot, and only with the right key and id', async () => {
     const { body, key } = await sealShare(note, 7)
-    expect(await openShare(body.id, key, body.ciphertext, body.iv)).toEqual({ title: 'Groceries', body: 'eggs\nmilk' })
+    expect(await openShare(body.id, key!, body.ciphertext, body.iv)).toMatchObject({ title: 'Groceries', body: 'eggs\nmilk' })
     const other = await sealShare(note, 7)
     await expect(openShare(body.id, other.key, body.ciphertext, body.iv)).rejects.toThrow()
     await expect(openShare(other.body.id, key, body.ciphertext, body.iv)).rejects.toThrow()
@@ -144,14 +208,14 @@ describe('share crypto', () => {
     // one call throws in V8 (Chrome, Edge, Android), so the encoding must work in chunks.
     const big = { id: NOTE_ID, title: 'Log', body: 'x'.repeat(380 * 1024) }
     const { body, key } = await sealShare(big, 7)
-    expect(await openShare(body.id, key, body.ciphertext, body.iv)).toEqual({ title: 'Log', body: big.body })
+    expect(await openShare(body.id, key!, body.ciphertext, body.iv)).toMatchObject({ title: 'Log', body: big.body })
   })
 
   it('still opens a link made in the old, longer format', async () => {
     const { body, key } = await sealOldShare()
     expect(body.id).toHaveLength(22)
     expect(key).toHaveLength(43)
-    expect(await openShare(body.id, key, body.ciphertext, body.iv)).toEqual({ title: 'Groceries', body: 'eggs\nmilk' })
+    expect(await openShare(body.id, key!, body.ciphertext, body.iv)).toMatchObject({ title: 'Groceries', body: 'eggs\nmilk' })
   })
 
   it('seals again under a new id when the id is taken', async () => {
@@ -189,13 +253,13 @@ describe('share routes', () => {
     expect(res.status).toBe(201)
     const info = (await res.json()) as ShareInfo
     expect(info).toMatchObject({ id: sealed.body.id, noteId: NOTE_ID })
-    expect(JSON.stringify(db.shares)).not.toContain(sealed.key)
+    expect(JSON.stringify(db.shares)).not.toContain(sealed.key!)
 
     const pub = await call(accessEnv(db), 'GET', `/api/share/${sealed.body.id}`, undefined, 'notes.example.com')
     expect(pub.status).toBe(200)
     const shared = (await pub.json()) as SharedNote
     expect(Object.keys(shared).sort()).toEqual(['ciphertext', 'expiresAt', 'iv'])
-    expect(await openShare(sealed.body.id, sealed.key, shared.ciphertext, shared.iv)).toEqual({ title: 'Groceries', body: 'eggs\nmilk' })
+    expect(await openShare(sealed.body.id, sealed.key!, shared.ciphertext, shared.iv)).toMatchObject({ title: 'Groceries', body: 'eggs\nmilk' })
 
     const list = (await (await call(devEnv(db), 'GET', '/api/shares')).json()) as ShareInfo[]
     expect(list.map((s) => s.id)).toEqual([sealed.body.id])
@@ -216,7 +280,7 @@ describe('share routes', () => {
     }
   })
 
-  it('returns 404 for revoked, expired, trashed-note and unknown links', async () => {
+  it('returns 404 for revoked, trashed-note and unknown links', async () => {
     const db = fakeDb()
     const pub = (id: string) => call(devEnv(db), 'GET', `/api/share/${id}`)
 
@@ -224,19 +288,43 @@ describe('share routes', () => {
     expect((await call(devEnv(db), 'DELETE', `/api/shares/${revoked.sealed.body.id}`)).status).toBe(204)
     expect((await pub(revoked.sealed.body.id)).status).toBe(404)
 
-    const expiring = await create(db, 1)
-    vi.useFakeTimers({ now: Date.now() + 25 * 3600_000, toFake: ['Date'] })
-    expect((await pub(expiring.sealed.body.id)).status).toBe(404)
-    await purgeShares(db as never)
-    expect(db.shares.some((s) => s.id === expiring.sealed.body.id)).toBe(false)
-    vi.useRealTimers()
-
     const trashed = await create(db, null)
     db.notes[0].trashedAt = Date.now()
     expect((await pub(trashed.sealed.body.id)).status).toBe(404)
 
     expect((await pub('A'.repeat(22))).status).toBe(404)
     expect((await pub('bad')).status).toBe(404)
+  })
+
+  it('answers 410 with the date for an expired link, keeps it 30 days for that, then 404', async () => {
+    const db = fakeDb()
+    const pub = (id: string) => call(devEnv(db), 'GET', `/api/share/${id}`)
+    const expiring = await create(db, 1)
+    const at = db.shares[0].expiresAt!
+    vi.useFakeTimers({ now: at + 3600_000, toFake: ['Date'] })
+    const res = await pub(expiring.sealed.body.id)
+    expect(res.status).toBe(410)
+    const body = (await res.json()) as Record<string, unknown>
+    expect(body).toEqual({ error: 'expired', expiresAt: at })
+    // No ciphertext for an expired link, and it isn't counted as a view or listed for its owner.
+    expect(JSON.stringify(body)).not.toContain(db.shares[0].ciphertext)
+    expect(((await (await call(devEnv(db), 'GET', '/api/shares')).json()) as unknown[]).length).toBe(0)
+    await purgeShares(db as never)
+    expect(db.shares).toHaveLength(1)
+    vi.setSystemTime(at + 31 * 24 * 3600_000)
+    await purgeShares(db as never)
+    expect(db.shares).toHaveLength(0)
+    expect((await pub(expiring.sealed.body.id)).status).toBe(404)
+  })
+
+  it('doesn’t count expired links against the limit', async () => {
+    const db = fakeDb()
+    for (let i = 0; i < 3; i++) await create(db, 1)
+    vi.useFakeTimers({ now: Date.now() + 2 * 24 * 3600_000, toFake: ['Date'] })
+    const res = await call(devEnv(db), 'GET', '/api/shares')
+    expect(((await res.json()) as unknown[]).length).toBe(0)
+    const count = await db.prepare('SELECT COUNT(*) AS n FROM shares WHERE user_id = ? AND (expires_at IS NULL OR expires_at > ?)').bind(ME, Date.now()).first()
+    expect(count).toEqual({ n: 0 })
   })
 
   it('revokes a note’s links when it is deleted, and refuses links to trashed notes', async () => {
@@ -255,7 +343,7 @@ describe('share routes', () => {
     const pub = await call(accessEnv(db), 'GET', `/api/share/${old.body.id}`, undefined, 'notes.example.com')
     expect(pub.status).toBe(200)
     const shared = (await pub.json()) as SharedNote
-    expect(await openShare(old.body.id, old.key, shared.ciphertext, shared.iv)).toEqual({ title: 'Groceries', body: 'eggs\nmilk' })
+    expect(await openShare(old.body.id, old.key, shared.ciphertext, shared.iv)).toMatchObject({ title: 'Groceries', body: 'eggs\nmilk' })
   })
 
   it('never replaces a link whose id is taken', async () => {
@@ -290,12 +378,12 @@ describe('share routes', () => {
 
   it('accepts both link formats in the share page script', async () => {
     const html = await (await call(accessEnv(fakeDb()), 'GET', `/s/${'A'.repeat(11)}`, undefined, 'notes.example.com')).text()
-    const [idRe, keyRe] = [...html.matchAll(/if \(!\/(\^.+?\$)\/\.test\((id|key)\)\)/g)].map((m) => new RegExp(m[1]))
+    const [idRe, keyRe] = [...html.matchAll(/if \(!\/(\^.+?\$)\/\.test\((id|frag)\)\)/g)].map((m) => new RegExp(m[1]))
     const fresh = await sealShare(note, 7)
     const old = await sealOldShare()
     for (const s of [fresh, old]) {
       expect(idRe.test(s.body.id)).toBe(true)
-      expect(keyRe.test(s.key)).toBe(true)
+      expect(keyRe.test(s.key!)).toBe(true)
     }
     expect(idRe.test('A'.repeat(12))).toBe(false)
     expect(keyRe.test('A'.repeat(23))).toBe(false)
@@ -314,6 +402,17 @@ describe('share routes', () => {
     const html = await res.text()
     expect(html).toContain('textContent')
     expect(html).not.toContain('innerHTML')
+  })
+
+  it('tells an expired link from a revoked one, with the date, in every language', async () => {
+    const html = await (await call(accessEnv(fakeDb()), 'GET', `/s/${'A'.repeat(22)}`, undefined, 'notes.example.com')).text()
+    expect(html).toContain('res.status === 410')
+    const strings = JSON.parse(/const S = (\{.*?\});\n/s.exec(html)![1]) as Record<string, { expired: string; gone: string }>
+    expect(Object.keys(strings).sort()).toEqual(['de', 'en', 'es', 'fr', 'pt', 'vi'])
+    for (const [lang, t] of Object.entries(strings)) {
+      expect(t.expired, lang).toContain('{date}')
+      expect(t.gone, lang).not.toBe(t.expired)
+    }
   })
 })
 
@@ -381,5 +480,204 @@ describe('the shared note page shows Markdown formatted', () => {
       expect(res.status).toBe(404)
       expect(await res.text()).not.toContain('<!doctype html>')
     }
+  })
+})
+
+describe('share link additions (docs/PLAN.md section 19)', () => {
+  const ITER = 100_000 // the server's lowest: keeps the tests quick
+  const dekOf = () => crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+  const FILE = '0b0e5a3e-1c1d-4f6e-9a7b-2c3d4e5f6a7b'
+  const OTHER = '1b0e5a3e-1c1d-4f6e-9a7b-2c3d4e5f6a7b'
+  const fileKey = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
+  const pub = (db: Db, path: string, bucket?: ReturnType<typeof fakeBucket>) => call(devEnv(db, bucket), 'GET', path)
+
+  describe('c. a password on note links', () => {
+    it('carries no key; the right password opens it, any other yields nothing', async () => {
+      const db = fakeDb()
+      const dek = await dekOf()
+      const sealed = await sealShare(note, 7, dek, { password: 'correct horse battery', iterations: ITER })
+      expect(sealed.key).toBeUndefined()
+      expect(sealed.body.ownerKey).toBeUndefined()
+      expect(shareUrl(sealed.body.id, sealed.key, 'https://share.example.com')).toBe(`https://share.example.com/s/${sealed.body.id}`)
+      expect((await call(devEnv(db), 'POST', '/api/shares', sealed.body)).status).toBe(201)
+      expect(JSON.stringify(db.shares)).not.toContain('correct horse')
+
+      const res = await pub(db, `/api/share/${sealed.body.id}`)
+      const shared = (await res.json()) as SharedNote
+      expect(shared.kdf).toEqual(sealed.body.kdf)
+      await expect(openShareWith(sealed.body.id, { password: 'wrong', kdf: shared.kdf! }, shared.ciphertext, shared.iv)).rejects.toThrow()
+      await expect(openShareWith(sealed.body.id, { password: '', kdf: shared.kdf! }, shared.ciphertext, shared.iv)).rejects.toThrow()
+      expect(await openShareWith(sealed.body.id, { password: 'correct horse battery', kdf: shared.kdf! }, shared.ciphertext, shared.iv)).toMatchObject({
+        title: 'Groceries',
+        body: 'eggs\nmilk',
+      })
+    })
+
+    it('refuses weak settings, and a password link that also sends a key', async () => {
+      const db = fakeDb()
+      const sealed = await sealShare(note, 7, undefined, { password: 'pw', iterations: ITER })
+      for (const kdf of [{ ...sealed.body.kdf!, iterations: 1000 }, { ...sealed.body.kdf!, name: 'MD5' }, { ...sealed.body.kdf!, salt: '***' }])
+        expect((await call(devEnv(db), 'POST', '/api/shares', { ...sealed.body, kdf })).status).toBe(400)
+      expect((await call(devEnv(db), 'POST', '/api/shares', { ...sealed.body, ownerKey: 'a2V5' })).status).toBe(400)
+    })
+
+    it('the page asks for the password and makes the key the same way', async () => {
+      const html = await (await call(accessEnv(fakeDb()), 'GET', `/s/${'A'.repeat(11)}`, undefined, 'notes.example.com')).text()
+      expect(html).toContain('<input id="pwi" type="password"')
+      expect(html).toContain("name: 'PBKDF2', hash: 'SHA-256'")
+      expect(html).toContain(".normalize('NFKC')")
+      // A settings change can't make the page hang: rounds outside the server's range are refused.
+      expect(html).toContain('kdf.iterations > 10000000')
+    })
+  })
+
+  describe('b. copy link and password', () => {
+    it('the owner keeps the password sealed under the data key, and reads it back', async () => {
+      const db = fakeDb()
+      const dek = await dekOf()
+      const sealed = await sealShare(note, 7, dek, { password: 'tiramisu for six', iterations: ITER })
+      await call(devEnv(db), 'POST', '/api/shares', sealed.body)
+      const [info] = (await (await call(devEnv(db), 'GET', '/api/shares')).json()) as ShareInfo[]
+      expect(info.ownerPassword).toBeTruthy()
+      expect(info.kdf).toEqual(sealed.body.kdf)
+      expect(await ownerSecret(dek, info)).toEqual({ password: 'tiramisu for six', kdf: sealed.body.kdf })
+      // Another key opens nothing.
+      await expect(ownerSecret(await dekOf(), info)).rejects.toThrow()
+    })
+  })
+
+  describe('f. shared on, and Update link', () => {
+    it('the snapshot says when it was taken', async () => {
+      const sealed = await sealShare(note, 7, undefined, { now: 1_700_000_000_000 })
+      expect(await openShare(sealed.body.id, sealed.key!, sealed.body.ciphertext, sealed.body.iv)).toEqual({ title: 'Groceries', body: 'eggs\nmilk', sharedAt: 1_700_000_000_000 })
+    })
+
+    it('an updated link opens at the old address with the old key, showing the note as it is now', async () => {
+      const db = fakeDb()
+      const dek = await dekOf()
+      const sealed = await sealShare(note, 7, dek, { now: 1 })
+      await call(devEnv(db), 'POST', '/api/shares', sealed.body)
+      const [info] = (await (await call(devEnv(db), 'GET', '/api/shares')).json()) as ShareInfo[]
+      vi.spyOn(api, 'replaceShare').mockImplementation(async (id, body) => (await call(devEnv(db), 'PUT', `/api/shares/${id}`, body)).json() as never)
+      const updated = await updateShareLink(dek, info, { title: 'Groceries', body: 'eggs\nmilk\nbread' }, { now: 2 })
+      expect(updated).toMatchObject({ id: info.id, updatedAt: expect.any(Number) })
+      const shared = (await (await pub(db, `/api/share/${info.id}`)).json()) as SharedNote
+      expect(await openShare(info.id, sealed.key!, shared.ciphertext, shared.iv)).toEqual({ title: 'Groceries', body: 'eggs\nmilk\nbread', sharedAt: 2 })
+    })
+
+    it('updates a password link with the kept password, and refuses links that can’t be', async () => {
+      const db = fakeDb()
+      const dek = await dekOf()
+      const sealed = await sealShare(note, 7, dek, { password: 'pw for update', iterations: ITER })
+      await call(devEnv(db), 'POST', '/api/shares', sealed.body)
+      const [info] = (await (await call(devEnv(db), 'GET', '/api/shares')).json()) as ShareInfo[]
+      vi.spyOn(api, 'replaceShare').mockImplementation(async (id, body) => (await call(devEnv(db), 'PUT', `/api/shares/${id}`, body)).json() as never)
+      await updateShareLink(dek, info, { title: 'New', body: 'text' })
+      const shared = (await (await pub(db, `/api/share/${info.id}`)).json()) as SharedNote
+      expect(await openShareWith(info.id, { password: 'pw for update', kdf: shared.kdf! }, shared.ciphertext, shared.iv)).toMatchObject({ title: 'New', body: 'text' })
+      // An older link with no owner copy can't be updated.
+      expect(await updateShareLink(dek, { id: info.id }, note)).toBeNull()
+    })
+
+    it('the server replaces a snapshot only for a link that works, of a note not in the trash', async () => {
+      const db = fakeDb()
+      const sealed = await sealShare(note, 1)
+      await call(devEnv(db), 'POST', '/api/shares', sealed.body)
+      const body = { ciphertext: sealed.body.ciphertext, iv: sealed.body.iv }
+      expect((await call(devEnv(db), 'PUT', `/api/shares/${sealed.body.id}`, body)).status).toBe(200)
+      expect((await call(devEnv(db), 'PUT', `/api/shares/${sealed.body.id}`, { ...body, iv: '!!' })).status).toBe(400)
+      expect((await call(devEnv(db), 'PUT', `/api/shares/${'B'.repeat(11)}`, body)).status).toBe(404)
+      db.notes[0].trashedAt = Date.now()
+      expect((await call(devEnv(db), 'PUT', `/api/shares/${sealed.body.id}`, body)).status).toBe(404)
+      db.notes[0].trashedAt = null
+      vi.useFakeTimers({ now: Date.now() + 2 * 24 * 3600_000, toFake: ['Date'] })
+      expect((await call(devEnv(db), 'PUT', `/api/shares/${sealed.body.id}`, body)).status).toBe(404)
+    })
+  })
+
+  describe('g. pictures in shared notes', () => {
+    const withPicture = { id: NOTE_ID, title: 'Trip', body: `![view](/api/files/${FILE}#w=4&h=3)` }
+
+    it('lists the pictures, keeps their keys inside the snapshot, and the server learns only their ids', async () => {
+      const db = fakeDb()
+      const bucket = fakeBucket()
+      bucket.put(ME, FILE, new Uint8Array([1, 2, 3]))
+      const sealed = await sealShare(withPicture, 7, undefined, { files: { [FILE]: fileKey } })
+      expect(sealed.body.files).toEqual([FILE])
+      expect(JSON.stringify(sealed.body)).not.toContain(fileKey)
+      expect((await call(devEnv(db, bucket), 'POST', '/api/shares', sealed.body)).status).toBe(201)
+      expect(db.shareFiles).toEqual([{ shareId: sealed.body.id, fileId: FILE }])
+      expect((await openShare(sealed.body.id, sealed.key!, sealed.body.ciphertext, sealed.body.iv)).files).toEqual({ [FILE]: fileKey })
+    })
+
+    it('serves a picture only for a live link that lists it', async () => {
+      const db = fakeDb()
+      const bucket = fakeBucket()
+      bucket.put(ME, FILE, new Uint8Array([1, 2, 3]))
+      bucket.put(ME, OTHER, new Uint8Array([4, 5, 6]))
+      const sealed = await sealShare(withPicture, 1, undefined, { files: { [FILE]: fileKey } })
+      await call(devEnv(db, bucket), 'POST', '/api/shares', sealed.body)
+      const get = (f: string, id = sealed.body.id) => pub(db, `/api/share/${id}/files/${f}`, bucket)
+
+      const ok = await get(FILE)
+      expect(ok.status).toBe(200)
+      expect(ok.headers.get('X-File-Header')).toBe('aGVhZGVy')
+      expect(ok.headers.get('Cache-Control')).toBe('no-store')
+      expect([...new Uint8Array(await ok.arrayBuffer())]).toEqual([1, 2, 3])
+      // Not listed, though stored and the same owner's.
+      expect((await get(OTHER)).status).toBe(404)
+      // Not a file id at all, or another link.
+      expect((await get('not-a-file')).status).toBe(404)
+      expect((await get(FILE, 'C'.repeat(11))).status).toBe(404)
+      // The note in the trash: at once.
+      db.notes[0].trashedAt = Date.now()
+      expect((await get(FILE)).status).toBe(404)
+      db.notes[0].trashedAt = null
+      // Past its date.
+      vi.useFakeTimers({ now: Date.now() + 2 * 24 * 3600_000, toFake: ['Date'] })
+      expect((await get(FILE)).status).toBe(404)
+      vi.useRealTimers()
+      // Revoked.
+      expect((await get(FILE)).status).toBe(200)
+      await call(devEnv(db, bucket), 'DELETE', `/api/shares/${sealed.body.id}`)
+      expect((await get(FILE)).status).toBe(404)
+      expect(db.shareFiles).toEqual([])
+    })
+
+    it('is reached on the share host, and only there for that path', async () => {
+      const db = fakeDb()
+      const bucket = fakeBucket()
+      bucket.put(ME, FILE, new Uint8Array([7]))
+      const sealed = await sealShare(withPicture, 7, undefined, { files: { [FILE]: fileKey } })
+      await call(devEnv(db, bucket), 'POST', '/api/shares', sealed.body)
+      const env = { ...(devEnv(db, bucket) as object), SHARE_HOST: 'share.example.com' } as never
+      expect((await call(env, 'GET', `/api/share/${sealed.body.id}/files/${FILE}`, undefined, 'share.example.com')).status).toBe(200)
+      expect((await call(env, 'GET', `/api/share/${sealed.body.id}/files/${FILE}/x`, undefined, 'share.example.com')).status).toBe(404)
+    })
+
+    it('refuses pictures that aren’t stored files of this person, too many, or repeated', async () => {
+      const db = fakeDb()
+      const bucket = fakeBucket()
+      bucket.put('someone@else.com', FILE, new Uint8Array([1]))
+      const post = (files: unknown) => sealShare(withPicture, 7).then((s) => call(devEnv(db, bucket), 'POST', '/api/shares', { ...s.body, files }))
+      expect((await post([FILE])).status).toBe(400)
+      bucket.put(ME, FILE, new Uint8Array([1]))
+      expect((await post([FILE, FILE])).status).toBe(400)
+      expect((await post(['../etc'])).status).toBe(400)
+      expect((await post(Array.from({ length: 31 }, (_, i) => `${String(i).padStart(8, '0')}-1c1d-4f6e-9a7b-2c3d4e5f6a7b`))).status).toBe(400)
+      expect((await post([FILE])).status).toBe(201)
+      // No storage set up: no pictures.
+      expect((await sealShare(withPicture, 7).then((s) => call(devEnv(db), 'POST', '/api/shares', { ...s.body, files: [FILE] }))).status).toBe(400)
+    })
+
+    it('the page allows pictures from blob: addresses only, and decrypts them itself', async () => {
+      const res = await call(accessEnv(fakeDb()), 'GET', `/s/${'A'.repeat(11)}`, undefined, 'notes.example.com')
+      const csp = res.headers.get('Content-Security-Policy') ?? ''
+      expect(csp).toContain('img-src blob:')
+      expect(csp).not.toMatch(/img-src[^;]*(https?:|data:|\*)/)
+      const html = await res.text()
+      expect(html).toContain("'/api/share/' + id + '/files/' + fid")
+      expect(html).toContain("'file:' + fid + ':header'")
+    })
   })
 })

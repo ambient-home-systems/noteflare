@@ -8,10 +8,13 @@
  *   is ever parsed as HTML (no innerHTML), so HTML in a note shows as text.
  * - The elements made are a fixed set (ALLOWED_TAGS), and the only attributes are a link's href,
  *   rel and target, plus `start` on a numbered list, a class name, and on the Contents list's
- *   buttons `type` and `data-h` (a number the renderer made).
+ *   buttons `type` and `data-h` (a number the renderer made), and on a shared picture's placeholder
+ *   `data-file` (a file id checked against its pattern and against the link's own list).
  * - Links work only for http(s) and mailto, and open in a new tab with rel="noopener noreferrer nofollow".
- * - Pictures are never loaded (the page allows none, and a note's own are encrypted): each shows as
- *   "Image not shared", and a line at the end says how many were left out.
+ * - Pictures are never loaded by the renderer. One the link shares (docs/PLAN.md section 19g) becomes
+ *   a placeholder that names its file; the page's own script fetches that file's ciphertext,
+ *   decrypts it with the key inside the snapshot and shows it from a blob: address. Any other shows
+ *   as "Image not shared", and a line at the end says how many were left out.
  *
  * Supported: headings 1–3, paragraphs and line breaks, bullet and numbered lists (one level of
  * nesting), task items as ☐/☑, bold, italic, strikethrough, inline code, fenced code, block quotes,
@@ -43,6 +46,16 @@ export interface ShareLabels {
   imagesMany: string
   /** The name of the list of contents; without it no list is made: a page from before the list existed. */
   contents?: string
+  /** File ids of the pictures this link shares (19g); a picture of one of them gets a placeholder the page fills. */
+  shared?: readonly string[]
+  /** What a shared picture's placeholder says while it loads. */
+  loading?: string
+}
+
+/** An attachment's id from its address (`/api/files/<id>#…` or `/api/blobs/<id>`), lowercase, or null. */
+export function pictureId(src: string): string | null {
+  const m = /^\/api\/(?:files|blobs)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:#.*)?$/i.exec(src)
+  return m ? m[1].toLowerCase() : null
 }
 export const ENGLISH_LABELS: ShareLabels = {
   image: 'Image not shared',
@@ -77,6 +90,7 @@ const MIN_HEADINGS = 3
 
 export function renderMarkdown(source: string, doc: MiniDocument, labels: ShareLabels = ENGLISH_LABELS): MiniNode {
   let images = 0
+  const shared = new Set((labels.shared ?? []).map((id) => id.toLowerCase()))
   /** The top-level headings, in order: `n` is each one's place among them, empty ones included. */
   const headings: { level: number; n: number; text: string }[] = []
   const el = (tag: (typeof ALLOWED_TAGS)[number], className?: string) => {
@@ -120,15 +134,23 @@ export function renderMarkdown(source: string, doc: MiniDocument, labels: ShareL
           continue
         }
       }
-      // ![alt](src): never loaded.
+      // ![alt](src): never loaded here. A picture the link shares gets a placeholder the page fills.
       if (c === '!' && s[i + 1] === '[') {
         const m = /^!\[([^\]\n]*)\]\(([^)\s]*)(?:\s+"[^"]*")?\)/.exec(s.slice(i))
         if (m) {
           flush()
-          images++
-          const span = el('span', 'img')
-          span.textContent = labels.image
-          parent.appendChild(span)
+          const id = pictureId(m[2])
+          if (id && shared.has(id) && !/[?&#]video=1/.test(m[2])) {
+            const span = el('span', 'img pic')
+            span.setAttribute('data-file', id)
+            span.textContent = m[1] || labels.loading || labels.image
+            parent.appendChild(span)
+          } else {
+            images++
+            const span = el('span', 'img')
+            span.textContent = labels.image
+            parent.appendChild(span)
+          }
           i += m[0].length
           continue
         }

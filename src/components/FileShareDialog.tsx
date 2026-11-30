@@ -8,7 +8,8 @@ import { Segmented } from '@/components/ui/segmented'
 import { Textarea } from '@/components/ui/textarea'
 import { api, ApiError } from '@/lib/api'
 import { confirmRevokeLink } from './ConfirmDialog'
-import { createFileShareLink } from '@/lib/fileShare'
+import { createFileShareLink, fileShareUrl, openOwnerKey, openOwnerPassword } from '@/lib/fileShare'
+import { LinkTools } from './LinkTools'
 import { shareOrigin } from '@/lib/share'
 import { shortDate } from '@/lib/time'
 import { useVault } from '@/lib/vault'
@@ -72,9 +73,34 @@ export function FileShareDialog({ file, onOpenChange }: { file: ShareableFile | 
   const [count, setCount] = useState('3')
   const [password, setPassword] = useState('')
   const [message, setMessage] = useState('')
-  const [made, setMade] = useState<{ url: string; password: boolean } | null>(null)
+  const [made, setMade] = useState<{ url: string; password?: string } | null>(null)
   const [links, setLinks] = useState<FileShareInfo[]>([])
+  /** Each link's address and, for a password link, its password: from the owner's copies (docs/PLAN.md section 19b). */
+  const [opened, setOpened] = useState<Record<string, { url: string; password?: string }>>({})
   const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (!dek || !links.length) return
+    let live = true
+    const origin = shareOrigin()
+    void Promise.all(
+      links.map(async (s) => {
+        try {
+          if (s.password) {
+            const password = s.ownerPassword ? await openOwnerPassword(dek, s.id, s.ownerPassword) : undefined
+            return [s.id, { url: fileShareUrl(origin, s.id), password }] as const
+          }
+          if (!s.ownerKey) return null
+          return [s.id, { url: fileShareUrl(origin, s.id, await openOwnerKey(dek, s.id, s.ownerKey)) }] as const
+        } catch {
+          return null
+        }
+      }),
+    ).then((all) => live && setOpened(Object.fromEntries(all.filter((x) => x !== null))))
+    return () => {
+      live = false
+    }
+  }, [dek, links])
 
   useEffect(() => {
     if (!file) return
@@ -107,7 +133,7 @@ export function FileShareDialog({ file, onOpenChange }: { file: ShareableFile | 
         password: password || undefined,
         message: message || undefined,
       })
-      setMade({ url: res.url, password: !!password })
+      setMade({ url: res.url, ...(password && { password }) })
       setLinks((l) => [res.info, ...l])
       await copy(res.url, t('share.copied'))
     } catch (err) {
@@ -214,6 +240,7 @@ export function FileShareDialog({ file, onOpenChange }: { file: ShareableFile | 
               <Button variant="outline" size="icon" aria-label={t('share.copy')} title={t('share.copy')} onClick={() => void copy(made.url, t('share.copied'))}>
                 <Copy />
               </Button>
+              <LinkTools url={made.url} password={made.password} name={file?.name} />
             </div>
             {made.password && <p className="text-xs text-muted-foreground">{t('fs.sendPassword')}</p>}
           </div>
@@ -239,6 +266,7 @@ export function FileShareDialog({ file, onOpenChange }: { file: ShareableFile | 
                     </p>
                     <p>{s.expiresAt ? t('share.expiresOn', { date: shortDate(s.expiresAt) }) : t('share.noExpiry')}</p>
                   </div>
+                  {opened[s.id] && <LinkTools url={opened[s.id].url} password={opened[s.id].password} name={file?.name} />}
                   <Button variant="ghost" size="icon" aria-label={t('share.revoke')} title={t('share.revoke')} onClick={() => void revoke(s.id)}>
                     <Trash2 />
                   </Button>
