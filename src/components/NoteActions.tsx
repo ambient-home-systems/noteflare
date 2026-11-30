@@ -57,6 +57,8 @@ interface Props {
   onSaveTemplate?: () => void
   /** The editor: print, download or copy the note (docs/PLAN.md section 18). */
   onExport?: (kind: ExportKind) => void
+  /** The editor: Print and export was opened, so printing can get ready before the tap that prints. */
+  onExportPanel?: () => void
 }
 
 /** What Print and export offers. */
@@ -92,7 +94,7 @@ export function PinButton({ note, onChange }: Pick<Props, 'note' | 'onChange'>) 
   )
 }
 
-export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant = 'card', onInsertTable, categories, onCreateCategory, onCopyText, saved, onFind, onSaveTemplate, onExport }: Props) {
+export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant = 'card', onInsertTable, categories, onCreateCategory, onCopyText, saved, onFind, onSaveTemplate, onExport, onExportPanel }: Props) {
   const { t } = useI18n()
   const [sharing, setSharing] = useState(false)
   const [history, setHistory] = useState(false)
@@ -177,6 +179,7 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
           onFind={onFind}
           onSaveTemplate={isNote(note) ? onSaveTemplate : undefined}
           onExport={isNote(note) ? onExport : undefined}
+          onExportPanel={onExportPanel}
         />
         {share}
         {revisions && hasHistory && (
@@ -382,7 +385,9 @@ function EditorMore({
   onFind,
   onSaveTemplate,
   onExport,
+  onExportPanel,
 }: Omit<SecondaryProps, 'readOnly'> & {
+  onExportPanel?: () => void
   /** Print, Download and Copy as. */
   onExport?: (kind: ExportKind) => void
   /** Opens Find in note. */
@@ -575,7 +580,12 @@ function EditorMore({
               </DropdownMenuItem>
             )}
             {has('export') && onExport && (
-              <DropdownMenuItem onSelect={go('export')}>
+              <DropdownMenuItem
+                onSelect={(e) => {
+                  onExportPanel?.()
+                  go('export')(e)
+                }}
+              >
                 <Download /> <span className="flex-1">{t('exp.menu')}</span>
                 <ChevronRight className="text-muted-foreground" />
               </DropdownMenuItem>

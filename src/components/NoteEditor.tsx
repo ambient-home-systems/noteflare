@@ -1,6 +1,6 @@
 import { useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { Bold, Camera, Code, CloudUpload, FileText, Globe, Heading2, Italic, LayoutTemplate, Link2, List, ListChecks, ListOrdered, Paperclip, Quote, TableOfContents } from 'lucide-react'
+import { Bold, Camera, Code, CloudUpload, FileText, Globe, Heading2, Italic, LayoutTemplate, Printer, Link2, List, ListChecks, ListOrdered, Paperclip, Quote, TableOfContents } from 'lucide-react'
 import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -31,7 +31,7 @@ import { CategoryIcon } from './CategoryIcon'
 import { categoryPath, type Categories } from '@/lib/categories'
 import { loadAssets, noteFileName, noteHtml, noteMarkdown, noteMarkdownFile, noteNeeds, webPage } from '@/lib/exportNote'
 import { downloadFile } from '@/lib/exportNotes'
-import { printNote } from '@/lib/printNote'
+import { discardPrint, preparePrint, printNeedsGesture, printNote, printPrepared } from '@/lib/printNote'
 import { ImagePlaceholder } from './ImagePlaceholder'
 import { AttachmentStrip } from './AttachmentStrip'
 import { caretPosition, LiveCarets, personColor } from './LiveCarets'
@@ -536,13 +536,63 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
    * Print, Download and Copy as (docs/PLAN.md section 18), from what's in the editor now. Viewers too,
    * and Protected notes while Protected is open: they can already read them.
    */
+  const printWords = () => ({ picture: t('exp.picture'), diagram: t('diagram.name') })
+  /** Print and export opened: on WebKit, draw the note for printing now, so the tap on Print can print at once. */
+  const getPrintReady = () => {
+    const note = draftRef.current
+    if (note && printNeedsGesture()) void preparePrint(note, attachments?.dek ?? null, printWords()).catch(() => {})
+  }
+  /**
+   * Print. WebKit (every browser on iPhone and iPad, and Safari) ignores print() unless it's called
+   * during the tap, so there it prints the note drawn ahead, or, when that isn't ready (or the text
+   * changed), draws it and offers a Print button whose tap prints.
+   */
+  const printNow = (note: Note, told: (missing: number, leftOut: number) => string | undefined) => {
+    const dek = attachments?.dek ?? null
+    if (!printNeedsGesture()) {
+      const id = toast.loading(t('exp.preparing'))
+      return void printNote(note, dek, printWords())
+        .then((r) => {
+          const said = told(r.missing, r.leftOut)
+          if (said) toast(said)
+        })
+        .catch(() => toast.error(t('exp.failed')))
+        .finally(() => toast.dismiss(id))
+    }
+    // Synchronously, in the tap: print what's ready.
+    if (printPrepared(note)) return
+    // Not ready: draw it, then ask once more. That tap prints. (A dialog, not a toast: on a phone the
+    // editor covers the toasts.)
+    const id = toast.loading(t('exp.preparing'))
+    preparePrint(note, dek, printWords()).then(
+      (ready) => {
+        toast.dismiss(id)
+        setPrintAsk({ note, said: told(ready.missing, ready.leftOut) })
+      },
+      () => toast.error(t('exp.failed'), { id }),
+    )
+  }
+  /** The note drawn for printing after a tap that came too early: the next tap on Print prints it. */
+  const [printAsk, setPrintAsk] = useState<{ note: Note; said?: string } | null>(null)
+  const printButton = useRef<HTMLButtonElement>(null)
+  // The note drawn for printing goes with the note: closing it, switching to another, NoteFlare locking.
+  useEffect(
+    () => () => {
+      discardPrint()
+      setPrintAsk(null)
+    },
+    [draftId],
+  )
+
   const runExport = async (kind: ExportKind) => {
     const note = draftRef.current
     if (!note) return
     const dek = attachments?.dek ?? null
-    const words = { picture: t('exp.picture'), diagram: t('diagram.name') }
+    const words = printWords()
     const told = (missing: number, leftOut: number) =>
       [missing && t('exp.missing', { n: missing }), leftOut && t('exp.leftOutCount', { n: leftOut })].filter(Boolean).join(' · ') || undefined
+    // Before any await: on WebKit the print must happen within this tap.
+    if (kind === 'print') return printNow(note, told)
     try {
       if (kind === 'copyMarkdown') {
         await navigator.clipboard.writeText(noteMarkdown(note))
@@ -556,17 +606,6 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([noteMarkdown(note)], { type: 'text/plain' }) }),
         ])
         return void toast(t('exp.copied'), { description: pictures ? t('exp.noPictures', { n: pictures }) : undefined })
-      }
-      if (kind === 'print') {
-        const id = toast.loading(t('exp.preparing'))
-        try {
-          const r = await printNote(note, dek, words)
-          const said = told(r.missing, r.leftOut)
-          if (said) toast(said)
-        } finally {
-          toast.dismiss(id)
-        }
-        return
       }
       if (kind === 'markdown') {
         const f = await noteMarkdownFile(note, dek, categoryPath(note.category, categories))
@@ -1331,6 +1370,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
             saved={draft.version > 0 || (current?.version ?? 0) > 0}
             onSaveTemplate={onSaveTemplate && !isEmptyNote(draft) ? () => onSaveTemplate(draft) : undefined}
             onExport={isEmptyNote(draft) ? undefined : (kind) => void runExport(kind)}
+            onExportPanel={getPrintReady}
           />
           {/* How to start editing, said where you look for the buttons (not in a tooltip). Phones have no room. */}
           {preview && !locked && (
@@ -1341,6 +1381,36 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
             {t('common.close')}
           </Button>
         </div>
+
+        {/* WebKit: the note is drawn for printing; this tap is the one that may print. */}
+        <Dialog open={!!printAsk} onOpenChange={(o) => !o && setPrintAsk(null)}>
+          <DialogContent
+            className="max-w-sm gap-3"
+            onKeyDown={(e) => e.stopPropagation()}
+            onOpenAutoFocus={(e) => {
+              e.preventDefault()
+              printButton.current?.focus()
+            }}
+          >
+            <DialogTitle>{t('exp.readyToPrint')}</DialogTitle>
+            <DialogDescription>{printAsk?.said ?? t('exp.readyToPrintBody')}</DialogDescription>
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setPrintAsk(null)}>
+                {t('common.cancel')}
+              </Button>
+              <Button
+                ref={printButton}
+                onClick={() => {
+                  // print() first, in this tap; then the dialog goes (it's hidden on paper either way).
+                  if (printAsk) printPrepared(printAsk.note)
+                  setPrintAsk(null)
+                }}
+              >
+                <Printer /> {t('exp.printNow')}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
 
         {/* Contents below 1024px: a sheet from the bottom on phones, a small dialog on tablets. */}
         <Dialog open={sheet} onOpenChange={setOutlineSheet}>

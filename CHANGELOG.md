@@ -159,6 +159,7 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- Print did nothing on iPhone and iPad (and in Safari): those browsers only print during the tap that asks for it, and the note was still being drawn. Opening **Print and export** now gets the note ready, so **Print…** prints at once; if it isn't ready yet, a **Ready to print** dialog appears and its **Print** button prints.
 - A note whose text starts with a line of `---` and has another `---` further down showed nothing of what was between them, when reading and on its card (the text was still there when editing). A leading `---` is a rule now, like any other, and Contents lists the headings under it. Importing a Markdown file that opens with a rule no longer drops the text up to the next rule as front matter: only lines that read as YAML (`title: …`) are.
 - A note too large to save showed "will retry on your next edit" while the editor said to shorten it, and couldn't be moved to the trash. There's no toast now, and trashing it works (a saved note's last saved text goes to the trash), clearing the banner.
 - The unlock animation does less: 12 cards at most, shorter ciphertext, no glow, and none on devices with little memory or four cores or fewer.

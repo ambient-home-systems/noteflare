@@ -1003,7 +1003,8 @@ The plan as written:
 5. **Copy with formatting** puts the HTML (formulas and diagrams as written) and the Markdown as plain text on the clipboard; the toast says how many pictures were left out. **Copy as Markdown** is the title as a `#` heading, then the text.
 6. **The export code is in the notebook's file**, not loaded on demand: a clipboard write has to start within the click that asked for it. Formulas, diagrams and the highlighter are still fetched only when a note needs them.
 7. **The page title stays the app's own** ("Notes · NoteFlare"), not "NoteFlare" exactly: what matters is that the note's title never goes in it.
-8. **Download for several notes** writes their links to each other as links between their files, as the full export does, and leaves files over 100 MB (500 MB in all) out, as it does.
+8. **On iPhone, iPad and Safari, printing is drawn ahead** (fixed after release: there Print did nothing). WebKit ignores `print()` unless it's called during the tap that asked for it, and drawing the note (pictures decrypted, formulas and diagrams loaded) takes a moment. So opening **Print and export** draws the note for printing, and the tap on **Print…** prints it at once; when it isn't ready (Ctrl/⌘+P straight away, or the text changed since), the note is drawn and a small **Ready to print** dialog's **Print** button prints it (a dialog, not a toast: on a phone the editor covers the toasts). The drawn copy goes when the note closes. Chromium and Firefox print after the drawing, as before.
+9. **Download for several notes** writes their links to each other as links between their files, as the full export does, and leaves files over 100 MB (500 MB in all) out, as it does.
 
 **Left for later:** headers and footers on paper (date, page numbers), a choice of paper size, PDF without the print dialog, exporting a whole folder, and Ctrl/⌘+P from the board for the selected notes.
 
