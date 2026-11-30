@@ -56,6 +56,11 @@ export interface PutNoteBody {
   position: number
   /** Version the client is editing; 0 = new note. */
   baseVersion: number
+  /**
+   * Keep the copy this save replaces as an earlier version (see NoteRevisionInfo). Set when the
+   * title or text changed; the server keeps at most one every REVISION_SPACING_MS. Ignored on a create.
+   */
+  keep?: boolean
 }
 
 /**
@@ -137,6 +142,41 @@ export interface BatchResult {
 export const BATCH_MAX_NOTES = 40
 export const BATCH_MAX_BYTES = 8 * 1024 * 1024
 
+// ---------------------------------------------------------------- earlier versions (web app only)
+
+/** The server keeps at most one earlier version of a note per this long (by its own clock). */
+export const REVISION_SPACING_MS = 5 * 60 * 1000
+
+/**
+ * An earlier version of a note: the note's ciphertext as it was before a save replaced it, under
+ * the same additional data. Routes: GET/POST/DELETE `{note}/revisions`, GET/DELETE `{note}/revisions/:version`,
+ * where `{note}` is `/notes/:id`, `/protected/:id` or `/spaces/:id/items/:item`.
+ */
+export interface NoteRevisionInfo {
+  /** The note version this copy holds; also its id. */
+  version: number
+  /** When this content was last saved (the note's `updatedAt` then). */
+  savedAt: number
+  /** When it was kept (the server's clock). */
+  keptAt: number
+  /** Bytes it takes (ciphertext and iv). */
+  size: number
+  /** Shared notebooks: who saved this content. */
+  savedBy?: string
+  /** Shared notebooks: the key version it is encrypted under. */
+  keyVersion?: number
+}
+
+export interface NoteRevision extends NoteRevisionInfo {
+  ciphertext: string
+  iv: string
+}
+
+/** POST `{note}/revisions`: keep the note as it is now, at this version. */
+export interface KeepRevisionBody {
+  version: number
+}
+
 // ---------------------------------------------------------------- attachments
 
 /** Largest file a note can carry, before encryption. */
@@ -196,6 +236,8 @@ export interface StorageInfo {
   partial: boolean
   /** The most each person may store (MAX_STORAGE_MB_PER_USER), in bytes; null when there's no limit. */
   limit: number | null
+  /** Bytes of this person's earlier versions of notes, counted toward `limit` beside `used`. */
+  versions: number
 }
 
 // ---------------------------------------------------------------- bookmarks
@@ -462,6 +504,8 @@ export interface PutSpaceItemBody {
   keyVersion: number
   baseVersion: number
   trashedAt: number | null
+  /** As on PutNoteBody: keep the copy this save replaces as an earlier version. */
+  keep?: boolean
 }
 
 export interface SpaceItemFlags {

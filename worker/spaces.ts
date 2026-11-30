@@ -27,6 +27,7 @@ import {
   type BackupSpace,
   type SpacesBackup,
 } from '../shared/types'
+import { batchWith, countKeptItem, forgetItemStatements, keepItemStatement, purgeTrashedItemRevisions, saveKeeping } from './revisions'
 
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const B64_RE = /^[A-Za-z0-9+/]+={0,2}$/
@@ -172,6 +173,8 @@ export async function deleteSpace(db: D1Database, user: string, spaceId: string)
     ['space_item_flags', 'space_items', 'space_keys', 'space_members', 'space_invites'].map((t) => db.prepare(`DELETE FROM ${t} WHERE space_id = ?`).bind(id)).concat(db.prepare('DELETE FROM spaces WHERE id = ?').bind(id)),
   )
   await db.prepare('DELETE FROM space_updates WHERE space_id = ?').bind(id).run().catch(() => {})
+  // Its earlier versions; the storage totals catch up at the next daily recount.
+  await db.prepare('DELETE FROM space_item_revisions WHERE space_id = ?').bind(id).run().catch(() => {})
   return ok(null, 204)
 }
 
@@ -466,14 +469,21 @@ export async function putItem(db: D1Database, user: string, spaceId: string, ite
           )
           .bind(id, item, b.ciphertext, b.iv, trashed, now, b.keyVersion, now, now, user, id, user, id, b.keyVersion)
           .run()
-      : await db
-          .prepare(
-            `UPDATE space_items SET ciphertext = ?, iv = ?, trashed_at = CASE WHEN ? THEN COALESCE(trashed_at, ?) END,
-               version = version + 1, key_version = ?, updated_at = ?, updated_by = ?
-             WHERE space_id = ? AND id = ? AND version = ? AND ${allowed}`,
-          )
-          .bind(b.ciphertext, b.iv, trashed, now, b.keyVersion, now, user, id, item, b.baseVersion, id, user, id, b.keyVersion)
-          .run()
+      : await saveKeeping(
+          db,
+          db
+            .prepare(
+              `UPDATE space_items SET ciphertext = ?, iv = ?, trashed_at = CASE WHEN ? THEN COALESCE(trashed_at, ?) END,
+                 version = version + 1, key_version = ?, updated_at = ?, updated_by = ?
+               WHERE space_id = ? AND id = ? AND version = ? AND ${allowed}`,
+            )
+            .bind(b.ciphertext, b.iv, trashed, now, b.keyVersion, now, user, id, item, b.baseVersion, id, user, id, b.keyVersion),
+          // A save that changed the title or text keeps the copy it replaces, counted as this person's.
+          b.keep === true ? keepItemStatement(db, id, item, user, b.baseVersion!, now, { keyVersion: b.keyVersion }) : null,
+        ).then(async ({ res, kept }) => {
+          if (kept) await countKeptItem(db, user, id, item, b.baseVersion!)
+          return res
+        })
   const row = await readItem(db, user, id, item)
   if (!res.meta.changes) return row ? fail(409, 'conflict', { current: toItem(row) }) : fail(404, 'not_found')
   return ok(toItem(row!))
@@ -486,7 +496,12 @@ export async function deleteItem(db: D1Database, user: string, spaceId: string, 
   if (m.role === 'viewer') return fail(403, 'read_only')
   const id = spaceId.toLowerCase()
   const item = itemId.toLowerCase()
-  const res = await db.prepare('DELETE FROM space_items WHERE space_id = ? AND id = ? AND trashed_at IS NOT NULL').bind(id, item).run()
+  // Its earlier versions go in the same batch, only once it's gone.
+  const [res] = await batchWith(
+    db,
+    [db.prepare('DELETE FROM space_items WHERE space_id = ? AND id = ? AND trashed_at IS NOT NULL').bind(id, item)],
+    forgetItemStatements(db, id, item, { unlessThere: true }),
+  )
   if (!res.meta.changes) return fail(404, 'not_found')
   await db.prepare('DELETE FROM space_item_flags WHERE space_id = ? AND item_id = ?').bind(id, item).run()
   // Its live document goes with it.
@@ -512,6 +527,7 @@ export async function putFlags(db: D1Database, user: string, spaceId: string, it
 /** Daily: shared notes in the trash for 30 days go, with everyone's flags for them. */
 export async function purgeSpaceTrash(db: D1Database, now = Date.now()) {
   const cutoff = now - TRASH_TTL_MS
+  await purgeTrashedItemRevisions(db, cutoff)
   await db.batch([
     db.prepare('DELETE FROM space_item_flags WHERE EXISTS (SELECT 1 FROM space_items i WHERE i.space_id = space_item_flags.space_id AND i.id = space_item_flags.item_id AND i.trashed_at < ?)').bind(cutoff),
     db.prepare('DELETE FROM space_items WHERE trashed_at IS NOT NULL AND trashed_at < ?').bind(cutoff),

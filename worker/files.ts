@@ -12,6 +12,7 @@
  * tracks uploads in progress and keeps a second copy of both.
  */
 import { FILE_CHUNK_BYTES, FILE_PART_BYTES, type CompleteFileBody, type CreateFileResponse, type FilePart, type StorageInfo } from '../shared/types'
+import { revisionBytes } from './revisions'
 
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const B64_RE = /^[A-Za-z0-9+/]+={0,2}$/
@@ -96,10 +97,16 @@ async function countUsage(db: D1Database, bucket: R2Bucket, user: string, now: n
 }
 
 /** What a person's attachments take, from the kept count when it's recent enough. */
-export async function usedBytes(db: D1Database, bucket: R2Bucket, user: string, now = Date.now()): Promise<number> {
+async function attachmentBytes(db: D1Database, bucket: R2Bucket, user: string, now: number): Promise<number> {
   const kept = await db.prepare('SELECT bytes, counted_at FROM storage_usage WHERE user_id = ?').bind(user).first<{ bytes: number; counted_at: number }>()
   if (kept && now - kept.counted_at < USAGE_TTL_MS) return kept.bytes
   return (await countUsage(db, bucket, user, now)).bytes
+}
+
+/** What counts toward a person's limit: their attachments and their earlier versions of notes. */
+export async function usedBytes(db: D1Database, bucket: R2Bucket, user: string, now = Date.now()): Promise<number> {
+  const [files, versions] = await Promise.all([attachmentBytes(db, bucket, user, now), revisionBytes(db, user)])
+  return files + versions
 }
 
 /**
@@ -113,7 +120,7 @@ export async function checkQuota(db: D1Database, bucket: R2Bucket, user: string,
   const mb = (n: number) => `${Math.round(n / 1024 / 1024)} MB`
   return {
     status: 507,
-    body: { error: 'quota_exceeded', used, limit, message: `Your attachments take ${mb(used)} of the ${mb(limit)} this deployment allows each person. Delete some to make room.` },
+    body: { error: 'quota_exceeded', used, limit, message: `Your attachments and earlier versions of notes take ${mb(used)} of the ${mb(limit)} this deployment allows each person. Delete some to make room.` },
   }
 }
 
@@ -368,5 +375,6 @@ async function totalSize(bucket: R2Bucket, prefix?: string): Promise<{ bytes: nu
 /** GET /storage: what this user's attachments take (and their limit), and the whole bucket, for the meter. */
 export async function storageInfo(db: D1Database, bucket: R2Bucket, user: string, limit: number | null): Promise<StorageInfo> {
   const [mine, all] = await Promise.all([countUsage(db, bucket, user, Date.now()), totalSize(bucket)])
-  return { used: mine.bytes, bucket: all.bytes, freeTier: R2_FREE_TIER_BYTES, partial: mine.partial || all.partial, limit }
+  const versions = await revisionBytes(db, user)
+  return { used: mine.bytes, bucket: all.bytes, freeTier: R2_FREE_TIER_BYTES, partial: mine.partial || all.partial, limit, versions }
 }

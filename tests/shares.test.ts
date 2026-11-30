@@ -21,6 +21,8 @@ function fakeDb() {
   const noteRow = (n: NoteRow) => ({ id: n.id, ciphertext: 'Y3Q=', iv: 'aXY=', pinned: 0, archived: 0, trashed_at: n.trashedAt, position: 0, version: 1, created_at: 1, updated_at: 1 })
   const run = (sql: string, a: unknown[]) => {
     if (sql.includes('FROM settings')) return { results: [] }
+    // Earlier versions (worker/revisions.ts) aren't what these tests are about: none are kept.
+    if (sql.includes('note_revisions') || sql.includes('storage_usage')) return { changes: 0, results: [], first: null }
     if (sql.startsWith('SELECT s.ciphertext')) {
       const [id, now] = a as [string, number]
       const s = shares.find((x) => x.id === id && (x.expiresAt === null || x.expiresAt > now))
@@ -73,7 +75,12 @@ function fakeDb() {
     first: async () => run(sql, args).first ?? null,
     run: async () => ({ meta: { changes: run(sql, args).changes ?? 0 } }),
   })
-  return { notes, shares, prepare: (sql: string) => stmt(sql.trim().replace(/\s+/g, ' ')) }
+  return {
+    notes,
+    shares,
+    prepare: (sql: string) => stmt(sql.trim().replace(/\s+/g, ' ')),
+    batch: (statements: ReturnType<typeof stmt>[]) => Promise.all(statements.map((x) => x.run())),
+  }
 }
 
 type Db = ReturnType<typeof fakeDb>
