@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { markdownZip, noteFileName, noteHtml, noteMarkdown, noteMarkdownFile, noteNeeds, webPage, type NoteAssets } from '../src/lib/exportNote'
-import { discardPrint, preparePrint, printHtml, printNeedsGesture, printNote, printPrepared, PRINT_ROOT_ID, type PrintEnv } from '../src/lib/printNote'
+import { discardPrint, preparePrint, printHtml, printNeedsGesture, printNote, printPrepared, printUnavailable, PRINT_ROOT_ID, type PrintEnv } from '../src/lib/printNote'
 import { parseMarkdown as importMarkdown } from '../src/lib/importMarkdown'
 import { emptyNote, type Note } from '../src/lib/noteModel'
 import { editorMoreActions, type ActionContext } from '../src/lib/noteActions'
@@ -228,6 +228,24 @@ describe('printing where print() must come from the tap (WebKit: iPhone, iPad, S
     const edge = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0'
     expect([iphone, chromeOnIphone, safariMac].map((ua) => printNeedsGesture(ua))).toEqual([true, true, true])
     expect([chromeMac, firefox, edge].map((ua) => printNeedsGesture(ua))).toEqual([false, false, false])
+  })
+
+  it('knows the Home Screen app on iPhone and iPad can’t print at all', () => {
+    const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148'
+    const at = (standalone: boolean) => {
+      vi.stubGlobal('window', { matchMedia: () => ({ matches: standalone }) })
+      vi.stubGlobal('navigator', { userAgent: iphone, maxTouchPoints: 5, standalone })
+    }
+    try {
+      at(true)
+      expect(printUnavailable(iphone)).toBe(true)
+      at(false)
+      expect(printUnavailable(iphone)).toBe(false) // Safari itself prints
+      at(true)
+      expect(printUnavailable('Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36')).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('prints a note drawn ahead, synchronously, and takes it away after', async () => {

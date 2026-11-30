@@ -1,6 +1,6 @@
 import { useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { Bold, Camera, Code, CloudUpload, FileText, Globe, Heading2, Italic, LayoutTemplate, Printer, Link2, List, ListChecks, ListOrdered, Paperclip, Quote, TableOfContents } from 'lucide-react'
+import { Bold, Camera, Code, CloudUpload, FileText, Globe, Heading2, Italic, LayoutTemplate, Printer, Share2, Link2, List, ListChecks, ListOrdered, Paperclip, Quote, TableOfContents } from 'lucide-react'
 import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -31,7 +31,7 @@ import { CategoryIcon } from './CategoryIcon'
 import { categoryPath, type Categories } from '@/lib/categories'
 import { loadAssets, noteFileName, noteHtml, noteMarkdown, noteMarkdownFile, noteNeeds, webPage } from '@/lib/exportNote'
 import { downloadFile } from '@/lib/exportNotes'
-import { discardPrint, preparePrint, printNeedsGesture, printNote, printPrepared } from '@/lib/printNote'
+import { discardPrint, preparePrint, printNeedsGesture, printNote, printPrepared, printUnavailable } from '@/lib/printNote'
 import { ImagePlaceholder } from './ImagePlaceholder'
 import { AttachmentStrip } from './AttachmentStrip'
 import { caretPosition, LiveCarets, personColor } from './LiveCarets'
@@ -549,6 +549,12 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
    */
   const printNow = (note: Note, told: (missing: number, leftOut: number) => string | undefined) => {
     const dek = attachments?.dek ?? null
+    // The Home Screen app on iPhone and iPad can't print at all: say so, and offer the note as a web page.
+    if (printUnavailable()) {
+      setPrintAsk({ note, unavailable: true })
+      void webPageFile(note).then((file) => setPrintAsk((ask) => (ask && ask.note === note ? { ...ask, file } : ask)), () => {})
+      return
+    }
     if (!printNeedsGesture()) {
       const id = toast.loading(t('exp.preparing'))
       return void printNote(note, dek, printWords())
@@ -573,7 +579,18 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
     )
   }
   /** The note drawn for printing after a tap that came too early: the next tap on Print prints it. */
-  const [printAsk, setPrintAsk] = useState<{ note: Note; said?: string } | null>(null)
+  const [printAsk, setPrintAsk] = useState<{ note: Note; said?: string; unavailable?: boolean; file?: File } | null>(null)
+  /** The note as one web page, as a file (Download web page's), to share where printing isn't available. */
+  const webPageFile = async (note: Note) => {
+    const r = await loadAssets(note, attachments?.dek ?? null, { math: 'mathml', words: printWords() })
+    const html = webPage(note, r.assets, { lang: document.documentElement.lang || 'en', leftOut: r.leftOut.length ? t('exp.leftOut', { names: r.leftOut.join(', ') }) : undefined })
+    return new File([html], `${noteFileName(note)}.html`, { type: 'text/html' })
+  }
+  /** Share it (from the tap: iOS needs that too); where sharing files isn't possible, download it. */
+  const shareWebPage = (file: File) => {
+    if (navigator.canShare?.({ files: [file] })) return void navigator.share({ files: [file], title: file.name }).catch(() => {})
+    downloadFile(file.name, file, 'text/html')
+  }
   const printButton = useRef<HTMLButtonElement>(null)
   // The note drawn for printing goes with the note: closing it, switching to another, NoteFlare locking.
   useEffect(
@@ -678,11 +695,22 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
     if (caret !== picker.caret) setPicker({ ...picker, caret, active: 0 })
   }
 
+  /**
+   * A tap on the list of notes is under way. On iPhone and iPad a tap can take focus from the text
+   * before its click arrives; the list mustn't close on that blur, or the pick lands nowhere.
+   */
+  const picking = useRef(false)
+  const pickStart = () => {
+    picking.current = true
+    window.setTimeout(() => (picking.current = false), 800)
+  }
   /** Put a link to `n` in place of the `[[…` typed so far (and `]]` right after, if typed too). */
   const pickNote = (n: Note) => {
     const el = bodyRef.current
     if (!el || !picker || !links) return
-    const caret = el.selectionStart
+    picking.current = false
+    // Where the `[[…` ends: the caret, or, when the tap took focus from the text, where it was.
+    const caret = document.activeElement === el ? el.selectionStart : picker.caret
     const to = el.value.slice(caret, caret + 2) === ']]' ? caret + 2 : caret
     setPicker(null)
     applyTo(el, insertNoteLink(el.value, picker.from, to, noteHref({ notebook: links.notebook, id: n.id }), cardName(n, t('card.untitled'))))
@@ -1093,7 +1121,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
                 }
                 if (pasteNoteLink(e.currentTarget, e.clipboardData.getData('text/plain'))) e.preventDefault()
               }}
-              onBlur={() => setPicker(null)}
+              onBlur={() => !picking.current && setPicker(null)}
               {...(pickerOpen && {
                 'aria-expanded': true,
                 'aria-controls': pickerId,
@@ -1136,6 +1164,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
                 onCreate={createAndLink}
                 onActive={(active) => setPicker({ ...picker, active })}
                 onDismiss={() => setPicker(null)}
+                onPickStart={pickStart}
               />
             )}
             <AttachmentStrip body={draft.body} onChange={(body) => change({ body })} readOnly={locked} />
@@ -1392,22 +1421,36 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               printButton.current?.focus()
             }}
           >
-            <DialogTitle>{t('exp.readyToPrint')}</DialogTitle>
-            <DialogDescription>{printAsk?.said ?? t('exp.readyToPrintBody')}</DialogDescription>
-            <div className="flex justify-end gap-2">
+            <DialogTitle>{printAsk?.unavailable ? t('exp.noPrintTitle') : t('exp.readyToPrint')}</DialogTitle>
+            <DialogDescription>{printAsk?.unavailable ? t('exp.noPrintBody') : (printAsk?.said ?? t('exp.readyToPrintBody'))}</DialogDescription>
+            <div className="flex flex-wrap justify-end gap-2">
               <Button variant="ghost" onClick={() => setPrintAsk(null)}>
                 {t('common.cancel')}
               </Button>
-              <Button
-                ref={printButton}
-                onClick={() => {
-                  // print() first, in this tap; then the dialog goes (it's hidden on paper either way).
-                  if (printAsk) printPrepared(printAsk.note)
-                  setPrintAsk(null)
-                }}
-              >
-                <Printer /> {t('exp.printNow')}
-              </Button>
+              {printAsk?.unavailable ? (
+                <Button
+                  ref={printButton}
+                  disabled={!printAsk.file}
+                  aria-busy={!printAsk.file || undefined}
+                  onClick={() => {
+                    if (printAsk.file) shareWebPage(printAsk.file)
+                    setPrintAsk(null)
+                  }}
+                >
+                  <Share2 /> {t('exp.shareWebPage')}
+                </Button>
+              ) : (
+                <Button
+                  ref={printButton}
+                  onClick={() => {
+                    // print() first, in this tap; then the dialog goes (it's hidden on paper either way).
+                    if (printAsk) printPrepared(printAsk.note)
+                    setPrintAsk(null)
+                  }}
+                >
+                  <Printer /> {t('exp.printNow')}
+                </Button>
+              )}
             </div>
           </DialogContent>
         </Dialog>

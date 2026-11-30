@@ -39,6 +39,17 @@ export function printNeedsGesture(ua = typeof navigator === 'undefined' ? '' : n
   return /AppleWebKit/.test(ua) && !/(?:Chrome|Chromium|CriOS|Edg|OPR|Firefox|FxiOS)\//.test(ua)
 }
 
+/**
+ * True in a web app added to the Home Screen on iPhone or iPad: there iOS offers no printing at all
+ * (print() does nothing), so the editor says so and offers the note as a web page to share instead.
+ */
+export function printUnavailable(ua = typeof navigator === 'undefined' ? '' : navigator.userAgent): boolean {
+  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1)
+  if (!ios || typeof window === 'undefined') return false
+  const standalone = (navigator as Navigator & { standalone?: boolean }).standalone === true || window.matchMedia?.('(display-mode: standalone)').matches
+  return !!standalone
+}
+
 /** A note drawn and ready to print: its element on the page (hidden on screen), and what it was made from. */
 export interface PreparedPrint {
   /** The title and text it shows: a later edit makes it stale. */
