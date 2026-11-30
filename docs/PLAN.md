@@ -1,6 +1,6 @@
 # Feature plan
 
-Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Sections 9–19 were added on 2026-11-30: [version history](#9-version-history), [links between notes](#10-links-between-notes), [Outline](#11-outline), [find and replace](#12-find-and-replace), the [quick switcher](#13-quick-switcher), [sort and filter](#14-sort-and-filter), [diagrams and math](#15-diagrams-and-math) and [templates](#16-templates) are built (2026-11-30), 17–19 are **open**; see [The next batch](#the-next-batch). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
+Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Sections 9–19 were added on 2026-11-30: [version history](#9-version-history), [links between notes](#10-links-between-notes), [Outline](#11-outline), [find and replace](#12-find-and-replace), the [quick switcher](#13-quick-switcher), [sort and filter](#14-sort-and-filter), [diagrams and math](#15-diagrams-and-math), [templates](#16-templates) and [merge notes](#17-merge-notes) are built (2026-11-30), 18–19 are **open**; see [The next batch](#the-next-batch). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
 
 | # | Feature | Size | Status |
 | --- | --- | --- | --- |
@@ -21,7 +21,7 @@ Status: **everything planned in sections 0–7 is built** (2026-11-24); [push re
 | 14 | [Sort and filter](#14-sort-and-filter) | S | Done |
 | 15 | [Diagrams and math](#15-diagrams-and-math) | S–M | Done |
 | 16 | [Templates](#16-templates) | S–M | Done |
-| 17 | [Merge notes](#17-merge-notes) | S | **Open** |
+| 17 | [Merge notes](#17-merge-notes) | S | Done |
 | 18 | [Print, PDF and single-note export](#18-print-pdf-and-single-note-export) | S–M | **Open** |
 | 19 | [Share link additions](#19-share-link-additions) | S each, pictures M | **Open** |
 
@@ -942,7 +942,24 @@ The plan as written:
 
 ## 17. Merge notes
 
-**Open (2026-11-30).** Size S.
+**Done (2026-11-30).** Size S.
+
+**What was built.** As planned: with two or more notes selected, **Merge** in the selection bar (an icon; disabled, with a tooltip saying why, until two notes are picked; never for bookmarks or a viewer) opens a dialog: what will happen, the title (the first note's, to change), the notes in the order the board shows them, and, when they apply, a line about reminders, a line about public links, and the refusal when the result would be over the note size limit (with both sizes). **Merge** saves one new note and moves the originals to the trash; one toast, **Merged 3 notes · Undo**. New: `src/lib/mergeNotes.ts` (`mergeNotes`, `canMerge`, `undoMerge`; no UI), `src/components/MergeNotesDialog.tsx` (loaded when first opened). Changed: `Notebook.tsx` (the button, the dialog, Undo), i18n. No server change. Tests: `tests/mergeNotes.test.ts` (order, headings, labels, folder, color, pin and archive, reminders, the size limit, what can be merged, and that the merged note keeps the originals' files when they're deleted for good), and in `tests/sync.test.ts` merging and Undo through the sync engine, online and offline.
+
+**How it differs from the plan** (decided while building it):
+
+1. **Undo moves the merged note to the trash, then deletes it** once the server has that. The server deletes for good only a note in its trash, and the engine takes a refused delete for "restored on another device" and brings the note back, so deleting it straight away would have left it on the board. A merged note that never reached the server is just dropped; an Undo made offline after it had reached the server leaves it in the trash, where it goes after 30 days like any note.
+2. **The first heading is left out when it would repeat the title**: merging "Plan" with others under the title "Plan" starts with Plan's text, not a second "Plan".
+3. **Archived only if all were**, and then not pinned; otherwise pinned if any was.
+4. **The reminder kept gets a new token**, so the originals' (in the trash) and the merged note's never ring as one, and a shared notebook's merged reminder is scheduled like any other.
+5. **Public links are looked up when the dialog opens** (the server's list of your links, those not expired); offline, or in Protected and the demo, nothing is said. The line gives how many of the notes have one.
+6. **Merge has the focus** when the dialog opens, not the title: the title is optional, and on a phone the keyboard would cover the list.
+7. **On phones** the button sits in the selection bar's top row, beside Select all; the row below has no room for an eighth button.
+8. **The merged note isn't opened**; it appears on the board where the first note's folder puts it.
+
+**Left for later:** pointing links to the originals (10) at the merged note, choosing the order in the dialog, merging bookmarks' notes.
+
+The plan as written:
 
 **What EdgeEver does.** Select several notes and merge them into a new one, with a divider between the parts and the tags combined. The originals go to the trash, each pointing at the note they became.
 
