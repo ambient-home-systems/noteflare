@@ -40,7 +40,7 @@ export function SortMenu({ sort, onSort, pinned = true, className }: { sort: Not
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="sm" aria-label={label} className={cn('text-muted-foreground', sort !== 'manual' && 'text-foreground', className)}>
             <ArrowDownWideNarrow />
-            <span className="max-sm:sr-only">{sort === 'manual' ? t('sort.button') : t(SORT_LABEL[sort])}</span>
+            <span className="phone:sr-only">{sort === 'manual' ? t('sort.button') : t(SORT_LABEL[sort])}</span>
           </Button>
         </DropdownMenuTrigger>
       </Tooltip>
@@ -91,7 +91,7 @@ export function FilterMenu({ filters, onFilters, labels = true }: { filters: Not
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="sm" aria-label={label} className={cn('text-muted-foreground', n > 0 && 'text-foreground')}>
             <Funnel />
-            <span className="max-sm:sr-only">{t('filter.button')}</span>
+            <span className="phone:sr-only">{t('filter.button')}</span>
             {n > 0 && <span className="rounded-full bg-primary px-1.5 text-xs font-medium text-primary-foreground tabular-nums">{n}</span>}
           </Button>
         </DropdownMenuTrigger>

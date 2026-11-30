@@ -48,7 +48,7 @@ export function useFollowNote(opts: {
   /** A live session has the note's text in step already. */
   liveText: boolean
   bodyRef: RefObject<HTMLTextAreaElement | null>
-  titleRef: RefObject<HTMLInputElement | null>
+  titleRef: RefObject<HTMLInputElement | HTMLTextAreaElement | null>
   /** Show this in the editor. */
   show: (next: Note) => void
   save: (next: Note) => void

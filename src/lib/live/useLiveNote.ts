@@ -45,7 +45,7 @@ export function useLiveNote(opts: {
   target: LiveTarget | null
   draft: Note | null
   bodyRef: RefObject<HTMLTextAreaElement | null>
-  titleRef: RefObject<HTMLInputElement | null>
+  titleRef: RefObject<HTMLInputElement | HTMLTextAreaElement | null>
   /** Show a new text in the editor, without saving it. */
   setText: (field: Field, text: string) => void
   save: (note: Note) => void

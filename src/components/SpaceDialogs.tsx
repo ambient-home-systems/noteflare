@@ -150,7 +150,7 @@ export function SpaceDialog({ mode, onClose, onSave }: { mode: SpaceDialogMode; 
 
   return (
     <Dialog open={mode !== null} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="desk:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2.5">
             <SpaceIcon color={values.color} className="size-7 [&_svg]:size-4" />
@@ -454,7 +454,7 @@ export function SpaceMembersDialog({
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg"
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto desk:max-w-lg"
         // The owner starts in the address box (adding people is why they're here); others on the
         // dialog itself, not on a button whose tooltip would then take the first Escape.
         onOpenAutoFocus={(e) => {
@@ -686,7 +686,7 @@ export function SpaceMembersDialog({
               </section>
             )}
 
-            <DialogFooter className="border-t pt-4 sm:justify-between">
+            <DialogFooter className="border-t pt-4 desk:justify-between">
               {owner ? (
                 <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={() => void exit()} disabled={busy}>
                   <Trash2 /> {t('sp.delete')}

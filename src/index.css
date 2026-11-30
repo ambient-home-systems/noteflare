@@ -8,6 +8,36 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
+ * Phones, in one place (M-02): narrow screens, and touch screens too short for the desktop layout,
+ * which is a phone on its side. `phone:` is the phone layout and `desk:` everything else; use these,
+ * not `max-sm:` and `sm:`. The same queries, for scripts, are in src/lib/phone.ts (a test keeps
+ * them equal). Short touch screens 1024px and wider (a tablet with its keyboard open) stay desktop.
+ */
+@custom-variant phone {
+  @media (width < 640px) {
+    @slot;
+  }
+  @media (pointer: coarse) and (height < 500px) and (width < 1024px) {
+    @slot;
+  }
+}
+/* No mouse or trackpad at all (a phone, or a tablet without one): no keyboard-shortcut hints (M-19). */
+@custom-variant touch-only (@media not all and (any-pointer: fine));
+/* While an on-screen keyboard is open (src/lib/viewport.ts). Usually with `phone:`: `phone:keyboard:hidden`. */
+@custom-variant keyboard (html[data-keyboard='open'] &);
+@custom-variant desk {
+  @media (width >= 640px) and (height >= 500px) {
+    @slot;
+  }
+  @media (width >= 640px) and (not (pointer: coarse)) {
+    @slot;
+  }
+  @media (width >= 1024px) {
+    @slot;
+  }
+}
+
+/*
  * Palette inspired by Cloudflare: its signature orange (#F6821F) and tangerine
  * (#FBAD41) on warm neutral greys. Orange is bright, so filled orange surfaces
  * carry dark ink (6.7:1), orange text uses a deeper shade (--link) and so does
@@ -200,8 +230,8 @@
   height: 0;
 }
 /* Phones: cards' text a step smaller (14px), so two or three cards fit on a screen. */
-@media (max-width: 639px) {
-  [data-note] .md {
+[data-note] .md {
+  @variant phone {
     font-size: 0.875rem;
   }
 }
@@ -763,8 +793,11 @@ html.reduce-motion .dropzone-icon { animation: none; }
 ::view-transition-new(*.editor) {
   animation: vt-fade-in 240ms ease-out both;
 }
-@media (max-width: 639px) {
-  ::view-transition-group(*.editor) { border-radius: 0; }
+/* Phones: the editor is the whole screen. */
+::view-transition-group(*.editor) {
+  @variant phone {
+    border-radius: 0;
+  }
 }
 
 /* Release notes in the About dialog: section headings ("Added", "Fixed") stay small */

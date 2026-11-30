@@ -73,7 +73,7 @@ export function SaveIndicator({ status, onSignIn, onSync }: Props) {
         <button
           type="button"
           onClick={onSignIn}
-          className="flex h-9 min-w-9 items-center justify-center gap-2 rounded-full max-sm:h-11 max-sm:min-w-11 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 bg-flare/15 px-3 text-xs font-medium text-foreground outline-none hover:bg-flare/25 focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex h-9 min-w-9 items-center justify-center gap-2 rounded-full phone:h-11 phone:min-w-11 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 bg-flare/15 px-3 text-xs font-medium text-foreground outline-none hover:bg-flare/25 focus-visible:ring-2 focus-visible:ring-ring"
         >
           <KeyRound className="size-4 text-flare" />
           <span className="max-md:sr-only">{t('save.signIn')}</span>
@@ -111,7 +111,7 @@ export function SaveIndicator({ status, onSignIn, onSync }: Props) {
           type="button"
           aria-label={label}
           aria-live="polite"
-          className="flex h-9 min-w-9 items-center justify-center gap-2 rounded-full max-sm:h-11 max-sm:min-w-11 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 bg-muted px-3 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex h-9 min-w-9 items-center justify-center gap-2 rounded-full phone:h-11 phone:min-w-11 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 bg-muted px-3 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <CloudOff className="size-4" />
           <span className="max-md:sr-only">{label}</span>
@@ -126,7 +126,7 @@ export function SaveIndicator({ status, onSignIn, onSync }: Props) {
         type="button"
         aria-label={label}
         aria-live="polite"
-        className="flex h-9 min-w-9 items-center justify-center gap-2 rounded-full max-sm:h-11 max-sm:min-w-11 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 px-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex h-9 min-w-9 items-center justify-center gap-2 rounded-full phone:h-11 phone:min-w-11 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 px-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="relative grid size-5 place-items-center">
           {rejected && !busy ? (

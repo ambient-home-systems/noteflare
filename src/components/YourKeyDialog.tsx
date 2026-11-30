@@ -24,7 +24,7 @@ export function YourKeyDialog({ open, onOpenChange, email }: { open: boolean; on
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="desk:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <KeyRound className="size-5" aria-hidden /> {t('key.title')}

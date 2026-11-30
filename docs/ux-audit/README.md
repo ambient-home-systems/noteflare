@@ -13,3 +13,7 @@ branch, served by `wrangler dev` with ~620 notes, in Chromium at 1440×900 (2×)
 deleted once that's merged too.
 
 `fourth/` holds before/after pairs for the pull request that finishes the v0.10.0 UX review (`main` at 7964d27 and the branch), served by `wrangler dev` with ~150 notes, in Chromium at 2×: 1440×900, and 390×844 with touch. It can be deleted once that's merged too.
+
+`mobile/` holds before/after pairs for phase 1 of the mobile review (M-01 to M-21): demo builds (`build:demo`) of
+`main` at f8fe7df and the branch, in Chromium emulating an iPhone 15 at 2× (375×647, 393×793 and 852×393, with
+safe-area insets and a simulated keyboard). It can be deleted once that's merged too.

@@ -2235,8 +2235,9 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     <ProtectedBoardContext.Provider value={inProtected}>
     <TooltipProvider delayDuration={400}>
     <div className="min-h-dvh">
+      {/* Clear of the notch on a phone on its side (M-03): the edges keep at least the safe-area insets. */}
       <header ref={headerRef} className="sticky top-0 z-30 border-b bg-background/85 pt-[env(safe-area-inset-top)] backdrop-blur-md" style={{ viewTransitionName: 'site-header' }}>
-        <div className="mx-auto flex h-16 max-w-[120rem] items-center gap-3 px-3 sm:px-6">
+        <div className="mx-auto flex h-16 max-w-[120rem] items-center gap-3 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] desk:pr-[max(1.5rem,env(safe-area-inset-right))] desk:pl-[max(1.5rem,env(safe-area-inset-left))]">
           <Tooltip label={navLabel}>
             <Button
               variant="ghost"
@@ -2252,7 +2253,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           <a
             href={import.meta.env.BASE_URL}
             // Phones: the drawer shows the logo; the search box gets the room.
-            className="flex shrink-0 items-center gap-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:hidden"
+            className="flex shrink-0 items-center gap-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring phone:hidden"
             aria-label="NoteFlare"
             onClick={(e) => {
               // Home, without reloading: a reload would drop the key and lock the notebook.
@@ -2265,7 +2266,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             }}
           >
             <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="size-8" />
-            <span className="text-lg font-semibold tracking-tight max-sm:hidden">NoteFlare</span>
+            <span className="text-lg font-semibold tracking-tight phone:hidden">NoteFlare</span>
           </a>
 
           <label className="relative mx-auto flex max-w-xl flex-1 items-center">
@@ -2282,8 +2283,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
               // The field's edge is --input, 3:1 against the header in both themes (scripts/contrast.mjs).
               className={cn(
                 'h-10 w-full rounded-full border border-input bg-surface pr-9 [@media(pointer:coarse)]:h-11 pl-10 text-sm outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground focus:border-ring focus:shadow-[0_0_0_1px_var(--ring)] [&::-webkit-search-cancel-button]:hidden',
-                // Room for both key hints.
-                !query && 'md:pr-24',
+                // Room for both key hints (shown only where there's a mouse or trackpad).
+                !query && 'md:[@media(any-pointer:fine)]:pr-24',
               )}
             />
             {query ? (
@@ -2292,7 +2293,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
               </button>
             ) : (
               // "/" searches here; Ctrl/⌘+K goes anywhere (the quick switcher).
-              <span className="pointer-events-none absolute right-3 flex gap-1 max-sm:hidden" aria-hidden>
+              // Not on touch-only screens, which have no keys to press (M-19).
+              <span className="pointer-events-none absolute right-3 flex gap-1 phone:hidden touch-only:hidden" aria-hidden>
                 <kbd className="rounded border px-1.5 font-mono text-[11px] text-muted-foreground">/</kbd>
                 <kbd className="rounded border px-1.5 font-mono text-[11px] text-muted-foreground max-md:hidden" title={t('kb.switcher')}>
                   {isMac ? '⌘K' : 'Ctrl K'}
@@ -2304,7 +2306,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           <div className="flex items-center gap-0.5">
             <SaveIndicator status={status} onSignIn={signInAgain} onSync={syncNow} />
             <Tooltip label={t('nb.lockNow')}>
-              <Button variant="ghost" size="icon" aria-label={t('nb.lockNow')} className="max-sm:hidden" onClick={() => transition(lock)}>
+              <Button variant="ghost" size="icon" aria-label={t('nb.lockNow')} className="phone:hidden" onClick={() => transition(lock)}>
                 <Lock />
               </Button>
             </Tooltip>
@@ -2355,7 +2357,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
       </header>
 
-      <div className="mx-auto flex max-w-[120rem] gap-8 px-3 sm:px-6">
+      <div className="mx-auto flex max-w-[120rem] gap-8 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] desk:pr-[max(1.5rem,env(safe-area-inset-right))] desk:pl-[max(1.5rem,env(safe-area-inset-left))]">
       {sidebar && (
         <aside
           className="sticky hidden w-56 shrink-0 self-start overflow-y-auto overscroll-contain pt-6 pb-8 lg:block"
@@ -2683,23 +2685,23 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           role="toolbar"
           aria-label={t('nb.selectionBar')}
           // Phones: two rows, the count and Select all above the actions, so every action fits from 360px up.
-          className="fixed inset-x-0 bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-30 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-1 rounded-surface border bg-surface/95 p-1.5 shadow-raised backdrop-blur-md animate-in fade-in-0 slide-in-from-bottom-2 duration-200 max-sm:w-[calc(100%-1.5rem)]"
+          className="fixed right-[env(safe-area-inset-right)] bottom-[calc(1.25rem+env(safe-area-inset-bottom))] left-[env(safe-area-inset-left)] z-30 mx-auto flex w-fit max-w-[calc(100%-1.5rem-env(safe-area-inset-left)-env(safe-area-inset-right))] flex-wrap items-center gap-1 rounded-surface border bg-surface/95 p-1.5 shadow-raised backdrop-blur-md animate-in fade-in-0 slide-in-from-bottom-2 duration-200 phone:w-[calc(100%-1.5rem)]"
         >
-          <div className="flex min-w-0 items-center gap-1 max-sm:w-full">
+          <div className="flex min-w-0 items-center gap-1 phone:w-full">
             <Tooltip label={t('nb.selectCancel')}>
               <Button variant="ghost" size="icon-sm" aria-label={t('nb.selectCancel')} onClick={() => setSelected(null)}>
                 <X />
               </Button>
             </Tooltip>
-            <span role="status" className="px-1 text-sm tabular-nums whitespace-nowrap max-sm:flex-1">{t('nb.selectedCount', { n: picked.length })}</span>
+            <span role="status" className="px-1 text-sm tabular-nums whitespace-nowrap phone:flex-1">{t('nb.selectedCount', { n: picked.length })}</span>
             <Button variant="ghost" size="sm" onClick={selectAll}>
               {allPicked ? t('nb.selectNone') : t('nb.selectAll')}
             </Button>
             {/* Phones: Merge sits up here, where there's room; the row below is full with eight. */}
-            {view.kind !== 'bookmarks' && <span className="flex sm:hidden">{downloadButton}</span>}
-            {view.kind !== 'bookmarks' && !readOnly && <span className="sm:hidden">{mergeButton}</span>}
+            {view.kind !== 'bookmarks' && <span className="flex desk:hidden">{downloadButton}</span>}
+            {view.kind !== 'bookmarks' && !readOnly && <span className="desk:hidden">{mergeButton}</span>}
           </div>
-          <div className="flex items-center gap-1 max-sm:w-full max-sm:justify-between max-sm:gap-0 max-sm:border-t max-sm:px-0 max-sm:pt-1.5">
+          <div className="flex items-center gap-1 phone:w-full phone:justify-between phone:gap-0 phone:border-t phone:px-0 phone:pt-1.5">
             <LabelMenu value={commonLabels(picked)} allLabels={allLabels} onToggle={labelSelected} disabled={!picked.length} />
             <CategoryMenu value={pickedCategory} categories={cats} onChange={moveSelected} onCreate={createCategory} disabled={!picked.length} />
             {view.kind === 'bookmarks' ? (
@@ -2741,10 +2743,10 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
-            {view.kind !== 'bookmarks' && <span className="max-sm:hidden">{downloadButton}</span>}
-            {view.kind !== 'bookmarks' && !readOnly && <span className="max-sm:hidden">{mergeButton}</span>}
-            <Button variant="outline" size="sm" className="max-sm:aspect-square max-sm:px-0" disabled={!picked.length} onClick={trashSelected}>
-              <Trash2 /> <span className="max-sm:sr-only">{t('nb.trashSelected')}</span>
+            {view.kind !== 'bookmarks' && <span className="phone:hidden">{downloadButton}</span>}
+            {view.kind !== 'bookmarks' && !readOnly && <span className="phone:hidden">{mergeButton}</span>}
+            <Button variant="outline" size="sm" className="phone:aspect-square phone:px-0" disabled={!picked.length} onClick={trashSelected}>
+              <Trash2 /> <span className="phone:sr-only">{t('nb.trashSelected')}</span>
             </Button>
           </div>
         </div>
@@ -2757,12 +2759,12 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           aria-keyshortcuts="c"
           style={{ viewTransitionName: isNewDraft ? 'none' : 'composer', viewTransitionClass: VT_CLASS.fab }}
           className={cn(
-            'group fixed right-[calc(1.25rem+env(safe-area-inset-right))] bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-30 flex h-14 items-center gap-2 rounded-surface bg-primary pr-5 pl-4 font-medium text-primary-foreground outline-none sm:right-[calc(2rem+env(safe-area-inset-right))] sm:bottom-[calc(2rem+env(safe-area-inset-bottom))]',
+            'group fixed right-[calc(1.25rem+env(safe-area-inset-right))] bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-30 flex h-14 items-center gap-2 rounded-surface bg-primary pr-5 pl-4 font-medium text-primary-foreground outline-none desk:right-[calc(2rem+env(safe-area-inset-right))] desk:bottom-[calc(2rem+env(safe-area-inset-bottom))]',
             'shadow-raised transition-[transform,box-shadow] duration-200 ease-[var(--ease-out)]',
             'hover:-translate-y-0.5 hover:shadow-overlay active:translate-y-0 active:scale-[0.97]',
             'focus-visible:ring-2 focus-visible:ring-ring',
             isNewDraft && 'opacity-0',
-            fabCompact && 'max-sm:w-14 max-sm:justify-center max-sm:px-0',
+            fabCompact && 'phone:w-14 phone:justify-center phone:px-0',
             // Wide screens write from the "Take a note…" bar at the top instead (FAB-01).
             'lg:hidden',
             // Out of the way while typing on a phone (search box, dialogs).
@@ -2770,7 +2772,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           )}
         >
           <Plus className="size-5 shrink-0 transition-transform duration-300 ease-[var(--ease-spring)] group-hover:rotate-90" />
-          <span className={cn(fabCompact && 'max-sm:sr-only')}>{view.kind === 'bookmarks' ? t('bm.new') : t('nb.newNote')}</span>
+          <span className={cn(fabCompact && 'phone:sr-only')}>{view.kind === 'bookmarks' ? t('bm.new') : t('nb.newNote')}</span>
         </button>
       )}
 
@@ -2988,13 +2990,13 @@ function Chip({ active, quiet, onClick, count, title, children, icon, label }: C
         aria-current={active ? 'true' : undefined}
         style={active && !quiet ? { viewTransitionName: 'chip-active' } : undefined}
         className={cn(
-          'relative flex h-9 items-center gap-2 rounded-full px-4 text-sm outline-none max-sm:px-3 focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:h-11',
+          'relative flex h-9 items-center gap-2 rounded-full px-4 text-sm outline-none phone:px-3 focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:h-11',
           active ? (quiet ? 'bg-foreground/[0.07] font-medium text-foreground' : 'font-medium text-primary-foreground') : 'text-foreground/75 hover:bg-accent hover:text-foreground',
         )}
       >
         {active && !quiet && <span aria-hidden className="absolute inset-0 rounded-full bg-primary" />}
         {icon && <span className="relative [&_svg]:size-4">{icon}</span>}
-        <span className={cn('relative', icon && 'max-sm:hidden')}>{children ?? label}</span>
+        <span className={cn('relative', icon && 'phone:hidden')}>{children ?? label}</span>
         {!!count && <span className={cn('relative text-xs tabular-nums', active ? 'opacity-75' : 'text-muted-foreground')}>{count}</span>}
       </button>
     </li>
@@ -3143,7 +3145,7 @@ function SpaceBanner({ space, me, onPeople, onRename, onExit }: { space: SpaceVi
       </div>
       <div className="flex shrink-0 gap-1">
         <Button variant="outline" size="sm" onClick={onPeople}>
-          <Users /> <span className="max-sm:sr-only">{t('sp.peopleButton')}</span>
+          <Users /> <span className="phone:sr-only">{t('sp.peopleButton')}</span>
         </Button>
         <SpaceMenu space={space} variant="outline" onRename={onRename} onExit={onExit} />
       </div>

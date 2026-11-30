@@ -47,7 +47,7 @@ export function StorageDialog({ open, onOpenChange, maxUploadBytes }: { open: bo
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="desk:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <HardDrive className="size-5" aria-hidden /> {t('st.title')}

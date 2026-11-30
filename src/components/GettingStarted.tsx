@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils'
 export function PasskeyPrompt({ onSetUp, onNotNow }: { onSetUp: () => void; onNotNow: () => void }) {
   const { t } = useI18n()
   return (
-    <section aria-labelledby="passkey-prompt" className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-surface border bg-surface p-4 shadow-card animate-in fade-in-0 duration-300 sm:p-5">
+    <section aria-labelledby="passkey-prompt" className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-surface border bg-surface p-4 shadow-card animate-in fade-in-0 duration-300 desk:p-5">
       <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/15 text-link [&_svg]:size-5">
         <Fingerprint />
       </span>
@@ -23,7 +23,7 @@ export function PasskeyPrompt({ onSetUp, onNotNow }: { onSetUp: () => void; onNo
         </h2>
         <p className="text-sm text-pretty text-muted-foreground">{t('start.passkeyBody')}</p>
       </div>
-      <div className="flex shrink-0 gap-2 max-sm:w-full max-sm:justify-end">
+      <div className="flex shrink-0 gap-2 phone:w-full phone:justify-end">
         <Button variant="ghost" onClick={onNotNow}>
           {t('start.notNow')}
         </Button>
@@ -48,7 +48,7 @@ export function GettingStarted({ steps, onStep, onDismiss }: { steps: { step: On
   }
   const left = steps.filter((s) => !s.done).length
   return (
-    <section aria-labelledby="getting-started" className="mb-6 rounded-surface border bg-surface p-4 shadow-card animate-in fade-in-0 duration-300 sm:p-5">
+    <section aria-labelledby="getting-started" className="mb-6 rounded-surface border bg-surface p-4 shadow-card animate-in fade-in-0 duration-300 desk:p-5">
       <div className="mb-3 flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <h2 id="getting-started" className="font-semibold">
@@ -62,7 +62,7 @@ export function GettingStarted({ steps, onStep, onDismiss }: { steps: { step: On
           </Button>
         </Tooltip>
       </div>
-      <ol className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+      <ol className="grid gap-2 desk:grid-cols-2 xl:grid-cols-4">
         {steps.map(({ step, done }) => (
           <li key={step}>
             <button

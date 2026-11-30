@@ -52,10 +52,10 @@ export function LabelMenu({ value, allLabels, onChange, onToggle, disabled, text
             size={text ? 'sm' : 'icon-sm'}
             aria-label={t('act.labels')}
             disabled={disabled}
-            className={cn(text === 'wide' && 'max-sm:aspect-square max-sm:px-0')}
+            className={cn(text === 'wide' && 'phone:aspect-square phone:px-0')}
           >
             <Tag />
-            {text && <span className={cn(text === 'wide' && 'max-sm:hidden')}>{t('act.labels')}</span>}
+            {text && <span className={cn(text === 'wide' && 'phone:hidden')}>{t('act.labels')}</span>}
           </Button>
         </DropdownMenuTrigger>
       </Tooltip>

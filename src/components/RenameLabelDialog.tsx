@@ -37,7 +37,7 @@ export function RenameLabelDialog({ label, labels, onClose, onRename }: Props) {
 
   return (
     <Dialog open={label !== null} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-sm">
+      <DialogContent className="desk:max-w-sm">
         <DialogHeader>
           <DialogTitle>{t('labels.renameTitle')}</DialogTitle>
           <DialogDescription className="sr-only">{t('labels.renameTitle')}</DialogDescription>

@@ -32,7 +32,7 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(var(--vvh,100dvh)-2rem)] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[calc(var(--vvh,100dvh)-2rem)] overflow-y-auto desk:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t('bm.captureTitle')}</DialogTitle>
           <DialogDescription>{t('bm.captureLead')}</DialogDescription>

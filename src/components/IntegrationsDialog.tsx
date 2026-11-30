@@ -142,7 +142,7 @@ function CreateTokenForm({ disabled, onCreated }: { disabled: boolean; onCreated
           </label>
           <Input id={nameId} value={name} maxLength={60} enterKeyHint="done" placeholder={t('int.namePlaceholder')} onChange={(e) => setName(e.target.value)} />
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 desk:grid-cols-2">
           <fieldset className="grid gap-1.5">
             <legend className="mb-1.5 text-sm font-medium">{t('int.access')}</legend>
             <div className="flex rounded-md bg-muted p-0.5 text-sm" role="radiogroup">

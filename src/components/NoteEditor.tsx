@@ -45,6 +45,8 @@ import { ResumeMismatchError, unfinishedHeader, UploadGate } from '@/lib/files'
 import { forgetUpload, rememberUpload, unfinishedFor, type UnfinishedUpload } from '@/lib/unfinishedUploads'
 import { cn } from '@/lib/utils'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
+import { PHONE_QUERY } from '@/lib/phone'
+import { useAutoGrow } from '@/hooks/useAutoGrow'
 import { isMac } from '@/lib/platform'
 import { FindBar, FindMarks, useFind } from './FindBar'
 
@@ -157,7 +159,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   const linking = useContext(NoteLinksContext)
   const pickerId = useId()
   const bodyRef = useRef<HTMLTextAreaElement>(null)
-  const titleRef = useRef<HTMLInputElement>(null)
+  const titleRef = useRef<HTMLTextAreaElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   // The reading-mode wrapper around NoteMarkdown, where Contents finds the drawn headings.
   const textRef = useRef<HTMLDivElement>(null)
@@ -170,7 +172,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   // Contents is a column beside the text from here up; below, a dialog of its own.
   const wide = useMediaQuery('(min-width: 1024px)')
   // Phones: the toolbar keeps the everyday buttons and puts the rest in a ⋯ menu, so nothing is cut off.
-  const narrow = useMediaQuery('(max-width: 639px)')
+  const narrow = useMediaQuery(PHONE_QUERY)
   const coarse = useMediaQuery('(pointer: coarse)')
   const fileInput = useRef<HTMLInputElement>(null)
   const cameraInput = useRef<HTMLInputElement>(null)
@@ -196,6 +198,10 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   const draftRef = useRef<Note | null>(note)
   draftRef.current = draft
   if (draftSink) draftSink.current = draft
+
+  // Grow with the text where CSS field-sizing isn't there (M-06); the title only where it wraps.
+  useAutoGrow(bodyRef)
+  useAutoGrow(titleRef, narrow)
 
   const live = useLiveNote({
     target: liveTarget ? { ...liveTarget, current } : null,
@@ -955,7 +961,10 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         showClose={false}
         aria-describedby={undefined}
         className={cn(
-          'paper max-w-2xl gap-0 rounded-surface border-0 p-0 shadow-overlay max-sm:top-[var(--vvt,0px)] max-sm:flex max-sm:h-[var(--vvh,100dvh)] max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:translate-y-0 max-sm:flex-col max-sm:overflow-hidden max-sm:rounded-none max-sm:p-0 max-sm:pt-[env(safe-area-inset-top)]',
+          'paper max-w-2xl gap-0 rounded-surface border-0 p-0 shadow-overlay phone:top-[var(--vvt,0px)] phone:flex phone:h-[var(--vvh,100dvh)] phone:max-h-none phone:w-full phone:max-w-none phone:translate-y-0 phone:flex-col phone:overflow-hidden phone:rounded-none phone:p-0 phone:pt-[env(safe-area-inset-top)]',
+          // Phones: pinned to the left edge, not centred with a -50% shift, which can land on half a pixel
+          // and show the backdrop down the edge (M-18). Clear of the notch on its side (M-03).
+          'phone:left-0 phone:translate-x-0 phone:pr-[env(safe-area-inset-right)] phone:pl-[env(safe-area-inset-left)]',
           // Contents as a column: the dialog grows by its width, so the text keeps its own.
           column && 'lg:max-w-[56rem]',
         )}
@@ -991,12 +1000,15 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         <DialogTitle className="sr-only">{draft.title || t('ed.srTitle')}</DialogTitle>
         <DialogDescription className="sr-only">{t('ed.srDescription')}</DialogDescription>
 
-        <div className="flex items-start gap-2 px-5 pt-4">
-          <input
+        <div className="flex items-start gap-2 px-5 pt-4 phone:keyboard:pt-1">
+          {/* The whole title, wrapping onto more lines on phones (M-17); one line, as before, on wider screens. */}
+          <textarea
             ref={titleRef}
+            rows={1}
             value={draft.title}
             readOnly={locked}
-            onChange={(e) => change({ title: e.target.value })}
+            // A title is one line: line breaks pasted in become spaces.
+            onChange={(e) => change({ title: e.target.value.replace(/\r?\n/g, ' ') })}
             onSelect={(e) => selected('title', e.currentTarget)}
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
@@ -1007,12 +1019,17 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
             placeholder={t('ed.title')}
             maxLength={300}
             enterKeyHint="next"
-            className="min-w-0 flex-1 bg-transparent py-1 text-lg font-semibold outline-none placeholder:text-muted-foreground"
+            className={cn(
+              'field-sizing-content min-w-0 flex-1 resize-none bg-transparent py-1 text-lg font-semibold phone:leading-snug outline-none placeholder:text-muted-foreground [overflow-wrap:anywhere]',
+              'desk:h-9 desk:[field-sizing:fixed] desk:overflow-hidden desk:whitespace-pre',
+              // Typing in the text with the keyboard up: the title's first line only, for room (M-01).
+              'phone:keyboard:not-focus:max-h-9 phone:keyboard:not-focus:overflow-hidden',
+            )}
           />
           <PinButton note={draft} onChange={(p) => change(p)} />
           {/* Phones: Done sits at the top, where the thumb and the eye already are. */}
           {/* Editing a saved note, Done goes back to reading it (no Edit/Preview switch on phones); reading, it closes. */}
-          <Button variant="ghost" size="sm" className="-mr-2 font-semibold sm:hidden" onClick={() => (narrow && !preview && !locked && !isNew && draft.body ? setPreview(true) : onClose(draft))}>
+          <Button variant="ghost" size="sm" className="-mr-2 font-semibold desk:hidden" onClick={() => (narrow && !preview && !locked && !isNew && draft.body ? setPreview(true) : onClose(draft))}>
             {t('ed.done')}
           </Button>
         </div>
@@ -1032,7 +1049,8 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         )}
         {/* When it was saved, and the switch between reading and editing, right above the text it switches. */}
         {(status || !locked || hasOutline) && (
-          <div className="flex min-h-8 items-center gap-3 px-5 pb-1">
+          // Hidden while typing on a phone: the keyboard leaves little room for the text (M-01).
+          <div className="flex min-h-8 items-center gap-3 px-5 pb-1 phone:keyboard:hidden">
             <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground" aria-live="polite">
               {status}
             </p>
@@ -1040,7 +1058,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               <Button
                 variant="ghost"
                 size="sm"
-                className="-my-1 shrink-0 gap-1.5 px-2 text-muted-foreground hover:text-foreground max-sm:h-11"
+                className="-my-1 shrink-0 gap-1.5 px-2 text-muted-foreground hover:text-foreground phone:h-11"
                 {...(wide ? { 'aria-expanded': column, 'aria-controls': column ? outlineId : undefined } : { 'aria-haspopup': 'dialog' as const })}
                 onClick={() => (wide ? setOutlineOpen((open) => !open) : setOutlineSheet(true))}
               >
@@ -1051,7 +1069,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
             {!locked && (
               <Segmented
                 // Phones: tap the text to edit, Done to read again (MOB-01).
-                className="shrink-0 max-sm:hidden"
+                className="shrink-0 phone:hidden"
                 label={t('ed.mode')}
                 value={preview ? 'preview' : 'edit'}
                 onChange={edit}
@@ -1090,7 +1108,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         )}
 
         {/* Always here, so the scrolling box and the textarea are never remounted when Contents opens. Phones: not a box at all. */}
-        <div className="min-w-0 max-sm:contents sm:flex sm:min-h-0">
+        <div className="min-w-0 phone:contents desk:flex desk:min-h-0">
         {column && (
           <NoteOutline
             id={outlineId}
@@ -1098,12 +1116,12 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
             marked={marked}
             onPick={(h) => goToHeading(h, false)}
             onToggle={toggleFold}
-            className="w-56 shrink-0 overflow-y-auto overscroll-contain border-r border-foreground/10 py-2 pr-2 pl-3 sm:max-h-[60vh]"
+            className="w-56 shrink-0 overflow-y-auto overscroll-contain border-r border-foreground/10 py-2 pr-2 pl-3 desk:max-h-[60vh]"
           />
         )}
         <div
           ref={scrollRef}
-          className={cn('min-h-40 min-w-0 overflow-y-auto overscroll-contain px-5 py-2 max-sm:min-h-0 max-sm:flex-1 sm:max-h-[60vh] sm:flex-1', preview && !locked && 'cursor-text')}
+          className={cn('min-h-40 min-w-0 overflow-y-auto overscroll-contain px-5 py-2 phone:min-h-0 phone:flex-1 desk:max-h-[60vh] desk:flex-1', preview && !locked && 'cursor-text')}
           onClick={editBelow}
           onDragOver={(e) => {
             if (canAttach && Array.from(e.dataTransfer.types).includes('Files')) e.preventDefault()
@@ -1196,7 +1214,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
                   <button
                     key={tpl.id}
                     type="button"
-                    className="max-w-48 truncate rounded-full border border-foreground/15 px-2.5 py-1 text-xs font-medium hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none max-sm:py-1.5"
+                    className="max-w-48 truncate rounded-full border border-foreground/15 px-2.5 py-1 text-xs font-medium hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none phone:py-1.5"
                     onClick={() => startFrom(tpl)}
                   >
                     {templateName(tpl) || t('tpl.untitled')}
@@ -1205,7 +1223,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
                 {onAllTemplates && (
                   <button
                     type="button"
-                    className="rounded-full px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none max-sm:py-1.5"
+                    className="rounded-full px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none phone:py-1.5"
                     onClick={onAllTemplates}
                   >
                     {t('tpl.all')}
@@ -1227,13 +1245,13 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         </div>
 
         {draft.reminder && !draft.trashedAt && !inProtected && (
-          <div className="flex flex-wrap gap-1.5 px-5 pb-2">
+          <div className="flex flex-wrap gap-1.5 px-5 pb-2 phone:keyboard:hidden">
             <ReminderMenu note={draft} onChange={change} variant="chip" />
           </div>
         )}
 
         {(draft.labels.length > 0 || (draft.category && categories.byId.has(draft.category))) && (
-          <ul className="flex flex-wrap gap-1.5 px-5 pb-2">
+          <ul className="flex flex-wrap gap-1.5 px-5 pb-2 phone:keyboard:hidden">
             {draft.category && categories.byId.has(draft.category) && (() => {
               const c = categories.byId.get(draft.category)!
               return (
@@ -1333,14 +1351,30 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         )}
 
         {/* Editing: Bold, Italic, Heading, lists, Quote, Link and Code, so nobody needs to know Markdown (ED-02). */}
-        {!preview && !locked && !draft.trashedAt && !(narrow && find.open) && <FormatBar onFormat={format} narrow={narrow} onLinkToNote={links ? linkToNote : undefined} />}
+        {/* Phones, typing with the keyboard up: the two bars become one row that scrolls sideways, so the
+            text keeps the room (M-01). The page itself still never scrolls sideways. */}
+        <div
+          className={cn(
+            'phone:keyboard:flex phone:keyboard:items-center phone:keyboard:overflow-x-auto phone:keyboard:overscroll-x-contain phone:keyboard:border-t phone:keyboard:border-foreground/10 phone:keyboard:px-3 phone:keyboard:py-1 phone:keyboard:[scrollbar-width:none]',
+            // The right edge fades, so the row reads as one that goes on.
+            'phone:keyboard:[mask-image:linear-gradient(to_right,black_calc(100%-2.5rem),transparent)]',
+          )}
+        >
+        {!preview && !locked && !draft.trashedAt && !(narrow && find.open) && (
+          <>
+            <FormatBar onFormat={format} narrow={narrow} onLinkToNote={links ? linkToNote : undefined} />
+            <span aria-hidden className="hidden phone:keyboard:mx-1 phone:keyboard:block phone:keyboard:h-6 phone:keyboard:w-px phone:keyboard:shrink-0 phone:keyboard:bg-foreground/15" />
+          </>
+        )}
 
         <div
           // One row on every screen: the everyday buttons, More, and Close at the end (Done, at the top, on phones).
           className={cn(
-            'flex items-center gap-0.5 px-3 pb-3 max-sm:border-t max-sm:border-foreground/10 max-sm:pt-2 max-sm:pb-[calc(0.75rem+env(safe-area-inset-bottom))] [html[data-keyboard=open]_&]:pb-2',
+            'flex items-center gap-0.5 px-3 pb-3 phone:border-t phone:border-foreground/10 phone:pt-2 phone:pb-[calc(0.75rem+env(safe-area-inset-bottom))] keyboard:pb-2 phone:keyboard:pb-0',
             // Phones: the buttons spread across the bar, like the app bar they sit in.
             narrow && !draft.trashedAt && 'justify-between',
+            // Typing: part of the one sideways row (above).
+            'phone:keyboard:shrink-0 phone:keyboard:justify-start phone:keyboard:border-t-0 phone:keyboard:p-0',
           )}
         >
           {/* The everyday actions: Checklist, Attach, Labels, Color; everything else is in More (src/lib/noteActions.ts). */}
@@ -1424,12 +1458,15 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           />
           {/* How to start editing, said where you look for the buttons (not in a tooltip). Phones have no room. */}
           {preview && !locked && (
-            <span className="ml-auto truncate pl-2 text-xs text-muted-foreground max-sm:hidden">{coarse ? t('ed.tapHint') : t('ed.clickHint')}</span>
+            <span className="ml-auto truncate pl-2 text-xs text-muted-foreground phone:hidden">{coarse ? t('ed.tapHint') : t('ed.clickHint')}</span>
           )}
           {/* Phones close with Done, at the top. */}
-          <Button variant="ghost" size="sm" className={cn('shrink-0 max-sm:hidden', !(preview && !locked) && 'ml-auto')} onClick={() => onClose(draft)}>
+          <Button variant="ghost" size="sm" className={cn('shrink-0 phone:hidden', !(preview && !locked) && 'ml-auto')} onClick={() => onClose(draft)}>
             {t('common.close')}
           </Button>
+        </div>
+        {/* Room at the end of the sideways row, so its last button scrolls clear of the fade. */}
+        <span aria-hidden className="hidden phone:keyboard:block phone:keyboard:w-8 phone:keyboard:shrink-0" />
         </div>
 
         {/* WebKit: the note is drawn for printing; this tap is the one that may print. */}
@@ -1480,7 +1517,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         <Dialog open={sheet} onOpenChange={setOutlineSheet}>
           <DialogContent
             aria-describedby={undefined}
-            className="max-w-sm gap-3 max-sm:top-auto max-sm:bottom-0 max-sm:max-h-[70dvh] max-sm:w-full max-sm:max-w-none max-sm:translate-y-0 max-sm:rounded-b-none max-sm:pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
+            className="max-w-sm gap-3 phone:top-auto phone:bottom-0 phone:left-0 phone:max-h-[70dvh] phone:w-full phone:max-w-none phone:translate-x-0 phone:translate-y-0 phone:rounded-b-none phone:pr-[max(1.25rem,env(safe-area-inset-right))] phone:pb-[calc(1.25rem+env(safe-area-inset-bottom))] phone:pl-[max(1.25rem,env(safe-area-inset-left))]"
             onCloseAutoFocus={(e) => {
               const h = pickedHeading.current
               pickedHeading.current = null
@@ -1518,9 +1555,14 @@ function FormatBar({ onFormat, narrow, onLinkToNote }: { onFormat: (a: FormatAct
   const { t } = useI18n()
   // The Link menu's choice, acted on once the menu has let go of focus (as Insert table does in More).
   const chosen = useRef<'web' | 'note' | null>(null)
-  const buttonClass = cn('text-muted-foreground hover:text-foreground', narrow && 'size-11 min-w-0 shrink')
+  // Typing on a phone the bar is part of one row that scrolls sideways: full-size buttons, no shrinking.
+  const buttonClass = cn('text-muted-foreground hover:text-foreground', narrow && 'size-11 min-w-0 shrink phone:keyboard:shrink-0')
   return (
-    <div role="toolbar" aria-label={t('fmt.bar')} aria-orientation="horizontal" className={cn('flex items-center gap-0.5 px-3 pb-1', narrow && 'justify-between border-t border-foreground/10 pt-1')}>
+    <div role="toolbar" aria-label={t('fmt.bar')} aria-orientation="horizontal" className={cn(
+        'flex items-center gap-0.5 px-3 pb-1',
+        narrow && 'justify-between border-t border-foreground/10 pt-1 phone:keyboard:shrink-0 phone:keyboard:justify-start phone:keyboard:border-t-0 phone:keyboard:p-0',
+      )}
+    >
       {FORMAT_BUTTONS.map(({ action, icon: Icon, label, keys }) =>
         action === 'link' && onLinkToNote ? (
           // Link: a web address (Ctrl/⌘+K, as before) or another note. Pointer down isn't prevented

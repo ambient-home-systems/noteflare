@@ -178,7 +178,7 @@ export function VersionHistoryDialog({ open, onOpenChange, note, source, onResto
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* Over the editor: clicks and keys inside must not reach it. */}
-      <DialogContent className="sm:max-w-4xl" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+      <DialogContent className="desk:max-w-4xl" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <History className="size-5" aria-hidden /> {t('vh.title')}
@@ -194,7 +194,7 @@ export function VersionHistoryDialog({ open, onOpenChange, note, source, onResto
             </Button>
           </div>
         ) : state === 'loading' ? (
-          <div className="grid gap-4 sm:grid-cols-[14rem_minmax(0,1fr)]" aria-busy>
+          <div className="grid gap-4 desk:grid-cols-[14rem_minmax(0,1fr)]" aria-busy>
             <div className="grid content-start gap-2">
               {[0, 1, 2].map((i) => (
                 <div key={i} className="skeleton h-9 rounded-md" />
@@ -205,9 +205,9 @@ export function VersionHistoryDialog({ open, onOpenChange, note, source, onResto
         ) : list.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t('vh.empty')}</p>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-[14rem_minmax(0,1fr)]">
+          <div className="grid gap-4 desk:grid-cols-[14rem_minmax(0,1fr)]">
             {/* The versions, by day; on phones a short scrolling list above the version. */}
-            <nav aria-label={t('vh.list')} className="max-h-40 overflow-y-auto overscroll-contain rounded-md border p-1 sm:max-h-[60vh]">
+            <nav aria-label={t('vh.list')} className="max-h-40 overflow-y-auto overscroll-contain rounded-md border p-1 desk:max-h-[60vh]">
               {days.map((d) => (
                 <div key={d.day} className="grid gap-0.5 pb-1">
                   <p className="px-2 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground">{dayLabel(d.day)}</p>
@@ -236,13 +236,13 @@ export function VersionHistoryDialog({ open, onOpenChange, note, source, onResto
                 label={t('vh.show')}
                 value={view}
                 onChange={setView}
-                className="sm:max-w-xs"
+                className="desk:max-w-xs"
                 options={[
                   { value: 'version', label: t('vh.version') },
                   { value: 'changes', label: t('vh.changes') },
                 ]}
               />
-              <div className="max-h-[45vh] min-h-32 overflow-y-auto overscroll-contain rounded-md border p-3 sm:max-h-[50vh]" aria-live="polite">
+              <div className="max-h-[45vh] min-h-32 overflow-y-auto overscroll-contain rounded-md border p-3 desk:max-h-[50vh]" aria-live="polite">
                 {current === 'failed' ? (
                   <p className="text-sm text-muted-foreground">{t('vh.unreadable')}</p>
                 ) : !text ? (

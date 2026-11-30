@@ -363,12 +363,12 @@ export function FindBar(p: BarProps) {
       size="sm"
       aria-label={label}
       disabled={!p.count || p.words}
-      className="shrink-0 text-muted-foreground hover:text-foreground max-sm:aspect-square max-sm:px-0"
+      className="shrink-0 text-muted-foreground hover:text-foreground phone:aspect-square phone:px-0"
       onPointerDown={keepFocus}
       onClick={onClick}
     >
-      <span className="sm:hidden">{svg}</span>
-      <span className="max-sm:hidden">{label}</span>
+      <span className="desk:hidden">{svg}</span>
+      <span className="phone:hidden">{label}</span>
     </Button>
   )
   return (
@@ -398,7 +398,7 @@ export function FindBar(p: BarProps) {
           />
           <span role="status" aria-live="polite" className="flex shrink-0 items-baseline gap-1.5 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
             {status}
-            {status && p.words && p.count > 0 && <span className="opacity-80 max-sm:hidden">· {t('find.eachWord')}</span>}
+            {status && p.words && p.count > 0 && <span className="opacity-80 phone:hidden">· {t('find.eachWord')}</span>}
           </span>
         </div>
         {icon(t('find.exact'), () => p.onExact(!p.exact), <CaseSensitive />, { pressed: p.exact })}
@@ -409,7 +409,7 @@ export function FindBar(p: BarProps) {
             variant="ghost"
             size="sm"
             aria-expanded={p.replaceRow}
-            className={cn('shrink-0 text-muted-foreground hover:text-foreground max-sm:hidden', p.replaceRow && 'text-foreground')}
+            className={cn('shrink-0 text-muted-foreground hover:text-foreground phone:hidden', p.replaceRow && 'text-foreground')}
             onPointerDown={keepFocus}
             onClick={p.onToggleReplace}
           >

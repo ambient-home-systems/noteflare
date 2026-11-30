@@ -23,7 +23,7 @@ export function ConfirmHost() {
       <DialogContent
         role="alertdialog"
         showClose={false}
-        className="sm:max-w-md"
+        className="desk:max-w-md"
         onOpenAutoFocus={(e) => {
           e.preventDefault()
           ;(request?.destructive ? cancelRef : confirmRef).current?.focus()

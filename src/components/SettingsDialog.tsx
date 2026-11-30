@@ -77,24 +77,24 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         // Phones: the whole screen, like a page of its own.
-        className="max-h-[min(40rem,calc(var(--vvh,100dvh)-2rem))] gap-0 overflow-hidden p-0 sm:max-w-2xl max-sm:inset-0 max-sm:top-0 max-sm:left-0 max-sm:h-[var(--vvh,100dvh)] max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:grid-rows-[auto_auto_minmax(0,1fr)] max-sm:rounded-none max-sm:p-0"
+        className="max-h-[min(40rem,calc(var(--vvh,100dvh)-2rem))] gap-0 overflow-hidden p-0 desk:max-w-2xl phone:inset-0 phone:top-0 phone:left-0 phone:h-[var(--vvh,100dvh)] phone:max-h-none phone:w-full phone:max-w-none phone:translate-x-0 phone:translate-y-0 phone:grid-rows-[auto_auto_minmax(0,1fr)] phone:rounded-none phone:p-0 phone:pt-[env(safe-area-inset-top)] phone:pr-[env(safe-area-inset-right)] phone:pl-[env(safe-area-inset-left)]"
         // Focus the dialog itself (its title is read out); Tab goes on to the sections, then the rows.
         onOpenAutoFocus={(e) => {
           e.preventDefault()
           ;(e.currentTarget as HTMLElement | null)?.focus()
         }}
       >
-        <DialogHeader className="border-b px-6 py-4 max-sm:px-5">
+        <DialogHeader className="border-b px-6 py-4 phone:px-5">
           <DialogTitle>{t('set.title')}</DialogTitle>
           <DialogDescription className="sr-only">{t('set.description')}</DialogDescription>
         </DialogHeader>
-        <div className="grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] sm:grid-cols-[11rem_minmax(0,1fr)]">
+        <div className="grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] desk:grid-cols-[11rem_minmax(0,1fr)]">
           <div
             role="tablist"
             aria-orientation="vertical"
             aria-label={t('set.title')}
             // Phones: one row that scrolls sideways if the tabs don't fit.
-            className="flex min-w-0 gap-1 overflow-x-auto border-b p-2 [scrollbar-width:none] sm:flex-col sm:border-r sm:border-b-0 sm:p-3"
+            className="flex min-w-0 gap-1 overflow-x-auto border-b p-2 [scrollbar-width:none] desk:flex-col desk:border-r desk:border-b-0 desk:p-3"
           >
             {sections.map((s, i) => (
               <button
@@ -111,12 +111,12 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
                 onClick={() => onSection(s.id)}
                 onKeyDown={(e) => onTabKey(e, i)}
                 className={cn(
-                  'flex h-9 shrink-0 items-center rounded-lg px-3 text-left text-sm whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring max-sm:justify-center [@media(pointer:coarse)]:h-11',
+                  'flex h-9 shrink-0 items-center rounded-lg px-3 text-left text-sm whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring phone:justify-center [@media(pointer:coarse)]:h-11',
                   section === s.id ? 'bg-primary/15 font-medium text-foreground' : 'text-foreground/80 hover:bg-accent hover:text-foreground',
                 )}
               >
                 {s.label}
-                {s.badge && <span aria-label={t('nb.updateReady')} className="ml-auto size-2 shrink-0 rounded-full bg-link max-sm:ml-1.5" />}
+                {s.badge && <span aria-label={t('nb.updateReady')} className="ml-auto size-2 shrink-0 rounded-full bg-link phone:ml-1.5" />}
               </button>
             ))}
           </div>
@@ -124,7 +124,7 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
             role="tabpanel"
             id={`${tabsId}-${section}-panel`}
             aria-labelledby={`${tabsId}-${section}`}
-            className="max-h-[min(32rem,calc(var(--vvh,100dvh)-10rem))] overflow-y-auto overscroll-contain p-3 max-sm:max-h-none max-sm:pb-[calc(1rem+env(safe-area-inset-bottom))] sm:p-4"
+            className="max-h-[min(32rem,calc(var(--vvh,100dvh)-10rem))] overflow-y-auto overscroll-contain p-3 phone:max-h-none phone:pb-[calc(1rem+env(safe-area-inset-bottom))] desk:p-4"
           >
             <ul className="grid gap-1">
               {section === 'general' && (
@@ -205,7 +205,7 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
                 </>
               )}
               {section === 'people' && people && (
-                <li className="px-1 sm:px-2">
+                <li className="px-1 desk:px-2">
                   <PeopleSettings managed={people.managed} />
                 </li>
               )}
@@ -272,7 +272,7 @@ function Row({
         <span className="flex min-w-48 flex-1">
           <RowText icon={icon} title={title} body={body} labelFor={id} />
         </span>
-        <div className="ml-auto shrink-0 max-sm:w-full max-sm:pl-9">{children(id)}</div>
+        <div className="ml-auto shrink-0 phone:w-full phone:pl-9">{children(id)}</div>
       </li>
     )
   return (
@@ -315,7 +315,7 @@ function Select({ id, value, onChange, children }: { id: string; value: string; 
       id={id}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="h-9 min-w-36 rounded-lg border border-input bg-surface px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring max-sm:w-full [@media(pointer:coarse)]:h-11"
+      className="h-9 min-w-36 rounded-lg border border-input bg-surface px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring phone:w-full [@media(pointer:coarse)]:h-11"
     >
       {children}
     </select>

@@ -38,10 +38,10 @@ export function CategoryMenu({ value, categories, onChange, onCreate, disabled, 
             size={text ? 'sm' : 'icon-sm'}
             aria-label={label}
             disabled={disabled}
-            className={cn(current && 'text-link', text === 'wide' && 'max-sm:aspect-square max-sm:px-0')}
+            className={cn(current && 'text-link', text === 'wide' && 'phone:aspect-square phone:px-0')}
           >
             <FolderInput />
-            {text && <span className={cn(text === 'wide' && 'max-sm:hidden')}>{t('cat.menu')}</span>}
+            {text && <span className={cn(text === 'wide' && 'phone:hidden')}>{t('cat.menu')}</span>}
           </Button>
         </DropdownMenuTrigger>
       </Tooltip>

@@ -97,7 +97,7 @@ export function MoveNotesPicker({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="desk:max-w-lg">
         <DialogHeader>
           <DialogTitle className="pr-8">{t('sp.moveNotesInto', { name })}</DialogTitle>
           <DialogDescription>{t('sp.moveLead')}</DialogDescription>

@@ -27,7 +27,7 @@ function DialogContent({
         className={cn(
           'fixed top-1/2 left-1/2 z-50 grid w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 grid-cols-[minmax(0,1fr)] gap-4 rounded-surface border bg-surface p-6 shadow-overlay outline-none',
           // Phones: centre in the part of the screen the keyboard leaves visible, and scroll inside.
-          'max-sm:top-[calc(var(--vvt,0px)+var(--vvh,100dvh)/2)] max-sm:max-h-[calc(var(--vvh,100dvh)-1.5rem)] max-sm:overflow-y-auto max-sm:overscroll-contain max-sm:p-5',
+          'phone:top-[calc(var(--vvt,0px)+var(--vvh,100dvh)/2)] phone:max-h-[calc(var(--vvh,100dvh)-1.5rem)] phone:overflow-y-auto phone:overscroll-contain phone:p-5',
           'duration-200 ease-[var(--ease-out)] data-[state=open]:animate-in data-[state=open]:zoom-in-95 data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-bottom-2',
           'data-[state=closed]:animate-out data-[state=closed]:zoom-out-95 data-[state=closed]:fade-out-0',
           className,
@@ -51,7 +51,7 @@ function DialogHeader({ className, ...props }: React.ComponentProps<'div'>) {
 }
 
 function DialogFooter({ className, ...props }: React.ComponentProps<'div'>) {
-  return <div className={cn('flex flex-col-reverse gap-2 sm:flex-row sm:justify-end', className)} {...props} />
+  return <div className={cn('flex flex-col-reverse gap-2 desk:flex-row desk:justify-end', className)} {...props} />
 }
 
 function DialogTitle({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Title>) {

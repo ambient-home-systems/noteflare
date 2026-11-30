@@ -150,7 +150,7 @@ export function TemplatesDialog({ open, onOpenChange, templates, readOnly, onUse
               </h3>
               <p className="text-xs text-muted-foreground">{t('tpl.startersHint')}</p>
             </div>
-            <ul className="-mx-2 grid gap-0.5 sm:grid-cols-2">
+            <ul className="-mx-2 grid gap-0.5 desk:grid-cols-2">
               {starters.map(({ id, name }) => {
                 const added = names.has(name.toLocaleLowerCase())
                 return (
@@ -158,7 +158,7 @@ export function TemplatesDialog({ open, onOpenChange, templates, readOnly, onUse
                     <span className="min-w-0 flex-1 truncate text-sm">{name}</span>
                     <Button variant="ghost" size="sm" disabled={added} onClick={() => onAddStarter(id)} aria-label={added ? `${name}: ${t('tpl.added')}` : `${t('tpl.add')}: ${name}`}>
                       {added ? <Check /> : <Plus />}
-                      {!added && <span className="max-sm:sr-only">{t('tpl.add')}</span>}
+                      {!added && <span className="phone:sr-only">{t('tpl.add')}</span>}
                     </Button>
                   </li>
                 )

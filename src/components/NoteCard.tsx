@@ -270,7 +270,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
           inProtected={inProtected}
         />
       ) : (
-      <div onClick={clickCard} className={cn('relative z-[1] p-4 pb-2 max-sm:p-3', touchActions && '[@media(hover:none)]:pb-3.5 max-sm:[@media(hover:none)]:pb-3', revealing && 'reveal-content')}>
+      <div onClick={clickCard} className={cn('relative z-[1] p-4 pb-2 phone:p-3', touchActions && '[@media(hover:none)]:pb-3.5 phone:[@media(hover:none)]:pb-3', revealing && 'reveal-content')}>
         {selecting ? (
           <span
             aria-hidden
@@ -282,7 +282,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
             {selected && <Check className="size-4" />}
           </span>
         ) : (
-          <div className="absolute top-2 right-2 z-10 flex max-sm:top-1 max-sm:right-1">
+          <div className="absolute top-2 right-2 z-10 flex phone:top-1 phone:right-1">
             {/* Pointer screens: Pin shows on hover (always, once pinned). Touch screens: a pinned note shows its pin, and ⋯ holds the rest. */}
             <div className={cn(note.pinned ? '' : cn(reveal, touchActions && '[@media(hover:none)]:hidden'))}>
               {live || HOVERLESS ? (
@@ -307,7 +307,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
         {note.title && (
           <h3
             className={cn(
-              'mb-1.5 pr-8 text-[1.0625rem] font-semibold leading-snug max-sm:mb-1 max-sm:text-base',
+              'mb-1.5 pr-8 text-[1.0625rem] font-semibold leading-snug phone:mb-1 phone:text-base',
               touchActions && (note.pinned ? '[@media(hover:none)]:pr-20' : '[@media(hover:none)]:pr-10'),
             )}
           >
@@ -325,7 +325,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
           <div
             ref={bodyRef}
             // A clipped card fades over its last lines only, right down to its edge: no blank band below.
-            className={cn('max-h-80 overflow-hidden max-sm:max-h-40', clipped && '[mask-image:linear-gradient(to_bottom,black_calc(100%-2.5rem),transparent)]')}
+            className={cn('max-h-80 overflow-hidden phone:max-h-40', clipped && '[mask-image:linear-gradient(to_bottom,black_calc(100%-2.5rem),transparent)]')}
           >
             {/* Without a title, the first lines make room for the ⋯ (and pin) in the corner on touch screens. */}
             {touchActions && !note.title && <span aria-hidden className={cn('float-right hidden h-7 [@media(hover:none)]:block', note.pinned ? 'w-20' : 'w-10')} />}
@@ -444,7 +444,7 @@ function CompactRow({ note, name, category, selecting, selected, onClick, action
         </ul>
       )}
       {note.reminder && !note.trashedAt && !inProtected && <Bell aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
-      <time dateTime={new Date(note.updatedAt).toISOString()} className="shrink-0 text-xs text-muted-foreground tabular-nums max-sm:hidden">
+      <time dateTime={new Date(note.updatedAt).toISOString()} className="shrink-0 text-xs text-muted-foreground tabular-nums phone:hidden">
         {shortDate(note.updatedAt)}
       </time>
       {!selecting && actions && <div className={cn('flex shrink-0', !live && !HOVERLESS && 'opacity-60 group-hover:opacity-100')}>{actions}</div>}

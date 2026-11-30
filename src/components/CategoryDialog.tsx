@@ -60,7 +60,7 @@ export function CategoryDialog({ mode, categories, onClose, onSave }: Props) {
 
   return (
     <Dialog open={mode !== null} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="desk:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2.5">
             <CategoryIcon icon={values.icon} color={values.color} className="size-7 [&_svg]:size-4" />

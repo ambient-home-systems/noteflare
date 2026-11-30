@@ -454,9 +454,9 @@ function EditorMore({
     >
       <DropdownMenuTrigger asChild>
         {/* Named "More" from 640px up; an icon with the same name on phones, where there's no room. */}
-        <Button variant="ghost" size="sm" aria-label={t('act.moreShort')} className="max-sm:aspect-square max-sm:px-0">
+        <Button variant="ghost" size="sm" aria-label={t('act.moreShort')} className="phone:aspect-square phone:px-0">
           <Ellipsis />
-          <span className="max-sm:hidden">{t('act.moreShort')}</span>
+          <span className="phone:hidden">{t('act.moreShort')}</span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -516,7 +516,7 @@ function EditorMore({
             {back}
             <DropdownMenuItem onSelect={() => onExport('print')}>
               <Printer /> <span className="flex-1">{t('exp.print')}</span>
-              <span className="text-xs text-muted-foreground max-sm:hidden">{isMac ? '⌘P' : 'Ctrl+P'}</span>
+              <span className="text-xs text-muted-foreground phone:hidden">{isMac ? '⌘P' : 'Ctrl+P'}</span>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => onExport('markdown')}>
@@ -544,7 +544,7 @@ function EditorMore({
             {has('find') && onFind && (
               <DropdownMenuItem onSelect={() => (pendingFind.current = true)}>
                 <Search /> <span className="flex-1">{t('find.inNote')}</span>
-                <span className="text-xs text-muted-foreground max-sm:hidden">{isMac ? '⌘F' : 'Ctrl+F'}</span>
+                <span className="text-xs text-muted-foreground phone:hidden">{isMac ? '⌘F' : 'Ctrl+F'}</span>
               </DropdownMenuItem>
             )}
             {onInsertTable && !readOnly && (

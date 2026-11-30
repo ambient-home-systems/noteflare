@@ -50,7 +50,7 @@ export function OverdueReminders({ notes, onOpen, canChange, onReschedule }: Pro
   }
 
   return (
-    <section aria-labelledby="overdue-title" className="mb-4 rounded-surface border bg-surface p-4 shadow-card animate-in fade-in-0 duration-300 sm:p-5">
+    <section aria-labelledby="overdue-title" className="mb-4 rounded-surface border bg-surface p-4 shadow-card animate-in fade-in-0 duration-300 desk:p-5">
       <div className="mb-2 flex items-center gap-2">
         <BellRing className="size-5 text-destructive" aria-hidden />
         <h2 id="overdue-title" className="font-semibold">

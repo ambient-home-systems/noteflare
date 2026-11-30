@@ -39,7 +39,7 @@ export function PageCopyDialog({ bookmark, onClose, onUpdate }: { bookmark: Note
   const savedAt = typeof info?.copiedAt === 'number' ? info.copiedAt : undefined
   return (
     <Dialog open={!!bookmark} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="flex h-[calc(var(--vvh,100dvh)-2rem)] max-h-none flex-col gap-3 sm:max-w-3xl">
+      <DialogContent className="flex h-[calc(var(--vvh,100dvh)-2rem)] max-h-none flex-col gap-3 desk:max-w-3xl">
         <DialogHeader className="pr-8">
           <DialogTitle className="truncate">{bookmark?.title || (info && hostOf(info.url))}</DialogTitle>
           <DialogDescription>{savedAt ? t('bm.copyNote', { date: shortDate(savedAt) }) : t('bm.copyNoteUndated')}</DialogDescription>

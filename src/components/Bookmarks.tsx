@@ -434,11 +434,11 @@ function MoreMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {primary.map((a) => (
-          <DropdownMenuItem key={a.label} onSelect={a.run} className={phoneOnlyPrimary ? 'sm:hidden' : undefined}>
+          <DropdownMenuItem key={a.label} onSelect={a.run} className={phoneOnlyPrimary ? 'desk:hidden' : undefined}>
             {a.icon} {a.label}
           </DropdownMenuItem>
         ))}
-        {primary.length > 0 && <DropdownMenuSeparator className={phoneOnlyPrimary ? 'sm:hidden' : undefined} />}
+        {primary.length > 0 && <DropdownMenuSeparator className={phoneOnlyPrimary ? 'desk:hidden' : undefined} />}
         {extra.map((a) => (
           <DropdownMenuItem key={a.label} onSelect={a.run} disabled={a.disabled}>
             {a.icon} {a.label}
@@ -606,7 +606,7 @@ function BookmarkRow({ bookmark: b, categories, scopeId, onEdit, onChange, onTra
   return (
     <li
       className={cn(
-        'group relative flex gap-3 rounded-xl px-3 py-2.5 max-sm:-mx-2 max-sm:px-2 transition-colors hover:bg-foreground/[0.04] focus-within:bg-foreground/[0.04]',
+        'group relative flex gap-3 rounded-xl px-3 py-2.5 phone:-mx-2 phone:px-2 transition-colors hover:bg-foreground/[0.04] focus-within:bg-foreground/[0.04]',
         selection && 'pr-12',
         dragLook(b, order),
       )}
@@ -622,7 +622,7 @@ function BookmarkRow({ bookmark: b, categories, scopeId, onEdit, onChange, onTra
             href={info.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="line-clamp-2 min-w-0 font-medium [overflow-wrap:anywhere] outline-none hover:underline focus-visible:underline sm:line-clamp-1"
+            className="line-clamp-2 min-w-0 font-medium [overflow-wrap:anywhere] outline-none hover:underline focus-visible:underline desk:line-clamp-1"
             title={info.url}
           >
             {b.title || host}
@@ -642,7 +642,7 @@ function BookmarkRow({ bookmark: b, categories, scopeId, onEdit, onChange, onTra
       {/* Wide screens: the four everyday actions, shown on hover, and a menu for the rest. Phones: all in the menu, so the text keeps the room. */}
       {!selection && (
         <>
-          <div className="flex shrink-0 items-start gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 max-sm:hidden [@media(pointer:coarse)]:opacity-100">
+          <div className="flex shrink-0 items-start gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 phone:hidden [@media(pointer:coarse)]:opacity-100">
             {primary.map((a) => (
               <Fragment key={a.label}>{action(a.label, a.icon, a.run)}</Fragment>
             ))}

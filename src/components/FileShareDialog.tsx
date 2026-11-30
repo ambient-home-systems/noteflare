@@ -166,7 +166,7 @@ export function FileShareDialog({ file, onOpenChange }: { file: ShareableFile | 
           <span className="text-sm font-medium">{t('share.expires')}</span>
           <Segmented
             label={t('share.expires')}
-            className="max-sm:text-xs"
+            className="phone:text-xs"
             value={expiry}
             onChange={setExpiry}
             options={[
@@ -196,7 +196,7 @@ export function FileShareDialog({ file, onOpenChange }: { file: ShareableFile | 
           <span className="text-sm font-medium">{t('fs.limit')}</span>
           <Segmented
             label={t('fs.limit')}
-            className="max-sm:text-xs"
+            className="phone:text-xs"
             value={limit}
             onChange={setLimit}
             options={[

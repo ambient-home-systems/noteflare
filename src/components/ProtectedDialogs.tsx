@@ -50,7 +50,7 @@ export function ProtectedUnlockDialog({ open, onOpenChange, onOpened }: { open: 
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-sm">
+      <DialogContent className="desk:max-w-sm">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Lock className="size-5" aria-hidden /> {t('pr.openTitle')}
@@ -104,7 +104,7 @@ export function ProtectedBanner({ onLock }: { onLock: () => void }) {
         <p className="text-sm text-muted-foreground">{t('pr.bannerLead')}</p>
       </div>
       <Button variant="outline" size="sm" onClick={onLock}>
-        <Lock /> <span className="max-sm:sr-only">{t('pr.lockNow')}</span>
+        <Lock /> <span className="phone:sr-only">{t('pr.lockNow')}</span>
       </Button>
     </div>
   )

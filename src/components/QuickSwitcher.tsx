@@ -129,7 +129,7 @@ export function QuickSwitcher({ open, onOpenChange, onPick, ...input }: Props) {
           e.preventDefault()
           ;(e.currentTarget as HTMLElement).querySelector('input')?.focus()
         }}
-        className="top-[12vh] max-w-xl translate-y-0 gap-0 overflow-hidden p-0 max-sm:top-[calc(var(--vvt,0px)+0.75rem)] max-sm:max-h-[calc(var(--vvh,100dvh)-1.5rem)] max-sm:translate-y-0 max-sm:overflow-hidden max-sm:p-0 sm:max-h-[min(34rem,76vh)] flex flex-col"
+        className="top-[12vh] max-w-xl translate-y-0 gap-0 overflow-hidden p-0 phone:top-[calc(var(--vvt,0px)+0.75rem)] phone:max-h-[calc(var(--vvh,100dvh)-1.5rem)] phone:translate-y-0 phone:overflow-hidden phone:p-0 desk:max-h-[min(34rem,76vh)] flex flex-col"
       >
         <DialogTitle className="sr-only">{t('qs.title')}</DialogTitle>
         <input
@@ -190,7 +190,7 @@ export function QuickSwitcher({ open, onOpenChange, onPick, ...input }: Props) {
           ))}
           {!flat.length && <p className="px-2.5 py-3 text-sm text-muted-foreground">{shown.trim() ? t('qs.none') : t('qs.empty')}</p>}
         </div>
-        <p className="shrink-0 border-t px-4 py-2 text-xs text-muted-foreground max-sm:hidden" aria-hidden>
+        <p className="shrink-0 border-t px-4 py-2 text-xs text-muted-foreground phone:hidden" aria-hidden>
           {t('qs.hint', { mod: isMac ? '⌘' : 'Ctrl' })}
         </p>
       </DialogContent>

@@ -159,6 +159,12 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- Phones: typing in a note with the keyboard up leaves more room for the text. The "Edited…" line and the label and folder chips step aside while you type, the title shows its first line, and the format buttons and the note's buttons share one row that scrolls sideways (on an iPhone SE, about 230 px of text instead of about 110).
+- A phone on its side gets the phone layout: the note fills the screen, dialogs sit above the keyboard, and the header, the board, the selection bar, the open note and Settings keep clear of the notch.
+- A long title shows in full in an open note on a phone, over as many lines as it needs, instead of being cut off.
+- The text of a note grows with what you type on iPhones and iPads before iOS 26.2 too, instead of scrolling in a small box.
+- No thin dark line down the left edge of an open note on some phones.
+- The "/" and Ctrl K hints in the search box are gone on touch screens without a keyboard or mouse.
 - Dragging a note to rearrange the board sometimes did nothing: letting go just past a card's edge, or in the gap between cards, dropped it on the board instead of the card, though the card was still highlighted. A drop anywhere on the board now goes to the highlighted card. And when two notes sit at the same place in the order (notes made at the same moment, as an import does), a note dropped between them could stay where it was; the section's order is now numbered afresh when that happens.
 - In Safari, cards on the board could still go blank, or jump between columns, as the pointer moved over them. Safari draws cards inside CSS columns wrongly when they move or animate, so the board no longer uses them: NoteFlare places each card itself, in the shortest column so far, in every browser, and Safari now skips drawing cards far off screen as other browsers do, which keeps large boards quick. Cards keep every effect (the lift on hover, the press, the fade on long cards). The board now reads across and then down, and Tab and screen readers go through the cards in the board's order.
 - Safari 18 and later (Mac, iPhone and iPad) didn't offer passkeys, though it supports them: it doesn't announce the feature NoteFlare needs, so NoteFlare now goes by its version. Setting up a passkey still says so if it can't work.

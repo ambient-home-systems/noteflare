@@ -185,7 +185,7 @@ export function SharedLinksDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(var(--vvh,100dvh)-2rem)] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="max-h-[calc(var(--vvh,100dvh)-2rem)] overflow-y-auto desk:max-w-xl">
         <DialogHeader>
           <DialogTitle>{t('links.title')}</DialogTitle>
           <DialogDescription>{t('links.body')}</DialogDescription>
