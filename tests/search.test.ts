@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { emptyNote, type Note } from '../src/lib/noteModel'
 import { buildCategories } from '../src/lib/categories'
-import { haystack, matcher, searchTerms, searchText } from '../src/lib/search'
+import { foldMap, haystack, matcher, searchTerms, searchText } from '../src/lib/search'
 
 const note = (fields: Partial<Note>): Note => ({ ...emptyNote(), version: 1, ...fields })
 
@@ -88,5 +88,89 @@ describe('search words and phrases (SRCH-01)', () => {
     }
     // Generous: a shared CI machine can be slow, but this is ~1–3 ms on a laptop.
     expect(Math.max(...times)).toBeLessThan(30)
+  })
+})
+
+describe('foldMap', () => {
+  // Every code point, 64 to a string, between plain letters and between capital sigmas.
+  it('folds every code point exactly as searchText does', () => {
+    for (const sep of ['a ', 'Σ']) {
+      let chunk: string[] = []
+      const check = () => {
+        const s = chunk.join(sep)
+        expect(foldMap(s).text).toBe(searchText(s))
+        chunk = []
+      }
+      for (let cp = 0; cp <= 0x10ffff; cp++) {
+        if (cp >= 0xd800 && cp <= 0xdfff) continue
+        chunk.push(String.fromCodePoint(cp))
+        if (chunk.length === 64) check()
+      }
+      if (chunk.length) check()
+    }
+  })
+
+  it('folds mixed text from many scripts exactly as searchText does', () => {
+    let seed = 12345
+    const rand = (n: number) => {
+      seed = (seed * 1103515245 + 12345) >>> 0
+      return seed % n
+    }
+    const pools = [
+      ['a', 'e', 'é', 'è', 'E', 'Ü', 'ñ', '́', '̣', '̉', 'ç'],
+      ['Phở', 'bò', 'Huế', 'Đà', 'Nẵng', 'ường', 'ỹ'],
+      ['ß', 'ẞ', 'æ', 'œ', 'ø', 'ł', 'đ', 'ı', 'İ', 'Æ', 'Ø'],
+      ['ΟΔΟΣ', 'οδός', 'Σ', 'ς', 'σ', 'λόγος', 'ΆΣ'],
+      ['한', '국', 'ᄒ', 'ᅡ', 'ᆫ', '글'],
+      ['ﬁ', 'ﬂ', '½', '㎏', 'Ⅷ', 'Ａ', 'ｚ', '①'],
+      ['😀', '👩‍👩‍👧', '❤️', '🏳️‍🌈', '👍🏽'],
+      ['\ud800', '\udc00', '\udbff'],
+      [' ', '\t', '\n', '\r', ' ', ' ', '　', ' ', '﻿', '  '],
+    ]
+    for (let n = 0; n < 3000; n++) {
+      const parts: string[] = []
+      const len = 1 + rand(16)
+      for (let k = 0; k < len; k++) {
+        const pool = pools[rand(pools.length)]
+        parts.push(pool[rand(pool.length)])
+      }
+      const s = parts.join('')
+      expect(foldMap(s).text, JSON.stringify(s)).toBe(searchText(s))
+    }
+  })
+
+  const slices = (s: string) => {
+    const m = foldMap(s)
+    return [...m.text].map((_, i) => s.slice(m.starts[i], m.ends[i]))
+  }
+
+  it('maps each folded unit back to what it came from', () => {
+    expect(foldMap('Straße').text).toBe('strasse')
+    expect(slices('Straße')).toEqual(['S', 't', 'r', 'a', 'ß', 'ß', 'e'])
+    const decomposed = 'ét'
+    expect(slices(decomposed)).toEqual(['é', 't'])
+    expect(foldMap('a \n\t b').text).toBe('a b')
+    expect(slices('a \n\t b')).toEqual(['a', ' \n\t ', 'b'])
+    expect(foldMap('ﬁn').text).toBe('fin')
+    expect(slices('ﬁn')).toEqual(['ﬁ', 'ﬁ', 'n'])
+    const emoji = foldMap('x😀y')
+    expect(emoji.text).toBe('x😀y')
+    expect(emoji.starts).toEqual([0, 1, 1, 3])
+    expect(emoji.ends).toEqual([1, 3, 3, 4])
+  })
+
+  it('never goes backwards, and has a range for every unit', () => {
+    const m = foldMap('Ärger  über\nGröße, ﬁne Phở 😀 é')
+    expect(m.starts.length).toBe(m.text.length)
+    expect(m.ends.length).toBe(m.text.length)
+    for (let i = 1; i < m.starts.length; i++) {
+      expect(m.starts[i]).toBeGreaterThanOrEqual(m.starts[i - 1])
+      expect(m.ends[i]).toBeGreaterThanOrEqual(m.ends[i - 1])
+    }
+  })
+
+  it('folds a final sigma as any other', () => {
+    expect(searchText('ΟΔΟΣ')).toBe(searchText('οδοσ'))
+    expect(searchText('οδος')).toBe(searchText('οδοσ'))
   })
 })
