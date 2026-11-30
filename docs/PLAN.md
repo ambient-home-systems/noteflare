@@ -1,6 +1,6 @@
 # Feature plan
 
-Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Sections 9–19 were added on 2026-11-30: [version history](#9-version-history) and [links between notes](#10-links-between-notes) are built (2026-11-30), 11–19 are **open**; see [The next batch](#the-next-batch). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
+Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Sections 9–19 were added on 2026-11-30: [version history](#9-version-history), [links between notes](#10-links-between-notes) and [Outline](#11-outline) are built (2026-11-30), 12–19 are **open**; see [The next batch](#the-next-batch). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
 
 | # | Feature | Size | Status |
 | --- | --- | --- | --- |
@@ -15,7 +15,7 @@ Status: **everything planned in sections 0–7 is built** (2026-11-24); [push re
 | 8 | [Reminders that ring when NoteFlare is closed](#8-push-reminders) | M–L | **Open** |
 | 9 | [Version history](#9-version-history) | M | Done |
 | 10 | [Links between notes, and backlinks](#10-links-between-notes) | S–M | Done |
-| 11 | [Outline](#11-outline) | S | **Open** |
+| 11 | [Outline](#11-outline) | S | Done |
 | 12 | [Find and replace in a note](#12-find-and-replace) | S | **Open** |
 | 13 | [Quick switcher](#13-quick-switcher) | S | **Open** |
 | 14 | [Sort and filter](#14-sort-and-filter) | S | **Open** |
@@ -658,7 +658,26 @@ The plan as written:
 
 ## 11. Outline
 
-**Open (2026-11-30).** Size S.
+**Done (2026-11-30).** Size S.
+
+**What was built.** As planned below: a note with three or more headings gets a **Contents** button in the row above its text (icon and word from `sm` up, icon only on phones). From 1024px it opens a column on the left of the text, and the dialog grows by the column's width (`lg:max-w-[56rem]`); below that it is a dialog of its own, a sheet from the bottom on phones. Choosing a heading scrolls to it while reading, and puts the caret at the end of its line while editing. While reading, the section in view is marked (the last heading at or above the top of the text, the last one at the end), and a heading picked keeps its mark until you scroll yourself. Branches fold. A shared note with three or more headings starts with a folded **Contents** list whose buttons scroll the page without touching the address. New: `src/lib/outline.ts` (the parser, rows, folding, matching), `src/components/NoteOutline.tsx` (the list, the section in view, finding a drawn heading). Changed: `NoteEditor.tsx`, `index.css`, `src/share/renderMarkdown.ts`, `worker/shares.ts` (the page's script, styles and the word in six languages), i18n. No server change. Tests: `tests/outline.test.ts` (including 5,000 generated notes checked against the renderer's own parser), and additions to the share renderer and share page tests.
+
+**How it differs from the plan** (decided while building it):
+
+1. **Top-level headings only.** Headings inside quotes and list items are drawn nested, so they are left out. The drawn headings are `.md > h1…h6`, matched to the parsed ones by order (by level and words should the counts ever differ).
+2. **`NoteMarkdown.tsx` is unchanged.** The editor finds the drawn headings with a DOM query, so the memoized renderer stays as it was.
+3. **The parser mirrors the renderer exactly**, front matter included: a note whose first line is `---` hides everything up to the next `---` (a renderer bug, reported separately), and Contents leaves those headings out too, so it lists what is on screen. A bare `#` is an empty heading: counted for matching, not listed, and not one of the three.
+4. **Wide means 1024px and up.** Between phones and that, Contents is an ordinary small dialog, since a column would squeeze the text.
+5. **The button sits between the "Edited…" line and the Edit/Preview switch**, with a 44px target on phones.
+6. **The column stays open from note to note** once opened, until NoteFlare locks. The sheet always starts closed.
+7. **What is folded is kept as short hashes of level and words, per note id, in the editor's state**, never the words themselves, so nothing of a Protected note's text outlives Protected there. Indentation is by nesting: `#` then `###` is one step in.
+8. **Editing, the caret goes to the end of the heading's line** and the line is scrolled to the top, with offsets read from the text as it is at the click.
+9. **The shared page's list is made only when the page asks for it** (it passes a `contents` label), so an old cached page never meets a list its script can't drive. Its entries are buttons with a number (`data-h`), never links, for heading levels 1–3, the only ones that page draws.
+10. **`#####` and `######` headings now look like headings** in notes (only 1–4 were styled), since Contents lists them.
+
+**Left for later:** marking the section while editing (by the caret), arrow-key navigation in the list, a keyboard shortcut, `####` and deeper headings on the shared page, a demo note with headings.
+
+The plan as written:
 
 **What EdgeEver does.** A side panel lists a note's headings as a tree. The current section follows your scrolling, branches fold, and the folded state is kept per note. Shared pages have the same panel.
 
@@ -903,7 +922,7 @@ The plan as written:
 
 **d. Expired is not revoked.** An expired note link currently reads "expired or was revoked". The public route answers 410 for a link past its date, as file links do, and the page says "This link expired on …". Expired rows are kept 30 days for that, then purged.
 
-**e. Contents on a shared note.** See [Outline](#11-outline).
+**e. Contents on a shared note.** **Done (2026-11-30)** with [Outline](#11-outline): a folded list at the top of the page, scrolling without touching the address.
 
 **f. "Shared on", and Update link.** A note link is a snapshot, which EdgeEver's live links are not. Two small things make that easier to live with:
 
