@@ -1079,3 +1079,28 @@ describe('links between imported notes', () => {
     expect(await e.importMany(backup)).toMatchObject({ created: 0, duplicates: 2 })
   })
 })
+
+describe('editedAt (Sort: Last edited)', () => {
+  it('moves when the title, text or labels change, and never for a pin, a move or an older copy', async () => {
+    const e = newEngine()
+    await e.start()
+    const note = { ...emptyNote(), title: 'Groceries' }
+    e.upsert(note, { immediate: true })
+    expect(e.getSnapshot().notes.get(note.id)!.editedAt).toBeUndefined()
+    e.update(note.id, { body: 'milk' }, { immediate: true })
+    const edited = e.getSnapshot().notes.get(note.id)!.editedAt!
+    expect(edited).toBeGreaterThan(0)
+    await new Promise((r) => setTimeout(r, 5))
+    e.update(note.id, { pinned: true, position: 99 }, { immediate: true })
+    expect(e.getSnapshot().notes.get(note.id)!.editedAt).toBe(edited)
+    // An editor's copy from before the edit doesn't take the time back.
+    e.upsert({ ...note, body: 'milk', pinned: false }, { immediate: true })
+    expect(e.getSnapshot().notes.get(note.id)!.editedAt).toBe(edited)
+    e.update(note.id, { labels: ['home'] }, { immediate: true })
+    expect(e.getSnapshot().notes.get(note.id)!.editedAt).toBeGreaterThan(edited)
+    await settle(e)
+    const row = server.rows.get(note.id)!
+    expect((await decryptNote(dek, note.id, row.ciphertext, row.iv)).editedAt).toBe(e.getSnapshot().notes.get(note.id)!.editedAt)
+    e.stop()
+  })
+})

@@ -43,6 +43,12 @@ export interface NotePayload {
   /** Original last-edit date (ms) of an imported note; dropped on its first edit here. */
   importedUpdatedAt?: number
   /**
+   * When the title, text or labels last changed (ms). Unlike the server's `updatedAt`, pinning,
+   * archiving or moving a note doesn't change it, so sorting by it doesn't shuffle the board.
+   * Absent on notes not edited since it was added: the app then uses the times it has.
+   */
+  editedAt?: number
+  /**
    * What this item is. Absent for a note. `category` holds a category: `title` is its name,
    * `color` its color. Clients show notes only and hide kinds they don't know.
    */
@@ -103,6 +109,7 @@ const KNOWN_FIELDS: ReadonlySet<string> = new Set([
   'reminderToken',
   'importedCreatedAt',
   'importedUpdatedAt',
+  'editedAt',
   'kind',
   'category',
   'icon',
@@ -272,6 +279,7 @@ export async function decryptPayload(key: CryptoKey, aad: string, ciphertext: st
     ...tokenField(raw.reminderToken),
     ...dateField('importedCreatedAt', raw.importedCreatedAt),
     ...dateField('importedUpdatedAt', raw.importedUpdatedAt),
+    ...dateField('editedAt', raw.editedAt),
     ...textField('kind', raw.kind, 32),
     ...textField('category', raw.category, 64),
     ...textField('icon', raw.icon, 32),
@@ -295,6 +303,7 @@ export function notePayload(n: NotePayload): NotePayload {
     ...tokenField(n.reminderToken),
     ...dateField('importedCreatedAt', n.importedCreatedAt),
     ...dateField('importedUpdatedAt', n.importedUpdatedAt),
+    ...dateField('editedAt', n.editedAt),
     ...textField('kind', n.kind, 32),
     ...textField('category', n.category, 64),
     ...textField('icon', n.icon, 32),
@@ -314,6 +323,11 @@ function plaintext({ extra, ...known }: NotePayload): Record<string, unknown> {
 
 function extraField(extra: Record<string, unknown> | undefined): { extra?: Record<string, unknown> } {
   return extra && Object.keys(extra).length ? { extra } : {}
+}
+
+/** True when a note's title, text or labels differ: the edits that move `editedAt`. */
+export function textEdited(a: Pick<NotePayload, 'title' | 'body' | 'labels'>, b: typeof a): boolean {
+  return a.title !== b.title || a.body !== b.body || a.labels.join('\u0000') !== b.labels.join('\u0000')
 }
 
 /** The dates to show for a note: the original ones for an imported note. */

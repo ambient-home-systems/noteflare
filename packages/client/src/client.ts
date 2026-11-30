@@ -13,6 +13,7 @@ import {
   NOTE_COLORS,
   newReminderToken,
   notePayload,
+  textEdited,
   unlockWithPassphrase,
   unlockWithRecovery,
   type NoteColor,
@@ -212,6 +213,7 @@ export class NoteFlareClient {
       } else if (typeof patch.reminder === 'number' && !next.reminderToken) next.reminderToken = newReminderToken()
       // An imported note shows its original edit date until its content changes here.
       if (contentChanged(current, next)) delete next.importedUpdatedAt
+      if (textEdited(current, next)) next.editedAt = Date.now()
       validate(next)
       try {
         return await this.push(next, current.version)
@@ -234,7 +236,9 @@ export class NoteFlareClient {
    */
   async save(note: Note): Promise<Note> {
     validate(note)
-    let mine = note
+    // Its text changed since the copy it was read from: it was edited now.
+    const read = this.seen.get(note.id)?.get(note.version)
+    let mine = read && textEdited(read, note) ? { ...note, editedAt: Date.now() } : note
     for (let attempt = 1; ; attempt++) {
       try {
         return await this.push(mine, mine.version)
@@ -450,6 +454,7 @@ function side(n: Note): MergeSide {
     reminderToken: n.reminderToken,
     importedCreatedAt: n.importedCreatedAt,
     importedUpdatedAt: n.importedUpdatedAt,
+    editedAt: n.editedAt,
     kind: n.kind,
     category: n.category,
     icon: n.icon,

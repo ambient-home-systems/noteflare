@@ -25,7 +25,7 @@ import {
   type PutNoteBody,
 } from '../../../shared/types'
 import { ApiError } from '../api'
-import { decryptNote, encryptNote, type NotePayload } from '../crypto'
+import { decryptNote, encryptNote, textEdited, type NotePayload } from '../crypto'
 import { dedupeKey, freshNotes, linkImported, type ParsedNote } from '../importMarkdown'
 import { buildCategories, planCategoryImport } from '../categories'
 import { isBookmark, isCategory, isNote } from '../kinds'
@@ -33,6 +33,7 @@ import { freshBookmarks } from '../bookmarks'
 import { contentChanged, emptyNote, localRow, mergeSide, sameContent, toPayload, type Note, type NotePatch } from '../noteModel'
 import type { LocalStore, OutboxEntry, Refusal } from './localStore'
 import { mergeNotes } from './merge'
+import { readSorts, type NoteSort } from '../sortNotes'
 
 export interface SyncApi {
   /** One page when `page` is given (see GET /notes), else everything changed since `since`. */
@@ -123,10 +124,18 @@ export const FIRST_BATCH = 60
 /** Then the rest, this many at a time, giving the page a turn between batches. */
 const BATCH = 150
 
-/** The order the first screen needs notes in: in the trash or archive last, then pinned, then by position. */
-export function firstScreenOrder(a: Pick<EncryptedNote, 'pinned' | 'archived' | 'trashedAt' | 'position'>, b: typeof a): number {
-  const away = (r: typeof a) => (r.trashedAt ? 2 : r.archived ? 1 : 0)
-  return away(a) - away(b) || Number(b.pinned) - Number(a.pinned) || b.position - a.position
+type FirstScreenRow = Pick<EncryptedNote, 'pinned' | 'archived' | 'trashedAt' | 'position' | 'createdAt' | 'updatedAt'>
+
+/**
+ * The order the first screen needs notes in, before anything is decrypted: in the trash or archive
+ * last, then pinned, then as Notes is sorted on this device (src/lib/sortNotes.ts). The stored times
+ * stand in for the dates; Title can't be known yet, so it goes by position (and the board waits for
+ * every note before it shows a title sort).
+ */
+export function firstScreenOrder(sort: NoteSort = 'manual'): (a: FirstScreenRow, b: FirstScreenRow) => number {
+  const away = (r: FirstScreenRow) => (r.trashedAt ? 2 : r.archived ? 1 : 0)
+  const key = (a: FirstScreenRow, b: FirstScreenRow) => (sort === 'edited' ? b.updatedAt - a.updatedAt : sort === 'created' ? b.createdAt - a.createdAt : 0)
+  return (a, b) => away(a) - away(b) || Number(b.pinned) - Number(a.pinned) || key(a, b) || b.position - a.position
 }
 
 /** Give the page a turn: after the next frame is painted where there are frames, else after other tasks. */
@@ -258,7 +267,7 @@ export class NoteSync {
     // What the first screen shows comes first (pinned, then the highest places, in the open notes), and
     // is shown as soon as it's decrypted; the rest follow in batches, each shown as it's done. The first
     // sync waits for all of them (start), so it never takes a note still decrypting for a missing one.
-    queue.sort(firstScreenOrder)
+    queue.sort(firstScreenOrder(readSorts().notes))
     const open = async (batch: EncryptedNote[]) => {
       const out = await Promise.all(batch.map((row) => this.decryptRow(row)))
       return out.flatMap((n) => {
@@ -374,7 +383,7 @@ export class NoteSync {
     let early: { r: EncryptedNote; n: Note }[] = []
     // A first sync on a new device: what the first screen shows goes up at once, before the rest is decrypted.
     if (this.snap.loading && this.snap.notes.size === 0 && newer.length > FIRST_BATCH) {
-      newer.sort(firstScreenOrder)
+      newer.sort(firstScreenOrder(readSorts().notes))
       early = await decode(newer.slice(0, FIRST_BATCH))
       this.setNotes((m) => {
         const next = new Map(m)
@@ -466,6 +475,10 @@ export class NoteSync {
       delete next.importedUpdatedAt
       delete next.updatedBy
     }
+    // Sorting by "Last edited" (src/lib/sortNotes.ts): the title, text or labels changed now. Anything
+    // else (a pin, a move, an editor's older copy) never makes the time go back.
+    if (cur && textEdited(cur, next)) next.editedAt = next.updatedAt
+    else if (cur?.editedAt && !(next.editedAt && next.editedAt >= cur.editedAt)) next.editedAt = cur.editedAt
     // The first text edit since the last queued save: remember what it replaces.
     if (cur && isNote(cur) && !this.textBefore.has(note.id) && (cur.title !== next.title || cur.body !== next.body)) {
       this.textBefore.set(note.id, { title: cur.title, body: cur.body })

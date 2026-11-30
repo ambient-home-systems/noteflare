@@ -59,6 +59,15 @@ describe('mergeSet', () => {
 describe('mergeNotes', () => {
   const base: MergeSide = { title: 'Groceries', body: 'milk', color: 'default', labels: [], pinned: false, archived: false, trashedAt: null, position: 1 }
 
+  it('keeps the later edit time of the two sides', () => {
+    const b = { ...base, editedAt: 10 }
+    expect(mergeNotes(b, { ...b, title: 'G', editedAt: 30 }, { ...b, body: 'eggs', editedAt: 20 })?.editedAt).toBe(30)
+    expect(mergeNotes(b, { ...b, pinned: true }, { ...b, body: 'eggs', editedAt: 20 })?.editedAt).toBe(20)
+    // An older app that doesn't set it: the other side's time stays.
+    expect(mergeNotes(base, { ...base, title: 'G' }, { ...base, body: 'eggs', editedAt: 20 })?.editedAt).toBe(20)
+    expect(mergeNotes(base, { ...base, title: 'G' }, { ...base, body: 'eggs' })?.editedAt).toBeUndefined()
+  })
+
   it('keeps unknown fields per key, like the small flags', () => {
     const withExtra = { ...base, extra: { a: { n: 1 }, b: 'x' } }
     // Changed on one side only: kept, whichever side.

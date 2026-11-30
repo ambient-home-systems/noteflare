@@ -14,6 +14,7 @@ import type { Note } from './noteModel'
 import type { Categories } from './categories'
 import { isBookmark, isCategory, isFiled } from './kinds'
 import { haystack, matchesTerms, searchTerms, searchText } from './search'
+import { byLastEdited } from './sortNotes'
 
 /** A notebook the switcher looks in. `id` is as in addresses: null for My notes, 'protected', or a shared notebook's id. */
 export interface SwitcherBook {
@@ -59,7 +60,8 @@ export function switcherCommands(canWrite: boolean): CommandId[] {
 /** A note's name in the switcher: its title, else its first line, else a bookmark's link. */
 export type NameOf = (n: Note) => string
 
-const recent = (a: Note, b: Note) => b.updatedAt - a.updatedAt
+/** Most recently edited first, as Sort's Last edited (src/lib/sortNotes.ts): a pin or a move doesn't count. */
+const recent = byLastEdited
 
 /** Markdown taken off a line, for showing it as plain text. */
 const plainLine = (l: string) =>

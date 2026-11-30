@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Archive, ArchiveRestore, Bell, BookCopy, Circle, CircleCheck, FileInput, FileUp, FolderTree, FolderUp, ImagePlus, Keyboard, LayoutGrid, Lock, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Plus, RefreshCw, Rows3, Search, SearchX, Settings, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, BookCopy, Circle, CircleCheck, FileInput, FileUp, FolderTree, FunnelX, FolderUp, ImagePlus, Keyboard, LayoutGrid, Lock, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Plus, RefreshCw, Rows3, Search, SearchX, Settings, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -85,6 +85,9 @@ import { readRecent, rememberRecent, switcherCommands, withRecent, type CommandI
 import { isMac } from '@/lib/platform'
 import { NoteLinksContext, noteHref, relinkMoved, type NoteLinking, type NoteRef } from '@/lib/noteLinks'
 import { historyMode, pageTitle, parseRoute, PROTECTED_SEGMENT, routePath, stripBase, type Route } from '@/lib/router'
+import { noteComparator, readSorts, writeSort, type NoteSort, type SortChoices, type SortPlace } from '@/lib/sortNotes'
+import { filterTest, hasFilters, NO_FILTERS, type NoteFilters } from '@/lib/noteFilters'
+import { FilterChips, FilterMenu, SORT_LABEL, SortMenu, useFilterNames } from './SortFilterMenus'
 
 type View = { kind: 'notes' } | { kind: 'archive' } | { kind: 'trash' } | { kind: 'label'; label: string } | { kind: 'images' } | { kind: 'reminders' } | { kind: 'bookmarks' }
 
@@ -99,6 +102,11 @@ const BASE = import.meta.env.BASE_URL
 const here = () => location.pathname + location.search
 
 const byPosition = (a: Note, b: Note) => b.position - a.position
+/** Where a view's sort is kept: a label is in Notes; Trash, Reminders and Media have no Sort menu. */
+const sortPlaceOf = (kind: View['kind']): SortPlace | null =>
+  kind === 'notes' || kind === 'label' ? 'notes' : kind === 'archive' || kind === 'bookmarks' ? kind : null
+/** Views whose cards the Filter menu narrows. Bookmarks have filters of their own. */
+const filterable = (kind: View['kind']) => kind !== 'bookmarks' && kind !== 'images'
 /** A note's name in the quick switcher: its title, else its first line, else a bookmark's site. */
 const switcherName = (n: Note) => cardName(n, '')
 /** Search results from other places: how many show before "Bookmarks (n) →" takes you there. */
@@ -128,7 +136,7 @@ function readLayout(): Layout {
 }
 
 export function Notebook({ dek }: { dek: CryptoKey }) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   // The address the notebook was opened at (also after unlocking): the board starts there.
   const [initialRoute] = useState(() => parseRoute(stripBase(location.pathname, BASE), location.search))
   const { email, lock, signOut, attachments, maxUploadBytes, passkeySupport, passkeys, autoLock, setAutoLock, admin, peopleManaged } = useVault()
@@ -232,6 +240,9 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const [spaceDialog, setSpaceDialog] = useState<SpaceDialogMode>(null)
   const [membersOf, setMembersOf] = useState<string | null>(null)
   const [layout, setLayoutState] = useState<Layout>(readLayout)
+  // Sort and filter (docs/PLAN.md section 14): the sort is kept on this device per place, the filters go in the address.
+  const [sorts, setSorts] = useState<SortChoices>(readSorts)
+  const [filters, setFiltersState] = useState<NoteFilters>(initialRoute?.filters ?? NO_FILTERS)
   // What part of the notebook shows: everything, one category (with its subcategories), or uncategorized.
   const [scope, setScopeState] = useState<Scope>(() => scopeOf(initialRoute))
   // Wide screens show the sidebar (places, notebooks, categories) unless hidden; phones open it as a drawer.
@@ -417,7 +428,29 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
   // Search ignores accents and case, and looks in titles, text, labels and folder names (src/lib/search.ts).
   const matches = useMemo(() => matcher(appliedQuery, cats), [appliedQuery, cats])
-  const visible = useMemo(() => {
+  // Sort and filter (src/lib/sortNotes.ts, src/lib/noteFilters.ts). One comparator per place, for the
+  // board, the list view and search results alike, so a note never jumps after a save.
+  const sortFor = (place: SortPlace): NoteSort => sorts[place] ?? 'manual'
+  const viewSortPlace = sortPlaceOf(view.kind)
+  const sort: NoteSort = viewSortPlace ? sortFor(viewSortPlace) : 'manual'
+  const compare = useMemo(() => noteComparator(sort, lang), [sort, lang])
+  const compareIn = useMemo(
+    () => ({
+      notes: noteComparator(sorts.notes ?? 'manual', lang),
+      bookmarks: noteComparator(sorts.bookmarks ?? 'manual', lang),
+      archive: noteComparator(sorts.archive ?? 'manual', lang),
+    }),
+    [sorts, lang],
+  )
+  const setSort = (place: SortPlace, next: NoteSort) => {
+    const choices = writeSort(sorts, place, next)
+    transition(() => setSorts(choices))
+  }
+  const filtersOn = filterable(view.kind) && hasFilters(filters)
+  const passes = useMemo(() => filterTest(filterable(view.kind) ? filters : NO_FILTERS), [filters, view.kind])
+  const setFilters = (f: NoteFilters) => transition(() => setFiltersState(f))
+  /** What the board lists before the filters: an empty board says whether the filters hid notes. */
+  const beforeFilters = useMemo(() => {
     if (view.kind === 'reminders') return withReminders(scoped).filter(matches)
     return (view.kind === 'trash' ? trashed : scoped)
       .filter((n) => {
@@ -431,8 +464,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         }
       })
       .filter(matches)
-      .sort(byPosition)
-  }, [scoped, trashed, view, matches])
+      .sort(view.kind === 'trash' ? byPosition : compare)
+  }, [scoped, trashed, view, matches, compare])
+  const visible = useMemo(() => (filtersOn ? beforeFilters.filter(passes) : beforeFilters), [beforeFilters, filtersOn, passes])
+  /** Only the filters hide notes here: the board says which, with Clear filters. */
+  const hiddenByFilters = filtersOn && !visible.length && beforeFilters.length > 0
 
   /**
    * A search also looks in the places next to this one, shown after its own results: notes (from
@@ -443,13 +479,13 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     if (!appliedQuery.trim() || view.kind === 'trash') return []
     const groups: { place: 'notes' | 'bookmarks' | 'archive'; items: Note[] }[] = []
     if (view.kind !== 'notes' && view.kind !== 'label')
-      groups.push({ place: 'notes', items: scoped.filter((n) => !n.trashedAt && !n.archived && matches(n)).sort(byPosition) })
+      groups.push({ place: 'notes', items: scoped.filter((n) => !n.trashedAt && !n.archived && matches(n)).sort(compareIn.notes) })
     if (view.kind !== 'bookmarks')
-      groups.push({ place: 'bookmarks', items: scopedBookmarks.filter((b) => !b.archived && matches(b)).sort(byPosition) })
+      groups.push({ place: 'bookmarks', items: scopedBookmarks.filter((b) => !b.archived && matches(b)).sort(compareIn.bookmarks) })
     if (view.kind !== 'archive')
-      groups.push({ place: 'archive', items: scoped.filter((n) => !n.trashedAt && n.archived && matches(n)).sort(byPosition) })
+      groups.push({ place: 'archive', items: scoped.filter((n) => !n.trashedAt && n.archived && matches(n)).sort(compareIn.archive) })
     return groups.filter((g) => g.items.length)
-  }, [appliedQuery, view.kind, scoped, scopedBookmarks, matches])
+  }, [appliedQuery, view.kind, scoped, scopedBookmarks, matches, compareIn])
   const archiveHits = searchGroups.find((g) => g.place === 'archive')?.items.length ?? 0
   // A folder or label narrows the search: say so, with a way to search the whole notebook (SRCH-01).
   const narrowedBy = !appliedQuery.trim()
@@ -1073,6 +1109,39 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     [moveTo],
   )
 
+  /** In a sort other than Your order, dragging onto a card or Alt+↑/↓ says how to rearrange instead. */
+  const sortedHint = useRef<(place?: SortPlace) => void>(() => {})
+  sortedHint.current = (place = viewSortPlace ?? 'notes') =>
+    toast(t('sort.manualOnly', { sort: t(SORT_LABEL[sortFor(place)]) }), {
+      id: 'sort-manual-only',
+      action: { label: t('sort.useManual'), onClick: () => setSort(place, 'manual') },
+    })
+  // Dragging still works, onto a folder in the sidebar; dropping onto a card only shows the hint.
+  const sortedReorder = useMemo<ReorderHandlers>(
+    () => ({
+      onDragStart: (id) => {
+        dragRef.current = id
+        setDragId(id)
+      },
+      onDragOver: () => {},
+      onDrop: (id) => {
+        const moved = dragRef.current
+        dragRef.current = null
+        setDragId(null)
+        setOverId(null)
+        if (moved && moved !== id) sortedHint.current()
+      },
+      onDragEnd: () => {
+        dragRef.current = null
+        setDragId(null)
+        setOverId(null)
+      },
+      onMove: () => sortedHint.current(),
+    }),
+    [],
+  )
+  const boardReorder = !canReorder ? undefined : sort === 'manual' ? reorder : sortedReorder
+
   // Cards are memoized and there may be hundreds: their handlers keep one identity for good,
   // so an edit to one note (a new `store.byId` per keystroke) re-renders only that note's card.
   const handlersRef = useRef<CardHandlers>(null as never)
@@ -1084,7 +1153,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     dragId,
     overId,
     selected: selecting ? selected : null,
-    reorder: canReorder ? reorder : undefined,
+    reorder: boardReorder,
     revealing,
     compact: layout === 'list',
     // No chip for the category the board is showing: every card would carry it.
@@ -1431,6 +1500,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     ...(!inProtected && query.trim() && { query }),
     ...(view.kind === 'images' && mediaTab === 'files' && { files: true }),
     ...(view.kind === 'bookmarks' && bmFilter !== 'all' && { filter: bmFilter }),
+    ...(!inProtected && filtersOn && { filters }),
     ...(editing && { note: editing.id }),
     ...(settingsOpen && { settings: settingsSection }),
   }
@@ -1530,6 +1600,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     setQuery(r.query ?? '')
     setAppliedQuery(r.query ?? '')
     setBmFilter(r.filter ?? 'all')
+    setFiltersState(r.filters ?? NO_FILTERS)
     setMediaTab(r.files ? 'files' : 'images')
   }
 
@@ -2180,9 +2251,14 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             const canSelect = !selecting && !readOnly && view.kind !== 'trash' && view.kind !== 'images' && !store.loading && (view.kind === 'bookmarks' ? bookmarksShown.length > 0 : visible.length > 0)
             // The notes layout switch sits with what it changes (HDR-01): Notes, labels, Reminders, Archive and Trash.
             const canLayout = !selecting && view.kind !== 'bookmarks' && view.kind !== 'images' && !store.loading && visible.length > 0
-            if (!canSelect && !canLayout) return null
+            // Sort and Filter sit beside it (Bookmarks has its own, in its toolbar); Filter stays while filters hide everything.
+            const canFilter = !selecting && filterable(view.kind) && !store.loading && (visible.length > 0 || filtersOn)
+            const canSort = canFilter && !!viewSortPlace
+            if (!canSelect && !canLayout && !canFilter) return null
             return (
-            <div className="ml-auto flex gap-1">
+            <div className="ml-auto flex flex-wrap justify-end gap-1">
+              {canSort && <SortMenu sort={sort} onSort={(next) => setSort(viewSortPlace!, next)} />}
+              {canFilter && <FilterMenu filters={filters} onFilters={setFilters} labels={view.kind !== 'label'} />}
               {canSelect && view.kind === 'label' && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -2268,6 +2344,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             </div>
           </nav>
         )}
+        {filtersOn && !selecting && <FilterChips filters={filters} onFilters={setFilters} />}
         {showPasskeyPrompt && <PasskeyPrompt onSetUp={() => setPkOpen(true)} onNotNow={() => closePasskeyPrompt()} />}
         {!readOnly && (view.kind === 'notes' || view.kind === 'reminders') && (
           <OverdueReminders
@@ -2314,7 +2391,10 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         )}
         </div>
 
-        {store.loading || (store.decrypting && !visible.length && view.kind !== 'bookmarks' && view.kind !== 'images') ? (
+        {/* A title sort can't be known until every note is decrypted: the board waits for all of them. */}
+        {store.loading ||
+        (store.decrypting &&
+          (view.kind === 'bookmarks' ? sortFor('bookmarks') === 'title' : view.kind !== 'images' && (!visible.length || sort === 'title'))) ? (
           <Skeleton label={t('nb.decryptingNotes')} />
         ) : view.kind === 'bookmarks' ? (
           <Bookmarks
@@ -2331,8 +2411,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             onClearSearch={() => setQuery('')}
             filter={bmFilter}
             onFilter={setBmFilter}
-            onReorder={readOnly ? undefined : reorderBookmark}
+            sort={sortFor('bookmarks')}
+            onSort={(next) => setSort('bookmarks', next)}
+            onReorder={readOnly ? undefined : sortFor('bookmarks') !== 'manual' ? () => sortedHint.current('bookmarks') : reorderBookmark}
             onMove={readOnly ? undefined : (id, delta) => {
+              if (sortFor('bookmarks') !== 'manual') return sortedHint.current('bookmarks')
               const target = neighbourId(bookmarksShown, id, delta)
               if (target) reorderBookmark(id, target)
             }}
@@ -2340,6 +2423,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           />
         ) : view.kind === 'images' ? (
           <ImageLibrary library={library} query={appliedQuery} onOpenNote={openFromLibrary} tab={mediaTab} onTab={setMediaTab} />
+        ) : hiddenByFilters ? (
+          <FilteredEmpty filters={filters} onClear={() => setFilters(NO_FILTERS)} />
         ) : !visible.length ? (
           <Empty
             view={view}
@@ -2768,6 +2853,19 @@ function Skeleton({ label }: { label: string }) {
 }
 
 /** An empty board. `space` is what an empty other notebook (shared, or Protected) says instead of the welcome. */
+/** Every note here is hidden by the filters: say which, and offer to clear them. */
+function FilteredEmpty({ filters, onClear }: { filters: NoteFilters; onClear: () => void }) {
+  const { t } = useI18n()
+  const names = useFilterNames()(filters).map((f) => f.name)
+  return (
+    <EmptyState icon={<FunnelX />} title={t('filter.emptyTitle')} body={t('filter.emptyBody', { filters: names.join(', ') })}>
+      <Button variant="outline" onClick={onClear}>
+        <X /> {t('filter.clear')}
+      </Button>
+    </EmptyState>
+  )
+}
+
 function Empty({
   view,
   query,
