@@ -80,7 +80,7 @@ import { newReminderToken } from '@/lib/crypto'
 import { NotifyPrompt } from './NotifyPrompt'
 import { OverdueReminders } from './OverdueReminders'
 import { matcher } from '@/lib/search'
-import { NoteLinksContext, type NoteLinking, type NoteRef } from '@/lib/noteLinks'
+import { NoteLinksContext, noteHref, relinkMoved, type NoteLinking, type NoteRef } from '@/lib/noteLinks'
 import { historyMode, pageTitle, parseRoute, PROTECTED_SEGMENT, routePath, stripBase, type Route } from '@/lib/router'
 
 type View = { kind: 'notes' } | { kind: 'archive' } | { kind: 'trash' } | { kind: 'label'; label: string } | { kind: 'images' } | { kind: 'reminders' } | { kind: 'bookmarks' }
@@ -747,7 +747,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
    * Between your notes and Protected the server moves the note in one step: same id, attachments
    * and all, with no copy left in a trash. The note must be saved first.
    */
-  const moveAcross = async (note: Note, to: 'protected' | 'notes', quiet = false, asked = false): Promise<(() => void) | null> => {
+  /** `relink`: the notes moved together in this batch (their ids stay), whose links among them follow to the other side. */
+  const moveAcross = async (note: Note, to: 'protected' | 'notes', quiet = false, asked = false, relink?: ReadonlyMap<string, string>): Promise<(() => void) | null> => {
     const from = to === 'protected' ? own : prot.store
     // Its earlier versions can't go with it (the other side uses other additional data): ask first.
     if (!asked && !(await confirmLosingHistory(await historyCount([note.id], to)))) return null
@@ -760,7 +761,9 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       return null
     }
     try {
-      const landed = await moveOnServer(dek, cur, to)
+      // Links to notes moved with it now name the side they're going to; Undo sends back the text as it was.
+      const sent = relink ? { ...cur, body: relinkMoved(cur.body, relink, (id) => noteHref({ notebook: to === 'protected' ? PROTECTED_SEGMENT : null, id })) } : cur
+      const landed = await moveOnServer(dek, sent, to)
       setEditing((e) => (e?.id === note.id ? null : e))
       if (!quiet) await Promise.all([own.sync({ reconcile: true }), prot.store.sync({ reconcile: true })])
       const undo = () =>
@@ -793,9 +796,10 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
    * says it once (moveSelectedTo).
    */
   /** `from`: the store the note is in, when it isn't the board on show (your own notes, moved from the picker). */
-  const moveNote = async (note: Note, target: string | null, quiet = false, from?: { update: typeof update }, asked = false): Promise<(() => void) | null> => {
-    if (!from && notebookId === null && target === PROTECTED) return moveAcross(note, 'protected', quiet, asked)
-    if (!from && notebookId === PROTECTED && target === null) return moveAcross(note, 'notes', quiet, asked)
+  /** `relink`: old id → new id of every note moved in this batch, so the links among them point at the copies. */
+  const moveNote = async (note: Note, target: string | null, quiet = false, from?: { update: typeof update }, asked = false, relink?: ReadonlyMap<string, string>): Promise<(() => void) | null> => {
+    if (!from && notebookId === null && target === PROTECTED) return moveAcross(note, 'protected', quiet, asked, relink)
+    if (!from && notebookId === PROTECTED && target === null) return moveAcross(note, 'notes', quiet, asked, relink)
     const dest = target === null ? own : target === PROTECTED ? null : shared.manager?.engine(target)
     if (!dest) return null
     // A bookmark stays a bookmark: its kind and link go with it.
@@ -804,6 +808,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       createdAt: note.createdAt,
       ...(note.kind && { kind: note.kind }),
       ...(note.bookmark && { bookmark: note.bookmark }),
+      ...(relink?.has(note.id) && { id: relink.get(note.id)! }),
     }
     // Its images and files (a bookmark's icon, preview and saved copy too) are copied first, encrypted
     // for the notebook it goes to: the others there couldn't open yours (and you keep the originals
@@ -821,6 +826,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       }
       toast.dismiss(copying)
     }
+    // After the files (which rebuild the body from the original): links among the notes moved together go to their copies.
+    if (relink) moved.body = relinkMoved(moved.body, relink, (id) => noteHref({ notebook: target, id }))
     const sourceUpdate = from?.update ?? update
     const trashedAt = Date.now()
     transition(() => {
@@ -845,9 +852,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     const across = notebookId === null && target === PROTECTED ? 'protected' : notebookId === PROTECTED && target === null ? 'notes' : null
     if (across && !(await confirmLosingHistory(await historyCount(notes.map((n) => n.id), across)))) return
     setSelected(null)
+    // Links among the notes moved together follow them: to their copies, or (into or out of Protected, same ids) to the other side.
+    const relink = new Map(notes.map((n) => [n.id, across ? n.id : crypto.randomUUID()]))
     const undos: (() => void)[] = []
     for (const n of notes) {
-      const undo = await moveNote(n, target, true, undefined, !!across)
+      const undo = await moveNote(n, target, true, undefined, !!across, relink)
       if (undo) undos.push(undo)
     }
     if (target === PROTECTED || notebookId === PROTECTED) await Promise.all([own.sync({ reconcile: true }), prot.store.sync({ reconcile: true })])
@@ -859,9 +868,10 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   /** "Move notes into <name>": your own notes and bookmarks picked in MoveNotesPicker, with one Undo. */
   const moveOwnInto = async (ids: string[], target: string) => {
     const undos: (() => void)[] = []
+    const relink = new Map(ids.map((id) => [id, crypto.randomUUID()]))
     for (const id of ids) {
       const n = own.byId.get(id)
-      const undo = n ? await moveNote(n, target, true, own) : null
+      const undo = n ? await moveNote(n, target, true, own, false, relink) : null
       if (undo) undos.push(undo)
     }
     if (!undos.length) return
