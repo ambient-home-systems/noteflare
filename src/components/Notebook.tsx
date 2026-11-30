@@ -1468,8 +1468,13 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       }
       if (inProtected) prot.lock()
       setSelected(null)
+      if (editing) sendDraft()
       setEditing(null)
       setSpaceId(nb)
+      applyBoard(r)
+      // Back from a note reached through a link in another notebook: that note opens once its notebook's notes are in.
+      if (r.note) pendingNote.current = { notebook: nb, id: r.note }
+      return
     }
     applyBoard(r)
     if (!r.note) {
