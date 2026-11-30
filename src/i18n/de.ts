@@ -1112,4 +1112,8 @@ export const de: Record<MessageKey, string> = {
   'links.toNote': "Mit Notiz verlinken…",
   'links.linkedFrom': "Verlinkt von",
   'links.showAll': "Alle anzeigen ({n})",
+  'act.copyLink': "Link zur Notiz kopieren",
+  'links.copied': "Link kopiert. Füge ihn in eine andere Notiz ein, um auf diese zu verlinken.",
+  'links.copyFailed': "Der Link konnte nicht kopiert werden.",
+  'kb.linkNote': "Mit einer Notiz verlinken",
 }

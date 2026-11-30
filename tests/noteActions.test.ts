@@ -27,3 +27,14 @@ describe('noteActions', () => {
     expect(editorMoreActions(base)).not.toContain('history')
   })
 })
+
+describe('Copy link to note', () => {
+  it('comes right after Make a copy for a saved note, viewers and Protected too, never in the trash', () => {
+    expect(noteActions({ ...base, link: true })).toEqual(['color', 'category', 'remind', 'move', 'share', 'copy', 'copyLink', 'pin', 'archive', 'trash'])
+    expect(noteActions({ ...base, link: true, readOnly: true })).toEqual(['share', 'copy', 'copyLink', 'pin', 'archive'])
+    expect(noteActions({ ...base, link: true, inProtected: true })).toContain('copyLink')
+    expect(editorMoreActions({ ...base, link: true })).toContain('copyLink')
+    expect(noteActions({ ...base, link: true, trashed: true })).toEqual(['restore', 'deleteForever'])
+    expect(noteActions(base)).not.toContain('copyLink')
+  })
+})

@@ -3,7 +3,7 @@
  * ⋯ menu all ask here which actions show, and in what order. The components draw them; this says
  * when each applies (read-only notebooks, the trash, Protected, the demo, bookmarks).
  */
-export type NoteActionId = 'category' | 'remind' | 'move' | 'share' | 'copy' | 'pin' | 'archive' | 'trash' | 'restore' | 'deleteForever' | 'color' | 'history'
+export type NoteActionId = 'category' | 'remind' | 'move' | 'share' | 'copy' | 'copyLink' | 'pin' | 'archive' | 'trash' | 'restore' | 'deleteForever' | 'color' | 'history'
 
 export interface ActionContext {
   /** In the trash: only Restore and Delete forever. */
@@ -18,6 +18,8 @@ export interface ActionContext {
   canMove: boolean
   /** The editor's More menu only: this note has a Version history (saved, a note, versions kept where it is). */
   history?: boolean
+  /** A saved note (not a bookmark): it has an address, so Copy link to note applies. */
+  link?: boolean
 }
 
 /** Every action that applies, in menu order (the most used first, Move to trash last). */
@@ -28,7 +30,9 @@ export function noteActions(ctx: ActionContext): NoteActionId[] {
   if (!ctx.inProtected && !ctx.readOnly) out.push('remind')
   if (!ctx.readOnly && ctx.canMove) out.push('move')
   if (!ctx.demo && !ctx.inProtected) out.push('share')
-  out.push('copy', 'pin', 'archive')
+  out.push('copy')
+  if (ctx.link) out.push('copyLink')
+  out.push('pin', 'archive')
   if (!ctx.readOnly) out.push('trash')
   return out
 }

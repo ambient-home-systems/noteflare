@@ -1112,4 +1112,8 @@ export const vi: Record<MessageKey, string> = {
   'links.toNote': "Liên kết đến ghi chú…",
   'links.linkedFrom': "Được liên kết từ",
   'links.showAll': "Hiện tất cả ({n})",
+  'act.copyLink': "Sao chép liên kết đến ghi chú",
+  'links.copied': "Đã sao chép liên kết. Dán vào ghi chú khác để liên kết đến ghi chú này.",
+  'links.copyFailed': "Không sao chép được liên kết.",
+  'kb.linkNote': "Liên kết đến một ghi chú",
 }

@@ -1,13 +1,13 @@
 import { useContext, useRef, useState, type ReactNode } from 'react'
 import { useCardTabIndex } from '@/lib/cardFocus'
-import { Archive, ArchiveRestore, Bell, BellPlus, BookCopy, Palette, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, History, Lock, Pin, PinOff, RotateCcw, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, BellPlus, BookCopy, Palette, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, History, Link2, Lock, Pin, PinOff, RotateCcw, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useI18n } from '@/i18n'
 import { NOTE_COLORS } from '@/lib/crypto'
 import type { Note, NotePatch } from '@/lib/notes'
-import { useNoteMove, useReadOnly } from '@/lib/spaces'
+import { useNoteMove, useReadOnly, useSpaceBoard } from '@/lib/spaces'
 import { PROTECTED, useInProtected } from '@/lib/protected'
 import { ColorPicker } from './ColorPicker'
 import { colorVar } from './noteColors'
@@ -22,6 +22,10 @@ import { TableGrid } from './TableMenu'
 import { isNote } from '@/lib/kinds'
 import { lazyDialog } from '@/lib/lazyDialog'
 import { RevisionsContext } from '@/lib/revisions'
+import { noteHref } from '@/lib/noteLinks'
+import { toast } from 'sonner'
+
+const BASE = import.meta.env.BASE_URL
 
 // Loaded the first time it opens: the dialog and the line diff stay out of the main bundle.
 const VersionHistoryDialog = lazyDialog(() => import('./VersionHistoryDialog').then((m) => m.VersionHistoryDialog))
@@ -88,6 +92,7 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
   const inProtected = useInProtected()
   const readOnly = useReadOnly()
   const move = useNoteMove()
+  const board = useSpaceBoard()
   // Which actions apply here: one definition for the card, the touch ⋯ and the editor (src/lib/noteActions.ts).
   const acts = noteActions({
     trashed: !!note.trashedAt,
@@ -95,6 +100,8 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
     inProtected,
     demo: import.meta.env.VITE_DEMO === '1',
     canMove: !!move?.targets.length && !note.bookmark,
+    // A saved note has an address (a bookmark or folder doesn't open in the editor).
+    link: isNote(note) && (saved ?? note.version > 0),
   })
   const has = (a: NoteActionId) => acts.includes(a)
   if (note.trashedAt) {
@@ -117,6 +124,16 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
   const archive = () => onChange({ archived: !note.archived, pinned: false })
   const trash = () => onChange({ trashedAt: Date.now(), pinned: false })
   const share = canShare && <ShareDialog note={note} open={sharing} onOpenChange={setSharing} />
+  // The note's whole address, so it can be pasted anywhere; pasted into a note it becomes a link again.
+  const onCopyLink = has('copyLink')
+    ? () => {
+        const href = noteHref({ notebook: board?.id ?? (inProtected ? PROTECTED : null), id: note.id })
+        navigator.clipboard.writeText(location.origin + BASE.slice(0, -1) + href).then(
+          () => toast(t('links.copied')),
+          () => toast.error(t('links.copyFailed')),
+        )
+      }
+    : undefined
 
   if (variant === 'editor') {
     return (
@@ -136,6 +153,7 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
           onArchive={archive}
           onShare={() => setSharing(true)}
           onCopy={onCopy}
+          onCopyLink={onCopyLink}
           onTrash={trash}
           onHistory={hasHistory ? () => setHistory(true) : undefined}
         />
@@ -157,7 +175,7 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
   if (variant === 'touch') {
     return (
       <>
-        <TouchMenu note={note} onChange={onChange} readOnly={readOnly} canShare={canShare} canRemind={canRemind} onArchive={archive} onShare={() => setSharing(true)} onCopy={onCopy} onTrash={trash} />
+        <TouchMenu note={note} onChange={onChange} readOnly={readOnly} canShare={canShare} canRemind={canRemind} onArchive={archive} onShare={() => setSharing(true)} onCopy={onCopy} onCopyLink={onCopyLink} onTrash={trash} />
         {share}
       </>
     )
@@ -170,7 +188,7 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
       <Act label={note.archived ? t('act.unarchive') : t('act.archive')} onClick={archive}>
         {note.archived ? <ArchiveRestore /> : <Archive />}
       </Act>
-      <TouchMenu note={note} onChange={onChange} readOnly={readOnly} canShare={canShare} canRemind={canRemind} onArchive={archive} onShare={() => setSharing(true)} onCopy={onCopy} onTrash={trash} />
+      <TouchMenu note={note} onChange={onChange} readOnly={readOnly} canShare={canShare} canRemind={canRemind} onArchive={archive} onShare={() => setSharing(true)} onCopy={onCopy} onCopyLink={onCopyLink} onTrash={trash} />
       {share}
     </>
   )
@@ -183,11 +201,13 @@ interface SecondaryProps {
   onArchive: () => void
   onShare: () => void
   onCopy: () => void
+  /** Copy link to note; absent where the note has no address to copy. */
+  onCopyLink?: () => void
   onTrash: () => void
 }
 
 /** The less frequent actions, as menu items: Archive, Share, Make a copy, Move to…, and Move to trash last, set apart. */
-function SecondaryItems({ note, readOnly, canShare, onArchive, onShare, onCopy, onTrash }: SecondaryProps) {
+function SecondaryItems({ note, readOnly, canShare, onArchive, onShare, onCopy, onCopyLink, onTrash }: SecondaryProps) {
   const { t } = useI18n()
   return (
     <>
@@ -202,6 +222,11 @@ function SecondaryItems({ note, readOnly, canShare, onArchive, onShare, onCopy, 
       <DropdownMenuItem onSelect={onCopy}>
         <Copy /> {readOnly ? t('sp.copyToMine') : t('act.copy')}
       </DropdownMenuItem>
+      {onCopyLink && (
+        <DropdownMenuItem onSelect={onCopyLink}>
+          <Link2 /> {t('act.copyLink')}
+        </DropdownMenuItem>
+      )}
       {!readOnly && <MoveItems note={note} />}
       {!readOnly && (
         <>
@@ -330,6 +355,7 @@ function EditorMore({
   onArchive,
   onShare,
   onCopy,
+  onCopyLink,
   onTrash,
   onHistory,
 }: Omit<SecondaryProps, 'readOnly'> & {
@@ -477,6 +503,11 @@ function EditorMore({
             <DropdownMenuItem onSelect={onCopy}>
               <Copy /> {readOnly ? t('sp.copyToMine') : t('act.copy')}
             </DropdownMenuItem>
+            {onCopyLink && (
+              <DropdownMenuItem onSelect={onCopyLink}>
+                <Link2 /> {t('act.copyLink')}
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem onSelect={() => onChange({ pinned: !note.pinned })}>
               {note.pinned ? <PinOff /> : <Pin />} {note.pinned ? t('act.unpin') : t('act.pin')}
             </DropdownMenuItem>

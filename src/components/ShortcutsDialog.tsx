@@ -26,6 +26,7 @@ const GROUPS: { title: MessageKey; rows: [string[], MessageKey][] }[] = [
       [[MOD, 'B'], 'fmt.bold'],
       [[MOD, 'I'], 'fmt.italic'],
       [[MOD, 'K'], 'fmt.link'],
+      [['[', '['], 'kb.linkNote'],
       [[MOD, 'E'], 'fmt.code'],
       [[MOD, 'Shift', '7'], 'fmt.numbered'],
       [[MOD, 'Shift', '8'], 'fmt.bullet'],
