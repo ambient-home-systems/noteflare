@@ -302,6 +302,65 @@
   padding: 0;
   font-size: inherit;
 }
+/* Formulas (KaTeX) and diagrams (Mermaid), docs/PLAN.md section 15. */
+.md .math-block {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.15em 0;
+}
+.md .math-block .katex-display {
+  margin: 0;
+}
+.md .math .katex,
+.md .math-block .katex {
+  font-size: 1.1em;
+}
+/* A formula that can't be drawn: as written, underlined with a wave; its reason is in the tooltip. */
+.md code.math-error {
+  text-decoration: underline wavy var(--destructive);
+  text-decoration-skip-ink: none;
+  text-underline-offset: 3px;
+}
+/* A block that can't be drawn (yet): its reason above its source. */
+.md .drawn-fallback > * + * {
+  margin-top: 0.35em;
+}
+.md .drawn-error,
+.md .drawn-note {
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+  border-left: 3px solid var(--destructive);
+  padding-left: 0.6em;
+}
+.md .drawn-note {
+  border-left-color: color-mix(in oklab, var(--foreground) 22%, transparent);
+}
+.md .diagram > button {
+  display: block;
+  max-width: 100%;
+  border-radius: 6px;
+  cursor: zoom-in;
+  outline: none;
+}
+.md .diagram > button:focus-visible {
+  box-shadow: 0 0 0 3px var(--ring);
+}
+.md .diagram img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.md .diagram-tile {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+  border-radius: 6px;
+  padding: 0.35em 0.65em;
+}
 /* Syntax colors for fenced code (TanStack Highlight), GitHub's palette made a little deeper (light) or
    lighter (dark) where needed to read at 4.5:1 on a code block on every note tint. */
 :root {

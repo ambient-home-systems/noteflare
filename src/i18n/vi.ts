@@ -1168,4 +1168,13 @@ export const vi: Record<MessageKey, string> = {
   'filter.remove': "Bỏ bộ lọc: {f}",
   'filter.emptyTitle': "Không có ghi chú nào khớp với các bộ lọc này",
   'filter.emptyBody': "Bị ẩn bởi: {filters}.",
+  'math.invalid': "Không thể hiển thị công thức này: {reason}",
+  'math.tooLong': "Công thức này quá dài để hiển thị.",
+  'diagram.name': "Sơ đồ",
+  'diagram.open': "Mở sơ đồ cỡ lớn",
+  'diagram.source': "Mã nguồn",
+  'diagram.tooLarge': "Sơ đồ này quá lớn để vẽ (tối đa 20 KB).",
+  'diagram.timeout': "Vẽ sơ đồ này mất quá nhiều thời gian.",
+  'diagram.unavailable': "Sơ đồ sẽ được vẽ khi NoteFlare có mạng trở lại.",
+  'diagram.invalid': "Không thể vẽ sơ đồ này: {reason}",
 }

@@ -1168,4 +1168,13 @@ export const es: Record<MessageKey, string> = {
   'filter.remove': "Quitar filtro: {f}",
   'filter.emptyTitle': "Ninguna nota coincide con estos filtros",
   'filter.emptyBody': "Ocultas por: {filters}.",
+  'math.invalid': "Esta fórmula no se puede mostrar: {reason}",
+  'math.tooLong': "Esta fórmula es demasiado larga para mostrarla.",
+  'diagram.name': "Diagrama",
+  'diagram.open': "Abrir el diagrama en grande",
+  'diagram.source': "Código",
+  'diagram.tooLarge': "Este diagrama es demasiado grande para dibujarlo (20 KB como máximo).",
+  'diagram.timeout': "Este diagrama tardó demasiado en dibujarse.",
+  'diagram.unavailable': "Los diagramas se dibujan cuando NoteFlare vuelva a estar en línea.",
+  'diagram.invalid': "Este diagrama no se puede dibujar: {reason}",
 }

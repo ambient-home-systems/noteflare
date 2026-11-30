@@ -1166,6 +1166,15 @@ export const en = {
   'filter.remove': "Remove filter: {f}",
   'filter.emptyTitle': "No notes match these filters",
   'filter.emptyBody': "Hidden by: {filters}.",
+  'math.invalid': "This formula can't be drawn: {reason}",
+  'math.tooLong': "This formula is too long to draw.",
+  'diagram.name': "Diagram",
+  'diagram.open': "Open the diagram large",
+  'diagram.source': "Source",
+  'diagram.tooLarge': "This diagram is too large to draw (20 KB at most).",
+  'diagram.timeout': "This diagram took too long to draw.",
+  'diagram.unavailable': "Diagrams are drawn once NoteFlare is back online.",
+  'diagram.invalid': "This diagram can't be drawn: {reason}",
 } as const
 
 export type MessageKey = keyof typeof en

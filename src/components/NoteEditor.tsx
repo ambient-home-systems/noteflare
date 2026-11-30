@@ -286,7 +286,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
    */
   const editAt = (e: MouseEvent<HTMLDivElement>) => {
     if (locked || e.button !== 0) return
-    if ((e.target as HTMLElement).closest('a, input, button, label, summary, img, video, audio, [data-media]')) return
+    if ((e.target as HTMLElement).closest('a, input, button, label, summary, img, video, audio, [data-media], [data-drawn]')) return
     if (!window.getSelection()?.isCollapsed) return
     const scroller = scrollRef.current
     const fromTop = scroller ? e.clientY - scroller.getBoundingClientRect().top : 0
@@ -1395,8 +1395,12 @@ function previewOffset(root: HTMLElement, x: number, y: number, source: string):
   if (!node || node.nodeType !== Node.TEXT_NODE || !root.contains(node)) return null
   const texts: string[] = []
   let index = -1
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  // A drawn formula or diagram's text isn't in the source as such: left out, as if it were a picture.
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+    acceptNode: (n) => (n.nodeType === Node.ELEMENT_NODE && (n as Element).hasAttribute('data-drawn') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+  })
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (n.nodeType !== Node.TEXT_NODE) continue
     if (n === node) index = texts.length
     texts.push(n.textContent ?? '')
   }

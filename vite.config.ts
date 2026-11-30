@@ -1,4 +1,7 @@
-import { build, defineConfig, type Plugin } from 'vite'
+import { build, defineConfig, type Plugin, type Rolldown } from 'vite'
+
+type OutputChunk = Rolldown.OutputChunk
+type OutputAsset = Rolldown.OutputAsset
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { createHash } from 'node:crypto'
@@ -21,8 +24,10 @@ function serviceWorker(): Plugin {
       const publicFiles = walk(publicDir)
         .map((f) => '/' + relative(publicDir, f).split('\\').join('/'))
         .filter((f) => f !== '/_headers' && f !== '/robots.txt' && f !== '/icons/icon.svg' && !f.startsWith('/screenshots/')) // screenshots are only for the install dialog
+      const lazy = onFirstUse(bundle)
       const built = Object.keys(bundle)
         .filter((f) => f !== 'index.html' && !f.endsWith('.map') && !f.endsWith('.woff')) // browsers that use .woff don't support service workers
+        .filter((f) => !lazy.has(f))
         .map((f) => '/' + f)
       const files = ['/', ...built, ...publicFiles]
 
@@ -67,6 +72,45 @@ function shareMarkdown(): Plugin {
       })
     },
   }
+}
+
+/**
+ * Files fetched the first time a note needs them and cached then (sw.js caches /assets/ on first
+ * use), never installed up front: KaTeX with its styles and fonts, and Mermaid with every chunk only
+ * it reaches (docs/PLAN.md section 15). A chunk the app also reaches another way stays installed.
+ */
+const LAZY_ROOTS = /src\/lib\/(?:mathRender|mermaidRender)\.ts$/
+function onFirstUse(bundle: Record<string, OutputChunk | OutputAsset>): Set<string> {
+  const chunks = Object.values(bundle).filter((f): f is OutputChunk => f.type === 'chunk')
+  const byName = new Map(chunks.map((c) => [c.fileName, c]))
+  const roots = chunks.filter((c) => c.facadeModuleId && LAZY_ROOTS.test(c.facadeModuleId))
+  const reach = (from: OutputChunk[], stop: Set<OutputChunk>) => {
+    const seen = new Set<OutputChunk>()
+    const todo = from.filter((c) => !stop.has(c))
+    while (todo.length) {
+      const c = todo.pop()!
+      if (seen.has(c)) continue
+      seen.add(c)
+      for (const f of [...c.imports, ...c.dynamicImports]) {
+        const next = byName.get(f)
+        if (next && !stop.has(next)) todo.push(next)
+      }
+    }
+    return seen
+  }
+  const app = reach(
+    chunks.filter((c) => c.isEntry),
+    new Set(roots),
+  )
+  const lazy = new Set<string>()
+  for (const c of reach(roots, app)) {
+    lazy.add(c.fileName)
+    for (const css of c.viteMetadata?.importedCss ?? []) lazy.add(css)
+    for (const asset of c.viteMetadata?.importedAssets ?? []) lazy.add(asset)
+  }
+  // KaTeX's fonts, named by the stylesheet only.
+  for (const f of Object.keys(bundle)) if (/(^|\/)KaTeX_[^/]*$/.test(f)) lazy.add(f)
+  return lazy
 }
 
 function walk(dir: string): string[] {
