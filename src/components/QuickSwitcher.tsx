@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useId, useMemo, useState, type KeyboardEvent } from 'react'
-import { Archive, Bell, Bookmark, BookmarkPlus, BookCopy, Folder, Image, Keyboard, Lock, Plus, RefreshCw, Settings, SquareCheckBig, StickyNote, SunMoon, Tag, Trash2, type LucideIcon } from 'lucide-react'
+import { Archive, Bell, Bookmark, BookmarkPlus, BookCopy, Folder, Image, Keyboard, LayoutTemplate, Lock, Plus, RefreshCw, Settings, SquareCheckBig, StickyNote, SunMoon, Tag, Trash2, type LucideIcon } from 'lucide-react'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { useI18n, type MessageKey } from '@/i18n'
 import { isBookmark } from '@/lib/kinds'
@@ -30,6 +30,7 @@ const COMMAND_ICON: Record<CommandId, LucideIcon> = {
   newNote: Plus,
   newChecklist: SquareCheckBig,
   newBookmark: BookmarkPlus,
+  templates: LayoutTemplate,
   sync: RefreshCw,
   lock: Lock,
   theme: SunMoon,

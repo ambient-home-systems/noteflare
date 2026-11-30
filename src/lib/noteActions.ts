@@ -3,7 +3,7 @@
  * ⋯ menu all ask here which actions show, and in what order. The components draw them; this says
  * when each applies (read-only notebooks, the trash, Protected, the demo, bookmarks).
  */
-export type NoteActionId = 'category' | 'remind' | 'move' | 'share' | 'copy' | 'copyLink' | 'pin' | 'archive' | 'trash' | 'restore' | 'deleteForever' | 'color' | 'history' | 'find'
+export type NoteActionId = 'category' | 'remind' | 'move' | 'share' | 'copy' | 'copyLink' | 'pin' | 'archive' | 'trash' | 'restore' | 'deleteForever' | 'color' | 'history' | 'find' | 'saveTemplate'
 
 export interface ActionContext {
   /** In the trash: only Restore and Delete forever. */
@@ -22,11 +22,16 @@ export interface ActionContext {
   link?: boolean
   /** The editor's More menu only: Find in note. */
   find?: boolean
+  /** A template (docs/PLAN.md section 16): it's not on the board, so only its color and Move to trash apply. */
+  template?: boolean
+  /** The editor's More menu only: Save as template is offered (a note, where templates can be made). */
+  saveTemplate?: boolean
 }
 
 /** Every action that applies, in menu order (the most used first, Move to trash last). */
 export function noteActions(ctx: ActionContext): NoteActionId[] {
   if (ctx.trashed) return ctx.readOnly ? [] : ['restore', 'deleteForever']
+  if (ctx.template) return ctx.readOnly ? [] : ['color', 'trash']
   const out: NoteActionId[] = []
   if (!ctx.readOnly) out.push('color', 'category')
   if (!ctx.inProtected && !ctx.readOnly) out.push('remind')
@@ -42,7 +47,8 @@ export function noteActions(ctx: ActionContext): NoteActionId[] {
 /** The editor keeps Color on its toolbar; its More menu lists the rest that apply, Version history, and Find in note first. */
 export function editorMoreActions(ctx: ActionContext): NoteActionId[] {
   const out = noteActions(ctx).filter((a) => a !== 'color')
-  if (ctx.history && !ctx.trashed) out.splice(out.indexOf('archive') + 1, 0, 'history')
+  if (ctx.history && !ctx.trashed && !ctx.template) out.splice(out.indexOf('archive') + 1, 0, 'history')
+  if (ctx.saveTemplate && !ctx.trashed && !ctx.template && !ctx.readOnly) out.splice(out.indexOf('copy') + 1, 0, 'saveTemplate')
   if (ctx.find && !ctx.trashed) out.unshift('find')
   return out
 }

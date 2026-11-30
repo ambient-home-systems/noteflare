@@ -11,6 +11,8 @@ export interface SampleNote {
   labels: string[]
   pinned: boolean
   archived: boolean
+  /** `template` for a sample template (docs/PLAN.md section 16); notes have none. */
+  kind?: string
 }
 
 const note = (title: string, body: string, opts: Partial<SampleNote> = {}): SampleNote => ({
@@ -46,6 +48,7 @@ const en: SampleNote[] = [
   note('Idea', 'A note app that keeps the server out of the loop. Wait, that is this one.', { color: 'rose' }),
   note('Quote', '> Simplicity is prerequisite for reliability.\n>\n> Edsger W. Dijkstra', { color: 'clay' }),
   note('Wi-Fi at the cabin', 'Network: `PineView`\nPassword: ask the host', { labels: ['Travel'] }),
+  note('Meeting notes — {{date}}', '**Attendees:** {{cursor}}\n\n## Agenda\n- \n\n## Decisions\n- \n\n## Action items\n- [ ] ', { kind: 'template', color: 'sky', labels: ['Work'] }),
   note('Old packing list', '- [x] Tent\n- [x] Stove\n- [x] Headlamp', { archived: true, labels: ['Travel'] }),
 ]
 
@@ -72,6 +75,7 @@ const vi: SampleNote[] = [
   note('Ý tưởng', 'Một ứng dụng ghi chú mà máy chủ không đọc được. Khoan, chính là cái này.', { color: 'rose' }),
   note('Trích dẫn', '> Sự đơn giản là điều kiện tiên quyết của độ tin cậy.\n>\n> Edsger W. Dijkstra', { color: 'clay' }),
   note('Wi-Fi ở nhà nghỉ', 'Mạng: `PineView`\nMật khẩu: hỏi chủ nhà', { labels: ['Du lịch'] }),
+  note('Biên bản họp — {{date}}', '**Người tham dự:** {{cursor}}\n\n## Chương trình\n- \n\n## Quyết định\n- \n\n## Việc cần làm\n- [ ] ', { kind: 'template', color: 'sky', labels: ['Công việc'] }),
   note('Danh sách đồ cũ', '- [x] Lều\n- [x] Bếp\n- [x] Đèn đội đầu', { archived: true, labels: ['Du lịch'] }),
 ]
 

@@ -28,7 +28,7 @@ import { ApiError } from '../api'
 import { decryptNote, encryptNote, textEdited, type NotePayload } from '../crypto'
 import { dedupeKey, freshNotes, linkImported, type ParsedNote } from '../importMarkdown'
 import { buildCategories, planCategoryImport } from '../categories'
-import { isBookmark, isCategory, isNote } from '../kinds'
+import { isBookmark, isCategory, isNote, isTemplate } from '../kinds'
 import { freshBookmarks } from '../bookmarks'
 import { contentChanged, emptyNote, localRow, mergeSide, sameContent, toPayload, type Note, type NotePatch } from '../noteModel'
 import type { LocalStore, OutboxEntry, Refusal } from './localStore'
@@ -939,10 +939,11 @@ export class NoteSync {
         const category = ids.get(p.category) ?? (cats.byId.has(p.category) ? p.category : undefined)
         return { ...p, category }
       })
-    // Notes are duplicates by their text, bookmarks by their link.
+    // Notes are duplicates by their text, bookmarks by their link, templates by their text among templates.
     const here = [...this.snap.notes.values()].filter((n) => !n.trashedAt)
     let fresh = [
-      ...freshNotes(incoming.filter((p) => !isBookmark(p)), here.filter(isNote)),
+      ...freshNotes(incoming.filter((p) => !isBookmark(p) && !isTemplate(p)), here.filter(isNote)),
+      ...freshNotes(incoming.filter(isTemplate), here.filter(isTemplate)),
       ...freshBookmarks(incoming.filter(isBookmark), here),
     ]
     const result: ImportResult = { created: 0, queued: 0, duplicates: incoming.length - fresh.length, failed: 0 }
@@ -951,9 +952,10 @@ export class NoteSync {
     const noteIds = new Map<string, string>(fresh.map((p) => [p.sourcePath, crypto.randomUUID()]))
     const byKey = new Map<string, string>()
     for (const n of here) if (isNote(n)) byKey.set(dedupeKey(n), n.id)
-    for (const p of fresh) if (!isBookmark(p) && !byKey.has(dedupeKey(p))) byKey.set(dedupeKey(p), noteIds.get(p.sourcePath)!)
+    // Links point at notes: a template with the same text is never taken for one.
+    for (const p of fresh) if (!isBookmark(p) && !isTemplate(p) && !byKey.has(dedupeKey(p))) byKey.set(dedupeKey(p), noteIds.get(p.sourcePath)!)
     for (const p of incoming) {
-      if (noteIds.has(p.sourcePath) || isBookmark(p)) continue
+      if (noteIds.has(p.sourcePath) || isBookmark(p) || isTemplate(p)) continue
       const id = byKey.get(dedupeKey(p))
       if (id) noteIds.set(p.sourcePath, id)
     }
