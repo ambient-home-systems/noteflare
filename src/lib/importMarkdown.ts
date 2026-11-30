@@ -5,6 +5,7 @@
 import { ATTACHMENT_TYPES } from '../../shared/types'
 import { NOTE_COLORS, type NoteColor, type NotePayload } from './crypto'
 import { CATEGORY_KIND } from './kinds'
+import { escapeLinkText, markdownLinks, maskCode, parseNoteHref } from './noteLinks'
 import { readZip } from './zip'
 
 export interface SourceFile {
@@ -303,7 +304,7 @@ export const validDate = (ts: number) => (Number.isFinite(ts) && ts > 0 ? ts : u
 const BLOB_IMAGE = /!\[([^\]]*)\]\(\/api\/blobs\/[0-9a-f-]{36}(?:#[^)\s]*)?\)/gi
 /** The alt text an uploaded image gets from its file name (must match `uploadAttachment`). */
 export const imageAlt = (fileName: string) => fileName.replace(/\.[^.]+$/, '').replace(/[[\]\n\r]/g, ' ').trim() || 'image'
-const textOnly = (body: string) => body.replace(BLOB_IMAGE, '').trim()
+const textOnly = (body: string) => linkFree(body).replace(BLOB_IMAGE, '').trim()
 const textKey = (n: Pick<NotePayload, 'title' | 'body'>) => `${n.title.trim()}\u0000${textOnly(n.body)}`
 /** Duplicate key: same title + text + image names counts as already imported (blob ids differ per upload, so they are left out). */
 type Keyed = Pick<NotePayload, 'title' | 'body'> & { images?: ImportImage[] }
@@ -337,5 +338,131 @@ export function freshNotes(parsed: ParsedNote[], existing: Iterable<Pick<NotePay
     }
     seen.add(key)
     return true
+  })
+}
+
+// ------------------------------------------------------------- links between imported notes
+
+/** A link's destination that is a relative path to a Markdown file (no scheme, not from the root, not an anchor). */
+const relativeMarkdown = (dest: string): string | null => {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(dest) || dest.startsWith('/') || dest.startsWith('#')) return null
+  const path = dest.replace(/[#?].*$/s, '')
+  if (!MD_EXT.test(path)) return null
+  try {
+    return decodeURIComponent(path)
+  } catch {
+    return null
+  }
+}
+
+/** `path` (with `./` and `../`) from the folder of the file at `from`. */
+function resolvePath(from: string, path: string): string {
+  const out = from.split('/').slice(0, -1)
+  for (const seg of path.split('/')) {
+    if (seg === '..') out.pop()
+    else if (seg && seg !== '.') out.push(seg)
+  }
+  return out.join('/')
+}
+
+/** Obsidian's `[[target]]`, `[[target|alias]]`, `[[target#heading]]`; `![[…]]` (an embed) is matched to be left alone. */
+const WIKILINK = /(!?)\[\[([^[\]\n|#]+)(?:#[^[\]\n|]*)?(?:\|([^[\]\n]+))?\]\]/g
+
+interface LinkVisit {
+  /** The whole link as written. */
+  start: number
+  end: number
+  /** Markdown links: their text as written and destination. */
+  text?: string
+  dest?: string
+  /** Wikilinks: the target (no heading) and the alias. */
+  target?: string
+  alias?: string
+}
+
+/**
+ * Every link outside code that could point at another imported note: Markdown links (to a NoteFlare
+ * note or a relative .md file) and wikilinks (not embeds). `to` returns what to put in place of the
+ * whole link, or null to leave it.
+ */
+function rewriteLinks(body: string, to: (l: LinkVisit) => string | null): string {
+  if (!body.includes('](') && !body.includes('[[')) return body
+  const found: LinkVisit[] = []
+  for (const l of markdownLinks(body)) {
+    if (parseNoteHref(l.dest) || relativeMarkdown(l.dest) !== null) found.push({ start: l.start, end: l.end, text: l.text, dest: l.dest })
+  }
+  const masked = maskCode(body)
+  WIKILINK.lastIndex = 0
+  for (let m = WIKILINK.exec(masked); m; m = WIKILINK.exec(masked)) {
+    if (m[1]) continue
+    const start = m.index
+    const end = start + m[0].length
+    if (found.some((f) => start < f.end && end > f.start)) continue
+    found.push({ start, end, target: body.slice(start + 2, start + 2 + m[2].length).trim(), alias: m[3] === undefined ? undefined : body.slice(end - 2 - m[3].length, end - 2).trim() })
+  }
+  if (!found.length) return body
+  found.sort((a, b) => a.start - b.start)
+  let out = ''
+  let at = 0
+  for (const l of found) {
+    const next = to(l)
+    if (next === null) continue
+    out += body.slice(at, l.start) + next
+    at = l.end
+  }
+  return at ? out + body.slice(at) : body
+}
+
+/** What a wikilink shows: its alias, or the last part of its target. */
+const wikiText = (l: LinkVisit) => escapeLinkText(l.alias || l.target!.split('/').pop()!.replace(MD_EXT, ''))
+
+/**
+ * The body with every link that could point at another note reduced to `[text]()`, wikilinks to
+ * the same text the second pass gives them. Duplicate detection compares this, so importing the
+ * same linked files twice (or restoring the same backup twice) finds nothing new, though the ids
+ * inside the links differ each time.
+ */
+export function linkFree(body: string): string {
+  return rewriteLinks(body, (l) => (l.target !== undefined ? `[${wikiText(l)}]()` : `[${l.text}]()`))
+}
+
+/**
+ * The second pass of an import: links between things imported together become links to the notes they
+ * became. `idOf` maps a parsed note's sourcePath to the id it has here.
+ */
+export function linkImported(fresh: ParsedNote[], idOf: ReadonlyMap<string, string>, href: (id: string) => string): ParsedNote[] {
+  // Markdown files by name without the extension, for wikilinks.
+  const byName = new Map<string, string[]>()
+  for (const path of idOf.keys()) {
+    if (!MD_EXT.test(path)) continue
+    const name = path.split('/').pop()!.replace(MD_EXT, '').toLowerCase()
+    byName.set(name, [...(byName.get(name) ?? []), path])
+  }
+  const wikiTarget = (from: string, target: string): string | undefined => {
+    const want = target.replace(MD_EXT, '').toLowerCase()
+    const parts = want.split('/')
+    const paths = (byName.get(parts[parts.length - 1]) ?? []).filter((p) => {
+      const bare = p.replace(MD_EXT, '').toLowerCase()
+      return parts.length === 1 || bare === want || bare.endsWith(`/${want}`)
+    })
+    if (paths.length < 2) return paths[0]
+    // Several files with that name: the one beside the linking note, else the shortest path.
+    const folder = from.split('/').slice(0, -1).join('/')
+    return paths.find((p) => p.split('/').slice(0, -1).join('/') === folder) ?? [...paths].sort((a, b) => a.length - b.length)[0]
+  }
+  return fresh.map((p) => {
+    if (!p.body) return p
+    const body = rewriteLinks(p.body, (l) => {
+      if (l.target !== undefined) {
+        const path = wikiTarget(p.sourcePath, l.target)
+        const id = path && idOf.get(path)
+        return id ? `[${wikiText(l)}](${href(id)})` : null
+      }
+      const ref = parseNoteHref(l.dest!)
+      // A NoteFlare link (a restored backup, where sourcePath is the note's old id), or a relative path.
+      const id = ref ? idOf.get(ref.id) : idOf.get(resolvePath(p.sourcePath, relativeMarkdown(l.dest!)!))
+      return id ? `[${l.text}](${href(id)})` : null
+    })
+    return body === p.body ? p : { ...p, body }
   })
 }

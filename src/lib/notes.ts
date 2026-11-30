@@ -8,6 +8,7 @@ import { deleteAttachments, itemBlobIds } from './attachments'
 import { buildCategories, isNote } from './categories'
 import { isBookmark } from './kinds'
 import { t } from '../i18n'
+import { noteHref } from './noteLinks'
 
 export { copyNote, emptyNote, isEmptyNote, toggleTask, type Note, type NotePatch } from './noteModel'
 export type { SyncStatus, ImportResult } from './sync/engine'
@@ -33,6 +34,7 @@ export function useNotes(dek: CryptoKey, opts: { onSpace?: (space: string | null
       },
       onLoadFailed: () => toast.error(t('store.loadFailed')),
       conflictTitle: (title) => (title ? t('store.conflictCopy', { title }) : t('store.conflictUntitled')),
+      noteHref: (id) => noteHref({ notebook: null, id }),
     })
     return engine
   }, [dek])

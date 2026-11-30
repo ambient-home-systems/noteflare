@@ -4,6 +4,8 @@
  * the editor can apply it as one native edit (keeping the browser's undo).
  */
 
+import { inCode, noteLinkMarkdown } from './noteLinks'
+
 export interface Edit {
   /** Replace value.slice(from, to) with `text`. */
   from: number
@@ -377,4 +379,37 @@ export function formatShortcut(e: { key: string; code?: string; ctrlKey: boolean
   if (e.code === 'Digit8' || key === '8' || key === '*') return 'bullet'
   if (key === 'l') return 'checklist'
   return null
+}
+
+// ------------------------------------------------------------ links to notes (src/lib/noteLinks.ts)
+
+/** A query this long is not a title being looked for any more. */
+const NOTE_LINK_QUERY_MAX = 80
+
+/**
+ * `[[` was just typed: where it starts, when that should open the note picker; else null. `typed`
+ * is the input event's data. Not on `[[[`, not after `!` (that would make an image), and not in
+ * code, where `[[ -f x ]]` is ordinary shell.
+ */
+export function noteLinkTrigger(value: string, caret: number, typed: string | null): number | null {
+  if (typed !== '[' || caret < 2 || value.slice(caret - 2, caret) !== '[[') return null
+  const before = value[caret - 3]
+  if (before === '[' || before === '!') return null
+  if (inCode(value, caret)) return null
+  return caret - 2
+}
+
+/** What's typed after the `[[` at `from`, up to the caret; null when the picker should close. */
+export function noteLinkQuery(value: string, from: number, caret: number): string | null {
+  if (value.slice(from, from + 2) !== '[[' || caret < from + 2) return null
+  const q = value.slice(from + 2, caret)
+  if (q.length > NOTE_LINK_QUERY_MAX || /[\n\]]/.test(q)) return null
+  return q
+}
+
+/** `[title](href)` in place of value.slice(from, to), the caret after it. */
+export function insertNoteLink(_value: string, from: number, to: number, href: string, title: string): Edit {
+  const text = noteLinkMarkdown(title, href)
+  const caret = from + text.length
+  return { from, to, text, selStart: caret, selEnd: caret }
 }

@@ -1029,3 +1029,53 @@ describe('keeping earlier versions (keep on a save)', () => {
     expect((await decryptNote(dek, note.id, server.rows.get(note.id)!.ciphertext, server.rows.get(note.id)!.iv)).body).toBe('A\nb\nc\nd')
   })
 })
+
+describe('links between imported notes', () => {
+  const linkedEngine = () => new NoteSync(dek, server, store, { ...hooks, noteHref: (id: string) => `/notes/note/${id}` })
+  const md = (sourcePath: string, title: string, body: string): ParsedNote => ({
+    title, body, color: 'default', labels: [], pinned: false, archived: false, modifiedAt: 1, sourcePath,
+  })
+  const byTitle = (e: NoteSync, title: string) => [...e.getSnapshot().notes.values()].find((n) => n.title === title)!
+
+  it('imports two notes that link to each other with working links, and nothing the second time', async () => {
+    const e = linkedEngine()
+    await e.start()
+    const files = () => [md('Vault/Trip plan.md', 'Trip plan', 'Packing: [[Packing list]]'), md('Vault/Lists/Packing list.md', 'Packing list', 'For the [trip](../Trip%20plan.md)')]
+    expect(await e.importMany(files())).toMatchObject({ created: 2, duplicates: 0 })
+    const trip = byTitle(e, 'Trip plan')
+    const packing = byTitle(e, 'Packing list')
+    expect(trip.body).toBe(`Packing: [Packing list](/notes/note/${packing.id})`)
+    expect(packing.body).toBe(`For the [trip](/notes/note/${trip.id})`)
+    // What reached the server is the same note, with its link.
+    const row = server.rows.get(trip.id)!
+    expect((await decryptNote(dek, row.id, row.ciphertext, row.iv)).body).toBe(trip.body)
+
+    expect(await e.importMany(files())).toMatchObject({ created: 0, queued: 0, duplicates: 2 })
+    expect(e.getSnapshot().notes.size).toBe(2)
+  })
+
+  it('points a link at the note already here when its target was a duplicate', async () => {
+    const e = linkedEngine()
+    await e.start()
+    expect(await e.importMany([md('A/Recipes.md', 'Recipes', 'Soups and more')])).toMatchObject({ created: 1 })
+    const existing = byTitle(e, 'Recipes')
+    expect(await e.importMany([md('B/Recipes.md', 'Recipes', 'Soups and more'), md('B/Menu.md', 'Menu', 'From [[Recipes|my recipes]]')])).toMatchObject({ created: 1, duplicates: 1 })
+    expect(byTitle(e, 'Menu').body).toBe(`From [my recipes](/notes/note/${existing.id})`)
+  })
+
+  it('keeps the links of a restored backup, whose notes get new ids', async () => {
+    const e = linkedEngine()
+    await e.start()
+    const oldA = '11111111-2222-4333-8444-555555555555'
+    const oldB = '22222222-2222-4333-8444-555555555555'
+    const backup = [md(oldA, 'A', `To [B](/notes/note/${oldB})`), md(oldB, 'B', `To [A](/archive/note/${oldA})`)]
+    expect(await e.importMany(backup)).toMatchObject({ created: 2 })
+    const a = byTitle(e, 'A')
+    const b = byTitle(e, 'B')
+    expect([a.id, b.id]).not.toContain(oldA)
+    expect(a.body).toBe(`To [B](/notes/note/${b.id})`)
+    expect(b.body).toBe(`To [A](/notes/note/${a.id})`)
+    // Restoring the same backup again adds nothing, though the ids in the links differ.
+    expect(await e.importMany(backup)).toMatchObject({ created: 0, duplicates: 2 })
+  })
+})

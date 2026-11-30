@@ -1,9 +1,40 @@
-import { memo, useEffect, useSyncExternalStore, type ComponentProps } from 'react'
+import { memo, useContext, useEffect, useSyncExternalStore, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
 import { Markdown, type MarkdownComponents } from '@tanstack/markdown/react'
 import { cn } from '@/lib/utils'
 import { useI18n } from '@/i18n'
 import type { highlightCode as HighlightCode } from '@/lib/highlight'
 import { AttachmentFile, AttachmentMedia, attachmentRef } from '@/lib/attachments'
+import { HERE, NoteLinksContext, noteHref, parseNoteHref, type NoteRef } from '@/lib/noteLinks'
+
+const BASE = import.meta.env.BASE_URL
+
+/** A link outside NoteFlare: a new tab, and a click that doesn't open the card underneath. */
+const ExternalLink = (props: ComponentProps<'a'>) => <a {...props} target="_blank" rel="noopener noreferrer nofollow" onClick={(e) => e.stopPropagation()} />
+
+/**
+ * A link to another note: opens it in the app, or in a new tab with a modifier key. It reads the
+ * links' context itself, so when a target is trashed or loads only these few links redraw, not the
+ * memoized Markdown around them or the cards that hold it.
+ */
+function NoteLink({ to: target, href, children }: { to: NoteRef; href?: string; children?: ReactNode }) {
+  const links = useContext(NoteLinksContext)
+  const { t } = useI18n()
+  if (!links) return <ExternalLink href={href}>{children}</ExternalLink>
+  const state = links.state(target)
+  const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    // A card or the editor's reading mode must not act on the click as well.
+    e.stopPropagation()
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return // the browser's: a new tab or window
+    e.preventDefault()
+    links.open(target)
+  }
+  return (
+    <a href={BASE.slice(0, -1) + noteHref(target)} className="note-link" data-state={state} onClick={onClick}>
+      {children}
+      {(state === 'trash' || state === 'gone') && <span className="note-link-state">{t(state === 'trash' ? 'links.inTrash' : 'links.gone')}</span>}
+    </a>
+  )
+}
 
 /**
  * The syntax highlighter (≈45 KB) is fetched only when a note with a fenced code block is drawn
@@ -54,13 +85,16 @@ export const NoteMarkdown = memo(function NoteMarkdown({ source, onToggleTask, c
   const components: MarkdownComponents = {
     a: (props: ComponentProps<'a'>) => {
       const file = images ? attachmentRef(props.href) : null
-      return file ? (
-        <AttachmentFile id={file.id} v2={file.v2} shareable={!preview}>
-          {props.children}
-        </AttachmentFile>
-      ) : (
-        <a {...props} target="_blank" rel="noopener noreferrer nofollow" onClick={(e) => e.stopPropagation()} />
-      )
+      if (file)
+        return (
+          <AttachmentFile id={file.id} v2={file.v2} shareable={!preview}>
+            {props.children}
+          </AttachmentFile>
+        )
+      // Text from outside the vault (images={false}) keeps every link a plain one.
+      const ref = images && props.href ? parseNoteHref(props.href, HERE) : null
+      if (ref) return <NoteLink to={ref} href={props.href}>{props.children}</NoteLink>
+      return <ExternalLink {...props} />
     },
     input: (props: ComponentProps<'input'>) => {
       if (props.type !== 'checkbox') return <input {...props} />

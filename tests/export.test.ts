@@ -42,6 +42,50 @@ describe('Markdown export', () => {
   })
 })
 
+describe('Markdown export of links between notes', () => {
+  const A = '11111111-2222-4333-8444-555555555555'
+  const B = '22222222-2222-4333-8444-555555555555'
+  const C = '33333333-2222-4333-8444-555555555555'
+  const FILE = '0f0f0f0f-1111-4222-8333-444444444444'
+  const bodyOf = (files: { name: string; data: Uint8Array }[], name: string) => parseMarkdown(name, text(files.find((f) => f.name === name)!.data))!.body
+
+  it('writes links between exported notes as relative paths, across folders and within one', () => {
+    const notes = [
+      note({ id: A, title: 'Trip plan (v2)', category: 'work' }),
+      note({ id: B, title: 'Index', body: `See [Trip](/notes/note/${A}) and [Same](/notes/note/${C}).` }),
+      note({ id: C, title: 'Next door' , body: `Back to [index](/archive/note/${B}).` }),
+    ]
+    const files = markdownEntries(notes, 'NoteFlare', undefined, (n) => (n.category ? ['Work'] : []))
+    expect(files.map((f) => f.name)).toEqual(['NoteFlare/Work/Trip plan (v2).md', 'NoteFlare/Index.md', 'NoteFlare/Next door.md'])
+    expect(bodyOf(files, 'NoteFlare/Index.md')).toBe('See [Trip](Work/Trip%20plan%20%28v2%29.md) and [Same](Next%20door.md).')
+    expect(bodyOf(files, 'NoteFlare/Next door.md')).toBe('Back to [index](Index.md).')
+    const up = markdownEntries([note({ id: A, title: 'Deep', category: 'x', body: `[i](/notes/note/${B})` }), note({ id: B, title: 'Top' })], 'NoteFlare', undefined, (n) => (n.category ? ['Work', 'Clients'] : []))
+    expect(bodyOf(up, 'NoteFlare/Work/Clients/Deep.md')).toBe('[i](../../Top.md)')
+  })
+
+  it('leaves links to notes that are not in the export, or in another notebook, as they are', () => {
+    const body = `[gone](/notes/note/${C}) [trashed](/notes/note/${B}) [shared](/nb/7d4e2f10-3c5b-4a6d-8e9f-0a1b2c3d4e5f/notes/note/${A}) [p](/nb/protected/notes/note/${A})`
+    const files = markdownEntries([note({ id: A, title: 'A', body }), note({ id: B, title: 'B', trashedAt: 1 })])
+    expect(bodyOf(files, 'NoteFlare/A.md')).toBe(body)
+  })
+
+  it('rewrites the links of the notebook it exports', () => {
+    const nb = '7d4e2f10-3c5b-4a6d-8e9f-0a1b2c3d4e5f'
+    const files = markdownEntries([note({ id: A, title: 'A', body: `[b](/nb/${nb}/notes/note/${B}) [mine](/notes/note/${B})` }), note({ id: B, title: 'B' })], 'NoteFlare', undefined, () => [], nb)
+    expect(bodyOf(files, 'NoteFlare/A.md')).toBe(`[b](B.md) [mine](/notes/note/${B})`)
+  })
+
+  it('rewrites a note link and an attachment in the same body', () => {
+    const files = markdownEntries(
+      [note({ id: A, title: 'With both', category: 'w', body: `![pic](/api/blobs/${FILE}) then [B](/notes/note/${B})` }), note({ id: B, title: 'B' })],
+      'NoteFlare',
+      new Map([[FILE, 'pic.png']]),
+      (n) => (n.category ? ['Work'] : []),
+    )
+    expect(bodyOf(files, 'NoteFlare/Work/With both.md')).toBe('![pic](../attachments/pic.png) then [B](../B.md)')
+  })
+})
+
 describe('makeZip', () => {
   it('computes the standard CRC-32', () => {
     expect(crc32(new TextEncoder().encode('123456789'))).toBe(0xcbf43926)

@@ -80,6 +80,7 @@ import { newReminderToken } from '@/lib/crypto'
 import { NotifyPrompt } from './NotifyPrompt'
 import { OverdueReminders } from './OverdueReminders'
 import { matcher } from '@/lib/search'
+import { NoteLinksContext, noteHref, relinkMoved, type NoteLinking, type NoteRef } from '@/lib/noteLinks'
 import { historyMode, pageTitle, parseRoute, PROTECTED_SEGMENT, routePath, stripBase, type Route } from '@/lib/router'
 
 type View = { kind: 'notes' } | { kind: 'archive' } | { kind: 'trash' } | { kind: 'label'; label: string } | { kind: 'images' } | { kind: 'reminders' } | { kind: 'bookmarks' }
@@ -746,7 +747,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
    * Between your notes and Protected the server moves the note in one step: same id, attachments
    * and all, with no copy left in a trash. The note must be saved first.
    */
-  const moveAcross = async (note: Note, to: 'protected' | 'notes', quiet = false, asked = false): Promise<(() => void) | null> => {
+  /** `relink`: the notes moved together in this batch (their ids stay), whose links among them follow to the other side. */
+  const moveAcross = async (note: Note, to: 'protected' | 'notes', quiet = false, asked = false, relink?: ReadonlyMap<string, string>): Promise<(() => void) | null> => {
     const from = to === 'protected' ? own : prot.store
     // Its earlier versions can't go with it (the other side uses other additional data): ask first.
     if (!asked && !(await confirmLosingHistory(await historyCount([note.id], to)))) return null
@@ -759,7 +761,9 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       return null
     }
     try {
-      const landed = await moveOnServer(dek, cur, to)
+      // Links to notes moved with it now name the side they're going to; Undo sends back the text as it was.
+      const sent = relink ? { ...cur, body: relinkMoved(cur.body, relink, (id) => noteHref({ notebook: to === 'protected' ? PROTECTED_SEGMENT : null, id })) } : cur
+      const landed = await moveOnServer(dek, sent, to)
       setEditing((e) => (e?.id === note.id ? null : e))
       if (!quiet) await Promise.all([own.sync({ reconcile: true }), prot.store.sync({ reconcile: true })])
       const undo = () =>
@@ -792,9 +796,10 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
    * says it once (moveSelectedTo).
    */
   /** `from`: the store the note is in, when it isn't the board on show (your own notes, moved from the picker). */
-  const moveNote = async (note: Note, target: string | null, quiet = false, from?: { update: typeof update }, asked = false): Promise<(() => void) | null> => {
-    if (!from && notebookId === null && target === PROTECTED) return moveAcross(note, 'protected', quiet, asked)
-    if (!from && notebookId === PROTECTED && target === null) return moveAcross(note, 'notes', quiet, asked)
+  /** `relink`: old id → new id of every note moved in this batch, so the links among them point at the copies. */
+  const moveNote = async (note: Note, target: string | null, quiet = false, from?: { update: typeof update }, asked = false, relink?: ReadonlyMap<string, string>): Promise<(() => void) | null> => {
+    if (!from && notebookId === null && target === PROTECTED) return moveAcross(note, 'protected', quiet, asked, relink)
+    if (!from && notebookId === PROTECTED && target === null) return moveAcross(note, 'notes', quiet, asked, relink)
     const dest = target === null ? own : target === PROTECTED ? null : shared.manager?.engine(target)
     if (!dest) return null
     // A bookmark stays a bookmark: its kind and link go with it.
@@ -803,6 +808,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       createdAt: note.createdAt,
       ...(note.kind && { kind: note.kind }),
       ...(note.bookmark && { bookmark: note.bookmark }),
+      ...(relink?.has(note.id) && { id: relink.get(note.id)! }),
     }
     // Its images and files (a bookmark's icon, preview and saved copy too) are copied first, encrypted
     // for the notebook it goes to: the others there couldn't open yours (and you keep the originals
@@ -820,6 +826,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       }
       toast.dismiss(copying)
     }
+    // After the files (which rebuild the body from the original): links among the notes moved together go to their copies.
+    if (relink) moved.body = relinkMoved(moved.body, relink, (id) => noteHref({ notebook: target, id }))
     const sourceUpdate = from?.update ?? update
     const trashedAt = Date.now()
     transition(() => {
@@ -844,9 +852,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     const across = notebookId === null && target === PROTECTED ? 'protected' : notebookId === PROTECTED && target === null ? 'notes' : null
     if (across && !(await confirmLosingHistory(await historyCount(notes.map((n) => n.id), across)))) return
     setSelected(null)
+    // Links among the notes moved together follow them: to their copies, or (into or out of Protected, same ids) to the other side.
+    const relink = new Map(notes.map((n) => [n.id, across ? n.id : crypto.randomUUID()]))
     const undos: (() => void)[] = []
     for (const n of notes) {
-      const undo = await moveNote(n, target, true, undefined, !!across)
+      const undo = await moveNote(n, target, true, undefined, !!across, relink)
       if (undo) undos.push(undo)
     }
     if (target === PROTECTED || notebookId === PROTECTED) await Promise.all([own.sync({ reconcile: true }), prot.store.sync({ reconcile: true })])
@@ -858,9 +868,10 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   /** "Move notes into <name>": your own notes and bookmarks picked in MoveNotesPicker, with one Undo. */
   const moveOwnInto = async (ids: string[], target: string) => {
     const undos: (() => void)[] = []
+    const relink = new Map(ids.map((id) => [id, crypto.randomUUID()]))
     for (const id of ids) {
       const n = own.byId.get(id)
-      const undo = n ? await moveNote(n, target, true, own) : null
+      const undo = n ? await moveNote(n, target, true, own, false, relink) : null
       if (undo) undos.push(undo)
     }
     if (!undos.length) return
@@ -1337,6 +1348,16 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
   /** The newest text in the editor, kept outside it so a failure inside it can't lose it. */
   const editorDraft = useRef<Note | null>(null)
+  /** What was typed in the open note is sent (or, for an empty new one, dropped) before the editor shows something else. */
+  const sendDraft = () => {
+    const d = editing ? (editorDraft.current ?? editing) : null
+    if (d) (isEmptyNote(d) && d.version === 0 ? discard(d.id) : flush(d.id))
+  }
+  /** Show another note in the editor: what was typed in the one it replaces is sent first. */
+  const switchNote = (n: Note) => {
+    sendDraft()
+    transition(() => setEditing(n), 'none')
+  }
   /**
    * The editor failed while rendering (EditorBoundary): keep what was typed, close it, and offer to open
    * the note again. A new note that was never saved is saved now, unless it's empty.
@@ -1447,15 +1468,21 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       }
       if (inProtected) prot.lock()
       setSelected(null)
+      if (editing) sendDraft()
       setEditing(null)
       setSpaceId(nb)
+      applyBoard(r)
+      // Back from a note reached through a link in another notebook: that note opens once its notebook's notes are in.
+      if (r.note) pendingNote.current = { notebook: nb, id: r.note }
+      return
     }
     applyBoard(r)
     if (!r.note) {
       if (editing) closeEditor(editorDraft.current ?? editing)
     } else if (editing?.id !== r.note) {
       const n = store.byId.get(r.note)
-      if (n && !isBookmark(n)) setEditing(n)
+      // Back and Forward can move between two notes reached through a link.
+      if (n && !isBookmark(n)) (editing ? switchNote(n) : setEditing(n))
     }
   }
   useEffect(() => {
@@ -1507,6 +1534,77 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     setScopeState({ kind: 'all' })
     toast(t('route.missingFolder'))
   }, [store.loading, store.decrypting, scope, cats, spaceId, activeSpace]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ------------------------------------------------------------ links between notes (src/lib/noteLinks.ts)
+
+  /** Follow a link to a note: here, in another notebook, or in Protected (which asks who you are first). */
+  const openLink = (ref: NoteRef) => {
+    if (ref.notebook === routeNotebook) {
+      const n = store.byId.get(ref.id)
+      if (!n || isBookmark(n) || isCategory(n)) return void toast(t('route.missingNote'))
+      if (editing?.id === n.id) return
+      return editing ? switchNote(n) : transition(() => setEditing(n), 'none')
+    }
+    if (ref.notebook === PROTECTED_SEGMENT && !prot.isOpen) {
+      if (!protectedAvailable) return void toast(t('route.missingNote'))
+      // openProtected opens the note once it's you; declining leaves you where you were.
+      pendingRoute.current = { notebook: PROTECTED_SEGMENT, place: 'notes', note: ref.id }
+      return setUnlockOpen(true)
+    }
+    if (ref.notebook && ref.notebook !== PROTECTED_SEGMENT && !shared.spaces.some((v) => v.id === ref.notebook && v.meta))
+      return void toast(t('route.missingNotebook'))
+    sendDraft()
+    // Set before switching: the effect that opens a pending note runs once that notebook's notes are in.
+    pendingNote.current = { notebook: ref.notebook, id: ref.id }
+    pickNotebook(ref.notebook)
+  }
+  /** "Create a note titled …" in the picker: saved at once here, in the folder of the note being edited. */
+  const createLinked = (title: string, category?: string): Note => {
+    const n: Note = { ...emptyNote(), title: title.slice(0, 300), ...(category && { category }) }
+    upsert(n, { immediate: true })
+    return n
+  }
+  const editorLinks = useMemo(
+    () => ({ notebook: routeNotebook, notes: store.notes, ...(!readOnly && { create: (title: string, category?: string) => createLinkedRef.current(title, category) }) }),
+    [routeNotebook, store.notes, readOnly],
+  )
+  const createLinkedRef = useRef(createLinked)
+  createLinkedRef.current = createLinked
+  const openLinkRef = useRef(openLink)
+  openLinkRef.current = openLink
+  const linking = useMemo<NoteLinking>(() => {
+    const space = (id: string) => shared.spaces.find((v) => v.id === id)
+    const find = (ref: NoteRef): Note | null => {
+      const n =
+        ref.notebook === null
+          ? own.byId.get(ref.id)
+          : ref.notebook === PROTECTED_SEGMENT
+            ? prot.isOpen
+              ? prot.store.byId.get(ref.id)
+              : undefined
+            : space(ref.notebook)?.snapshot?.notes.get(ref.id)
+      return n && isNote(n) ? n : null
+    }
+    const known = (nb: string | null): boolean | 'no' => {
+      if (nb === null) return !own.loading && !own.decrypting
+      if (nb === PROTECTED_SEGMENT) return prot.isOpen && !prot.store.loading && !prot.store.decrypting
+      const v = space(nb)
+      if (!v) return spacesKnown ? 'no' : false
+      if (!v.meta) return 'no'
+      return !!v.snapshot && !v.snapshot.loading && !v.snapshot.decrypting
+    }
+    return {
+      find,
+      state: (ref) => {
+        const k = known(ref.notebook)
+        if (k === false) return 'unknown'
+        if (k === 'no') return 'gone'
+        const n = find(ref)
+        return !n ? 'gone' : n.trashedAt ? 'trash' : 'ok'
+      },
+      open: (ref) => openLinkRef.current(ref),
+    }
+  }, [own.byId, own.loading, own.decrypting, prot.isOpen, prot.store.byId, prot.store.loading, prot.store.decrypting, shared.spaces, spacesKnown])
 
   // The search box says what it searches: the place, or the notebook you're in.
   const searchPlaceholder = activeName
@@ -1679,6 +1777,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
   return (
     <AttachmentsContext.Provider value={attachmentsState}>
+    <NoteLinksContext.Provider value={linking}>
     <IdentityContext.Provider value={identity}>
     <FileShareContext.Provider value={canShareFiles ? shareFileByLink : null}>
     <SpaceBoardContext.Provider value={spaceBoard}>
@@ -2207,6 +2306,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       <NoteEditor
         note={editing}
         draftSink={editorDraft}
+        links={editorLinks}
         transitionName={editing ? (isNewDraft ? 'composer' : vtName(editing.id)) : undefined}
         allLabels={allLabels}
         categories={cats}
@@ -2335,6 +2435,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     </SpaceBoardContext.Provider>
     </FileShareContext.Provider>
     </IdentityContext.Provider>
+    </NoteLinksContext.Provider>
     </AttachmentsContext.Provider>
   )
 }

@@ -26,7 +26,7 @@ import {
 } from '../../../shared/types'
 import { ApiError } from '../api'
 import { decryptNote, encryptNote, type NotePayload } from '../crypto'
-import { freshNotes, type ParsedNote } from '../importMarkdown'
+import { dedupeKey, freshNotes, linkImported, type ParsedNote } from '../importMarkdown'
 import { buildCategories, planCategoryImport } from '../categories'
 import { isBookmark, isCategory, isNote } from '../kinds'
 import { freshBookmarks } from '../bookmarks'
@@ -98,6 +98,8 @@ export interface SyncHooks {
   /** Nothing cached and the first load failed. */
   onLoadFailed(): void
   conflictTitle(title: string): string
+  /** The address of a note in this notebook, for links between imported notes. Absent: links aren't rewritten. */
+  noteHref?: (id: string) => string
 }
 
 export interface ImportResult {
@@ -931,13 +933,26 @@ export class NoteSync {
       ...freshBookmarks(incoming.filter(isBookmark), here),
     ]
     const result: ImportResult = { created: 0, queued: 0, duplicates: incoming.length - fresh.length, failed: 0 }
+    // Every fresh note's id now, so links between notes imported together can point at it; one that
+    // turned out to be a duplicate is linked to the note already here (or imported now) with that text.
+    const noteIds = new Map<string, string>(fresh.map((p) => [p.sourcePath, crypto.randomUUID()]))
+    const byKey = new Map<string, string>()
+    for (const n of here) if (isNote(n)) byKey.set(dedupeKey(n), n.id)
+    for (const p of fresh) if (!isBookmark(p) && !byKey.has(dedupeKey(p))) byKey.set(dedupeKey(p), noteIds.get(p.sourcePath)!)
+    for (const p of incoming) {
+      if (noteIds.has(p.sourcePath) || isBookmark(p)) continue
+      const id = byKey.get(dedupeKey(p))
+      if (id) noteIds.set(p.sourcePath, id)
+    }
     if (attach && fresh.length) fresh = await attach(fresh)
     if (!fresh.length) return result
+    if (this.hooks.noteHref) fresh = linkImported(fresh, noteIds, this.hooks.noteHref)
 
     const prepared = await Promise.all(
       fresh.map(async (p) => {
         const note: Note = {
           ...emptyNote(),
+          id: noteIds.get(p.sourcePath) ?? crypto.randomUUID(),
           title: p.title,
           body: p.body,
           color: p.color,

@@ -1,6 +1,6 @@
 # Feature plan
 
-Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Sections 9–19 were added on 2026-11-30: [version history](#9-version-history) is built (2026-11-30), 10–19 are **open**; see [The next batch](#the-next-batch). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
+Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Sections 9–19 were added on 2026-11-30: [version history](#9-version-history) and [links between notes](#10-links-between-notes) are built (2026-11-30), 11–19 are **open**; see [The next batch](#the-next-batch). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
 
 | # | Feature | Size | Status |
 | --- | --- | --- | --- |
@@ -14,7 +14,7 @@ Status: **everything planned in sections 0–7 is built** (2026-11-24); [push re
 | 7 | [Navigation](#7-navigation) | S | Done |
 | 8 | [Reminders that ring when NoteFlare is closed](#8-push-reminders) | M–L | **Open** |
 | 9 | [Version history](#9-version-history) | M | Done |
-| 10 | [Links between notes, and backlinks](#10-links-between-notes) | S–M | **Open** |
+| 10 | [Links between notes, and backlinks](#10-links-between-notes) | S–M | Done |
 | 11 | [Outline](#11-outline) | S | **Open** |
 | 12 | [Find and replace in a note](#12-find-and-replace) | S | **Open** |
 | 13 | [Quick switcher](#13-quick-switcher) | S | **Open** |
@@ -597,7 +597,30 @@ The plan as written:
 
 ## 10. Links between notes
 
-**Open (2026-11-30).** Size S–M.
+**Done (2026-11-30).** Size S–M.
+
+**What was built.** As planned below: `[[` in a note's text opens a picker at the caret (recently edited notes first, narrowed by title with search's accent folding, archived ones tagged, **Create a note titled …** when no note has that title); the format bar's Link button is a menu with **Web address** (Ctrl/⌘+K, as before) and **Link to note…**; pasting a note's address makes a titled link; **Copy link to note** in the editor's More menu and on cards; a click opens the note in the app (Back returns), Ctrl/⌘-click a new tab; links to a note in the trash or gone are muted and say so; **Linked from** under an open note; Markdown export writes relative paths and import turns relative `.md` links and wikilinks back into links; notes moved together keep the links among them. New: `src/lib/noteLinks.ts`, `src/components/NoteLinkPicker.tsx`. Changed: `NoteMarkdown.tsx`, `NoteEditor.tsx`, `Notebook.tsx`, `NoteActions.tsx`, `ShortcutsDialog.tsx`, `src/lib/editing.ts`, `noteActions.ts`, `exportNotes.ts`, `importMarkdown.ts`, `sync/engine.ts` (and where each engine is built: `notes.ts`, `protected.tsx`, `sync/spaces.ts`), `index.css`, i18n. No server change. Tests: `tests/noteLinks.test.ts`, and additions to the editing, router, export, import, sync, note-actions and share-page tests.
+
+**How it differs from the plan** (decided while building it):
+
+1. **Links are stored without the app's base and in one form**, `noteHref(ref)`, whatever was pasted or parsed (`/archive/note/<id>?q=x`, `/notes/<id>`, `/protected/notes/note/<id>`, an absolute address of this deployment). A link into Protected is `/nb/protected/notes/note/<id>`, the router's own form. The rendered link adds the base, so a new tab works in the demo too.
+2. **The picker lists the open notebook's notes only** (notes, not bookmarks or folders; not trashed; not the note being edited). That keeps Protected titles out of everything outside Protected by construction. Links to other notebooks are made by pasting an address.
+3. **The picker is driven from the textarea.** Focus never leaves the text; the query is what sits between `[[` and the caret, so typing, the format bar and phones share one mechanism, and picking is one native edit (Ctrl+Z undoes it, live co-editing sees ordinary typing). Esc closes the list as the top layer and leaves `[[text` in the note; the note stays open.
+4. **`[[` doesn't open the picker inside code or right after `!`**: `[[ -f x ]]` is common shell in notes, and `![[` would make an image.
+5. **A muted link says its state in words**, "(in the trash)" or "(no longer here)", since a tooltip doesn't work on touch or for screen readers. A link whose target can't be judged yet (loading, or Protected closed) looks like any link.
+6. **A link to a note in the trash opens it** (read-only, with Restore, as the editor already shows one); a link to one that's gone says "That note isn't here any more" and goes nowhere.
+7. **"Create a note titled …" is offered when no note has exactly that title** (accent-folded), not only when nothing matches, and saves the new note at once in the same folder as the note being edited, linking it without opening it. A viewer isn't offered it.
+8. **Copy link to note copies the whole address** (origin, base and path), so it can be pasted anywhere; pasted into a note it becomes a titled link again. Offered for saved notes, viewers and Protected included, never in the trash. A pasted address becomes a link only when the note can be read now (never one in a closed Protected or a notebook you're not in); typed inside `](` it goes in as the canonical address.
+9. **Import relinking lives in `NoteSync.importMany`**, after duplicates are dropped, where the final ids are known: every fresh note gets its id first, and a link to a note dropped as a duplicate points at the note already there. The same pass keeps a **restored backup's** links (its notes get new ids, and its `sourcePath` is the old id), which the plan didn't mention.
+10. **Duplicate detection ignores where links point** (`linkFree`): otherwise importing the same folder twice, or restoring the same backup twice, would duplicate every note with a link, since the ids inside the bodies differ each time.
+11. **Moving into or out of Protected** keeps ids, so for notes moved together only the notebook part of the links among them changes; Undo restores the original text.
+12. **Wikilinks** match a file by name without the extension, case-insensitively; a target with `/` must match the end of the path; several matches prefer the file beside the linking note, then the shortest path. Embeds (`![[…]]`) and unresolved links stay as written.
+13. **Linked from** shows five, then "Show all (n)", at the end of the scrolling text in reading and editing mode, and not for a note never saved.
+14. **Back and Forward between two notes** switch the editor (sending what was typed first), and Back to a note in another notebook opens it once that notebook's notes are in. Closing a note reached through a link goes to the board, and Back from there reopens the note you came from: the existing history behaviour.
+
+**Left for later:** backlinks across notebooks; offering to update link text after a rename; rewriting links in notes left behind when a note moves (to a shared notebook they point at the original in the trash; into Protected they show "no longer here"); cross-notebook links after restoring a backup; the CLI's own Markdown export (it still writes NoteFlare addresses).
+
+The plan as written:
 
 **What EdgeEver does.** Typing `@` opens a note picker and inserts a link to the chosen note. It has no backlinks.
 

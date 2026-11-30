@@ -155,3 +155,17 @@ describe('safeHref', () => {
       expect(safeHref(bad), bad).toBeNull()
   })
 })
+
+describe('links to other notes on a shared page', () => {
+  const id = '3f2c0000-1111-4222-8333-444444444444'
+  const nb = '8a410000-1111-4222-8333-444444444444'
+  it('shows them as plain text, never as a link', () => {
+    for (const href of [`/notes/note/${id}`, `/nb/${nb}/notes/note/${id}`, `/nb/protected/notes/note/${id}`]) {
+      expect(safeHref(href)).toBeNull()
+      const out = renderMarkdown(`See [Trip plan](${href}) today`, doc) as FakeNode
+      expect(out.tags()).not.toContain('a')
+      expect(out.html()).not.toContain('href')
+      expect(out.textContent).toContain('See Trip plan today')
+    }
+  })
+})

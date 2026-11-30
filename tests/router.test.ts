@@ -117,3 +117,12 @@ describe('other ways to write the same address (NAV-01)', () => {
     }
   })
 })
+
+describe('note addresses', () => {
+  it('round-trip through routePath and parseRoute in every notebook', () => {
+    for (const notebook of [null, NB, 'protected']) {
+      const route: Route = { notebook, place: 'notes', note: NOTE }
+      expect(parseRoute(routePath(route))).toEqual(route)
+    }
+  })
+})
