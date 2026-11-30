@@ -1,6 +1,6 @@
 # Feature plan
 
-Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
+Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Sections 9–19 were added on 2026-11-30 and are **open**: see [The next batch](#the-next-batch). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
 
 | # | Feature | Size | Status |
 | --- | --- | --- | --- |
@@ -13,6 +13,17 @@ Status: **everything planned in sections 0–7 is built** (2026-11-24); [push re
 | 6 | [Protected notes](#6-protected-notes) | M | Done |
 | 7 | [Navigation](#7-navigation) | S | Done |
 | 8 | [Reminders that ring when NoteFlare is closed](#8-push-reminders) | M–L | **Open** |
+| 9 | [Version history](#9-version-history) | M | **Open** |
+| 10 | [Links between notes, and backlinks](#10-links-between-notes) | S–M | **Open** |
+| 11 | [Outline](#11-outline) | S | **Open** |
+| 12 | [Find and replace in a note](#12-find-and-replace) | S | **Open** |
+| 13 | [Quick switcher](#13-quick-switcher) | S | **Open** |
+| 14 | [Sort and filter](#14-sort-and-filter) | S | **Open** |
+| 15 | [Diagrams and math](#15-diagrams-and-math) | S–M | **Open** |
+| 16 | [Templates](#16-templates) | S–M | **Open** |
+| 17 | [Merge notes](#17-merge-notes) | S | **Open** |
+| 18 | [Print, PDF and single-note export](#18-print-pdf-and-single-note-export) | S–M | **Open** |
+| 19 | [Share link additions](#19-share-link-additions) | S each, pictures M | **Open** |
 
 Sizes are rough: S is a day or two, M about a week, L two to three weeks, XL a month or more of evenings.
 
@@ -488,7 +499,9 @@ Every space request checks membership in the same query. Viewers can read but th
 
 ## 8. Push reminders
 
-**Open (2026-11-25).** Reminders only ring while NoteFlare is open in a tab or window (`src/lib/reminders.ts` checks the notes on the device every so often). The reminder menu and the empty Reminders view say so. Nothing is built for this yet.
+**Open (2026-11-25); not decided (2026-11-30).** Reminders only ring while NoteFlare is open in a tab or window (`src/lib/reminders.ts` checks the notes on the device every so often). The reminder menu and the empty Reminders view say so.
+
+Whether NoteFlare should do this at all hasn't been decided. Code for the first way below came in with the UX review fixes (`worker/push.ts`, migration `0016_push.sql`, a cron every minute). It does nothing until the `VAPID_*` secrets are set, and they haven't been, so it isn't in use. If the answer is no, that code and its table can come out.
 
 **Why it isn't simple.** A reminder's time is inside the note's ciphertext, so the server can't see when one is due, and so can't send a push at the right moment. That's the same promise as everything else: the server doesn't learn what you're doing with your notes.
 
@@ -502,6 +515,379 @@ What's needed whichever way: a service worker that can decrypt without the app o
 
 ---
 
+## The next batch
+
+**Open (2026-11-30).** Sections 9–19 came out of a review of [EdgeEver](https://github.com/tianma-if/edgeever) (commit `b3d0daf`), a notes app whose server reads every note. Each section says what EdgeEver does, then how the same thing works here with the server still seeing only ciphertext. EdgeEver is AGPL-3.0 and NoteFlare is MIT: these are ideas rebuilt from scratch, and none of its code is used.
+
+Left out on purpose (2026-11-30): shrinking pictures before upload, and more importers (Notion, Joplin, flomo, SiYuan).
+
+What the eleven have in common:
+
+- **Notes stay Markdown.** Links, diagrams and formulas are written in the body in forms other Markdown apps read, so an export stays useful without NoteFlare.
+- **Nothing readable outside the vault.** A choice kept on the device (`noteflare:*` in `localStorage`) may hold ids and settings, never titles, headings or text.
+- **New libraries load when first used**, in files of their own. The lock screen loads nothing more than today.
+- **Shared links have their own renderer** (`src/share/renderMarkdown.ts`), so each feature says what a public page shows.
+- **Only two need the server to change:** version history (9) and three of the share link additions (19). The rest are in the app alone, with no migration.
+
+Suggested order: 9 first, because it is the only one that protects data. Then 10. Then 11, 12 and 13 together, since they share the heading and find code. Then 14, and 15–19 in any order.
+
+---
+
+## 9. Version history
+
+**Open (2026-11-30).** Size M.
+
+**What EdgeEver does.** On a save, its server keeps the note as it was before, at most once every 5 minutes, and shows a timeline with a line-by-line comparison against the note today. Restoring keeps the replaced state too.
+
+**What.** **Version history…** in a note's More menu:
+
+- A list of earlier versions by day and time, and in a shared notebook who saved each.
+- Read a version as it was, or see **Changes**: the lines added and removed between it and the note now.
+- **Restore this version** puts its title and text back as an ordinary edit. Labels, color, folder and reminder stay as they are now. The text it replaces becomes a version itself, so a restore can be undone.
+- **Copy to a new note**, **Delete this version** and **Delete all earlier versions**, for the day a version holds something that shouldn't be kept.
+
+**How, without the server reading anything.** The server already holds the previous ciphertext at every save, so nothing new is uploaded:
+
+- The save request gets one optional field, `keep: true`. The app sets it when the title or text differs from the copy the edit started from (the outbox's `base`). Edits queued together keep it once set.
+- With `keep`, the Worker copies the row it is about to overwrite into a revisions table, in the same D1 batch as the update. Both statements require the same base version, so a save that loses a conflict keeps nothing.
+- Spacing is the server's: it skips the copy when the note's newest kept version is under 5 minutes old, by its own clock, as trash times already are. The first change after a quiet spell is always kept, so the state before an editing session survives.
+- A kept version is the old ciphertext as it was, under the additional data it already had (`note:<id>`), so the data key opens it with no new format.
+
+**Data.**
+
+- `note_revisions`: user, scope (`notes` or `protected`), note id, revision id, ciphertext, iv, created time. Indexed by note and by time.
+- `space_item_revisions`: the same, plus the key version and who saved it. After a key rotation, remaining members read older versions through the key chain they already have.
+- Routes, web session only at first: list a note's versions (id, time, size, and who in a shared notebook), fetch one, delete one or all. The same under `/protected` and `/spaces/<id>/items/<item>`. Restoring is a normal save from the app, with no route of its own.
+- **Kept for** (decided 2026-11-30): every version for a day, then the last of each day for 90 days. Versions go when their note is deleted for good. The daily cron does the thinning by time range, looking only at the day that just turned 24 hours old, so it never scans the whole table (D1 bills rows read).
+- **Protected.** Moving a note into or out of Protected deletes its versions: the two sides use different additional data, and history left outside would defeat the move. The confirmation says so.
+- **Move to another notebook** makes a copy there, so the history stays with the original in the trash.
+- **Live editing.** A note edited live is saved back to its item by the writer, with `keep` like any save. Those versions are shown without a name, since the writer isn't always who typed.
+- **Storage** (decided 2026-11-30): versions count toward a person's storage, beside their attachments.
+  - Each row records its size. The person's total (`storage_usage`) goes up when a version is kept and is counted again once a day by the cron, after thinning, so nothing is summed on every request.
+  - In a shared notebook a version counts for whoever's save kept it, as a file there counts for whoever added it.
+  - A save is never refused over the limit, and neither is keeping a version: the history is the safety net. Being over the limit refuses new uploads, as today.
+  - Settings → Your data → Storage shows "Earlier versions" as a line of its own.
+- **Not in backups** at first: the daily and downloaded backups stay the size they are. The history is a safety net beside the backup, not part of it.
+- **Offline.** Versions aren't kept on the device. The dialog needs a connection and says so.
+- **Older apps, the SDK and the CLI** don't send `keep`, so their saves keep nothing until the SDK sets it.
+
+**What the server learns.** Which saves changed a note's text, and how many versions of a note exist, how large and when. Never what changed. `SECURITY.md` gets a row.
+
+**Files.** New: `migrations/0018_revisions.sql`, `worker/revisions.ts`, `src/components/VersionHistoryDialog.tsx`, `src/lib/textDiff.ts` (a line diff). Changed: `worker/index.ts` (the save route, Protected moves, deletes, the daily cron), `worker/spaces.ts`, `worker/files.ts` (storage counts versions), `packages/client/src/protocol.ts` (`keep`), `src/lib/sync/engine.ts`, `src/lib/sync/spaces.ts`, `src/lib/noteActions.ts`, `src/components/StorageDialog.tsx`, `src/lib/demo/server.ts`, i18n, `SECURITY.md`. Tests: kept on a text change and not on a pin; the 5-minute spacing; a conflict keeps nothing; deleted with the note; a Protected move deletes them; a viewer reads but can't restore; versions under an older notebook key still open; versions add to the storage total, and going over it refuses an upload but never a save.
+
+---
+
+## 10. Links between notes
+
+**Open (2026-11-30).** Size S–M.
+
+**What EdgeEver does.** Typing `@` opens a note picker and inserts a link to the chosen note. It has no backlinks.
+
+**What.**
+
+- **Link to a note.** Typing `[[` in a note's text opens a picker at the caret: recent notes first, narrowed by title as you type, with the accent-forgiving matching search uses. Enter inserts the link, Esc leaves `[[` as typed. When nothing matches, **Create a note titled …** makes one and links it. Link in the format bar gets **Link to note…** as well.
+- **Paste** a NoteFlare note's address into the text and it becomes a link with the note's title.
+- **Copy link to note** in a note's menu.
+- **Open.** A click opens the note in the app with no reload, and Back returns. Ctrl/⌘-click opens it in a new tab.
+- **Linked from.** Under an open note, the notes in this notebook that link to it.
+
+**Data.** A link is an ordinary Markdown link to the note's own address:
+
+```
+[Trip plan](/notes/note/3f2c…)            a note in My notes
+[Trip plan](/nb/8a41…/notes/note/3f2c…)   a note in a shared notebook
+```
+
+- Every note already has this address (`src/lib/router.ts`), so nothing new is stored and the link is a real one. A link from one of your notes to a note in a shared notebook works, and so does a link into Protected, which asks who you are first.
+- The link's text is the title when it was inserted. It doesn't change when the note is renamed.
+- A link to a note that's gone or in the trash is shown muted and says which.
+- **Backlinks** are worked out in the app from the notes already decrypted: the ids each note links to (fenced code skipped), kept per version of a note as `search.ts` keeps its folded text. Only the open notebook is looked in at first.
+- **Protected.** A protected note never appears under "Linked from" outside Protected: that would show its title on the board's side.
+- **Public links.** The shared-link page shows a link to a note as plain text. Its renderer only makes `http`, `https` and `mailto` links, and a test pins that.
+- **Markdown export** rewrites links between exported notes to relative paths (`../Work/Trip plan.md`). **Import** does the reverse in a second pass, for relative `.md` links and for Obsidian's `[[wikilinks]]` between files imported together.
+- **Moving notes to another notebook** gives the copies new ids. Links among notes moved together are pointed at the copies. Links from notes left behind then point at the originals in the trash.
+
+**What the server learns.** Nothing. Links are inside the ciphertext.
+
+**Files.** New: `src/lib/noteLinks.ts` (find links, backlinks), `src/components/NoteLinkPicker.tsx`. Changed: `src/components/NoteMarkdown.tsx` (links to notes open in the app), `src/components/NoteEditor.tsx` (the picker, placed with `caretPosition` from `LiveCarets.tsx`; "Linked from"), `src/lib/router.ts` (a note's address as a link), `src/lib/editing.ts`, `src/lib/exportNotes.ts`, `src/lib/importMarkdown.ts`, i18n. Tests: links found and code skipped, the backlink index, addresses round-trip through the router, the share page makes no note links, export and import round trip.
+
+**Leftovers to expect.** Backlinks across notebooks; offering to update link text after a rename.
+
+---
+
+## 11. Outline
+
+**Open (2026-11-30).** Size S.
+
+**What EdgeEver does.** A side panel lists a note's headings as a tree. The current section follows your scrolling, branches fold, and the folded state is kept per note. Shared pages have the same panel.
+
+**What.**
+
+- A note with three or more headings gets a **Contents** button in the editor. It opens the headings as an indented list: a column beside the text on wide screens, a sheet on phones.
+- Choosing a heading goes there. Reading, it scrolls to the heading. Editing, it puts the caret on that line and scrolls to it.
+- While reading, the section in view is marked.
+- Branches fold. What's folded is remembered for the note until NoteFlare locks, in memory only: heading text never goes into `localStorage`.
+
+**How.** Headings come from the body (`#` to `######`, fenced code skipped) in one small parser. The rendered headings are matched to it by order, as checkboxes already are.
+
+**On a shared link.** A shared note with three or more headings starts with a folded **Contents** list. Its entries scroll with the page's own script and never change the address: the part after `#` is the note's key, and replacing it would break a reload.
+
+**What the server learns.** Nothing.
+
+**Files.** New: `src/lib/outline.ts`, `src/components/NoteOutline.tsx`. Changed: `src/components/NoteEditor.tsx`, `src/components/NoteMarkdown.tsx`, `src/share/renderMarkdown.ts`, `worker/shares.ts` (the page's script and its strings in six languages), i18n. Tests: headings parsed (code fences, closing `#`s, emphasis in a heading), the caret offset of a heading, the share page's list.
+
+---
+
+## 12. Find and replace
+
+**Open (2026-11-30).** Size S.
+
+**What EdgeEver does.** Find inside a note with a count and previous/next, replace all as one undo step, and a search term carried from the list into the note you open.
+
+**What.**
+
+- **Ctrl/⌘+F** with a note open shows a find bar: the field, "3 of 12", previous and next (Shift+Enter and Enter), and Esc to close. Pressing Ctrl/⌘+F again while the bar has focus lets the browser's own find through. On phones it's **Find in note** in the More menu.
+- It matches as search does: any case, accents forgiven, plain text with no patterns. An **Aa** switch matches case and accents exactly.
+- **Replace** and **Replace all** while editing (Ctrl+H, or ⌘⌥F on a Mac, since ⌘H hides the app). Neither is offered to a viewer or in the trash. Replace all is one edit, so one Undo takes it back.
+- **From a search.** A note opened from a search opens with that search in the bar and its first match in view.
+
+**How.**
+
+- Folding text for search changes its length ("ß" becomes "ss", accents drop), so `search.ts` gets a fold that also returns where each folded character came from. Matches are found in the folded text and mapped back.
+- **Reading:** matches are marked with the CSS Custom Highlight API, which draws over the rendered text without touching it, so React's output stays as it is. Where a browser lacks it, the current match is selected instead.
+- **Editing:** the current match is selected in the textarea and scrolled into view. The others are drawn on the hidden copy of the text that `LiveCarets.tsx` already uses for other people's selections.
+- Replacing goes through the same `Edit` path as the format bar (`src/lib/editing.ts`), so it reaches a live editing session as ordinary typing.
+
+**What the server learns.** Nothing.
+
+**Files.** New: `src/components/FindBar.tsx`. Changed: `src/lib/search.ts` (fold with offsets, find all), `src/components/NoteEditor.tsx`, `src/components/LiveCarets.tsx` (share the copy of the text), `src/components/Notebook.tsx` (hand the search to the note it opens), `src/components/ShortcutsDialog.tsx`, `src/index.css`, i18n. Tests: offsets with accents, "ß" and combining marks; several words and a quoted phrase; replace all as one edit.
+
+---
+
+## 13. Quick switcher
+
+**Open (2026-11-30).** Size S.
+
+**What EdgeEver does.** One shortcut opens a box that lists recently updated notes when empty and up to 50 results as you type.
+
+**What.** **Ctrl/⌘+K** opens a box over the page:
+
+- Empty, it lists the notes you opened last on this device.
+- As you type: notes and bookmarks (title, folder and a line of text), then folders, labels, notebooks, places (Archive, Trash, each Settings tab) and commands (New note, New checklist, New bookmark, Sync now, Lock now, Switch theme, Keyboard shortcuts).
+- ↑ and ↓ move, Enter opens, Ctrl/⌘+Enter opens in a new tab, Esc closes.
+
+**How.**
+
+- It searches what the app has decrypted, with the same folded text and matcher as search. Order: titles that start with the words typed, then titles that contain them, then text, the most recently edited first within each.
+- The open notebook's matches come first, then the other notebooks'. **Protected is never looked in from outside**; inside Protected, it looks only there.
+- The recent list is note ids (random, as in the addresses), kept in `localStorage` and cleared at sign-out.
+- Commands follow your role: a viewer of a shared notebook is offered no New note there.
+- No new library: a list with one moving highlight, loaded when first opened.
+
+**The shortcut** (decided 2026-11-30). Ctrl/⌘+K is already **Link** while typing in a note's text, and stays that there. Everywhere else it opens the switcher. There is no second key for it inside a note's text: Esc leaves the text first. The search box shows the hint, and `?` lists it.
+
+**What the server learns.** Nothing.
+
+**Files.** New: `src/components/QuickSwitcher.tsx`, `src/lib/switcher.ts` (what to list, in what order). Changed: `src/components/Notebook.tsx` (the key, beside `/`, `C` and `?`), `src/components/ShortcutsDialog.tsx`, i18n. Tests: the order of results, Protected left out, commands by role.
+
+---
+
+## 14. Sort and filter
+
+**Open (2026-11-30).** Size S.
+
+**What EdgeEver does.** Its list sorts by updated, created or title, pinned notes first, with the choice kept per device, and has All, Pinned, Tagged and Untagged chips. One of its bugs is worth avoiding: the list and its cache sorted by different rules, so a note jumped after a save.
+
+**What.**
+
+- A **Sort** menu beside the layout switch: **Your order** (today's, and the default), **Last edited**, **Date created**, **Title**. Pinned notes stay first in every one. The choice is kept on the device for each place (Notes, Archive, Bookmarks). Trash and Reminders keep the order they have today.
+- Dragging to rearrange, and Alt+↑/↓, work in Your order only. In another sort a hint says to switch back. Dragging a card onto a folder works in any sort.
+- A **Filter** menu: a color, **No label**, **Has unticked checkboxes**, **Has attachments**. Chosen filters show as chips with ×, go in the address (`?color=sage&has=tasks`), and combine with the folder, label and search. An empty result says which filters hide notes, with **Clear filters**.
+
+**Data.**
+
+- **A time that means "edited".** The server's `updated_at` moves when you pin a note or drag it, so sorting by it would shuffle the board. Notes get `editedAt` inside the encrypted payload, set by the app when the title, text, labels or a checkbox change. Without it (older notes) the sort uses the times it has. In a merge the later one wins. Older apps keep the field as they keep any they don't know.
+- **One comparator** (`src/lib/sortNotes.ts`) for the board, the list view, Bookmarks, search results and the quick switcher. Ties fall back to position, then id, so the order is always the same.
+- **Title** sorts with the language's collation and numbers in order ("Note 2" before "Note 10"). Untitled notes go last, by their first line.
+- **The first screen after unlock** is chosen before decrypting. For Your order and the two date sorts the stored times and position are enough. For Title nothing is known until notes are decrypted, so the board waits for all of them.
+
+**What the server learns.** Nothing new: position and timestamps are as today, and the sort and filters are on the device.
+
+**Files.** New: `src/lib/sortNotes.ts`. Changed: `packages/client/src/crypto.ts` (`editedAt`), `packages/client/src/merge.ts`, `src/lib/noteModel.ts`, `src/components/Notebook.tsx`, `src/components/Bookmarks.tsx`, `src/lib/router.ts` (filters), `src/lib/sync/engine.ts` (`firstScreenOrder` takes the sort), i18n. Tests: the comparator never contradicts itself; `editedAt` in merges and kept by an older SDK; filter addresses round-trip.
+
+---
+
+## 15. Diagrams and math
+
+**Open (2026-11-30).** Size S–M.
+
+**What EdgeEver does.** A `mermaid` code block shows as a diagram, with the source one click away. Formulas are written `$…$` and `$$…$$` and drawn with KaTeX, and `$5` stays a price.
+
+**What.**
+
+- A fenced code block marked `mermaid` is drawn as a diagram when a note is open to read. Editing shows the source, as for any code.
+- `$…$` in a line and `$$…$$` or a `math` block on lines of their own are drawn as formulas.
+- A block that can't be drawn shows the reason and its source.
+- A click on a diagram opens it large, in the viewer pictures already use.
+
+**How.**
+
+- **Loaded when needed.** Mermaid and KaTeX each ship in a file of their own, fetched the first time a note with a diagram or a formula is opened, as the syntax highlighter is today. They stay out of the service worker's install list and are cached on first use. Before that, offline, the block shows its source.
+- **Cards don't draw diagrams.** A card shows a small "Diagram" tile and never loads the library, so the board stays fast.
+- **Nothing in a diagram can run.** Mermaid is set to its strict level, and the result is shown as an image (an SVG in `<img>`), which can't run scripts or load anything. Diagrams follow light and dark. Drawing goes through a queue, because Mermaid's settings are shared between calls.
+- **The app's content policy stays as it is.** If Mermaid can't run under it (no `unsafe-eval`), it doesn't ship, and diagrams stay as code.
+- **Math.** KaTeX with trust off and its expansion limit on, its fonts served from the app. `$` starts a formula only when the character after it isn't a space and the closing `$` isn't followed by a digit, so "$5 and $10" stays text. Code is never looked in.
+- **Limits.** A diagram's source of at most 20 KB, and a time limit on drawing.
+
+**Elsewhere.**
+
+- **Shared links** show the source as a code block: the public page has no libraries, by design.
+- **Print** (18) prints them drawn.
+- **Export** is unchanged Markdown, which GitHub and Obsidian draw as well.
+- **Search and find** look in the source.
+
+**What the server learns.** Nothing.
+
+**Not checked yet.** Whether the Markdown renderer (`@tanstack/markdown`) takes new inline syntax. If it doesn't, a pass before it swaps formulas for marked code spans that the `code` component draws.
+
+**Files.** New: `src/lib/mermaid.ts` (load, queue, cache), `src/components/MermaidBlock.tsx`, `src/lib/math.ts`. Changed: `src/components/NoteMarkdown.tsx`, `src/components/NoteCard.tsx` (the tile), `vite.config.ts` (out of the install list), `src/index.css`, `package.json`, i18n. Tests: formula delimiters (prices, code, an escaped `\$`); a card with a diagram loads no library; a bad diagram shows its source.
+
+**Leftovers to expect.** Chemistry (`\ce{}`), copying a diagram as a picture, diagrams on shared links.
+
+---
+
+## 16. Templates
+
+**Open (2026-11-30).** Size S–M.
+
+**What EdgeEver does.** "Save as template" on a note, a few seeded templates (meeting, weekly review, reading, OKR) and a gallery of more. Using one makes a new note. There are no placeholders.
+
+**What.**
+
+- **Save as template** in a note's More menu.
+- **Start from a template.** A new, empty note offers your templates as chips under the text, and **All templates…**. Choosing one fills in the title, text, color and labels. The chips go once you type.
+- **Templates** (a dialog): use, edit, rename and delete yours, and **Starters**, a short built-in set to add from (meeting notes, weekly review, shopping list, packing list, recipe, daily journal). Starters are offered, not put in your notes unasked.
+- **Placeholders**, filled in when a note is made: `{{date}}`, `{{time}}` and `{{weekday}}`, by the device's clock and language. The caret goes to `{{cursor}}`. Nothing else is replaced, and nothing runs.
+
+**Data.**
+
+- A template is an encrypted item, `{ kind: 'template', title, body, color, labels }`, like folders and bookmarks. It gets encryption, offline use, sync with merging, the trash and backups for free, and the server can't tell it from a note.
+- It isn't on the board, in search, in Reminders or in label counts. In the trash it's marked "Template".
+- A template belongs to the notebook it was made in. In a shared notebook, editors make and change them and everyone there can use them. A viewer can copy one to their own. Protected has its own.
+- Pictures and files in a template are kept alive like any item's.
+- **Older apps** hide kinds they don't know and keep them. The SDK's `list()` and the CLI already show notes only.
+- **Markdown export** writes templates to `Templates/`, with `kind: template` in the front matter. Import reads that back.
+
+**What the server learns.** One more opaque item for each template.
+
+**Files.** New: `src/lib/templates.ts` (placeholders, starters), `src/components/TemplatesDialog.tsx`. Changed: `src/lib/kinds.ts`, `src/components/NoteEditor.tsx` (the chips, and a banner while editing a template), `src/lib/noteActions.ts`, `src/components/Notebook.tsx`, `src/lib/exportNotes.ts`, `src/lib/importMarkdown.ts`, i18n (the starters in six languages), the demo's notes. Tests: placeholders; the kind hidden from the board, search and the SDK's list; export and import round trip.
+
+---
+
+## 17. Merge notes
+
+**Open (2026-11-30).** Size S.
+
+**What EdgeEver does.** Select several notes and merge them into a new one, with a divider between the parts and the tags combined. The originals go to the trash, each pointing at the note they became.
+
+**What.** With two or more notes selected, **Merge** in the selection bar. A dialog lists them in the order the board shows them, with a title to change (the first note's). Then:
+
+- One new note holds each note's text in that order, under a `##` heading with its title when it has one, with a line (`---`) between them.
+- Labels are combined. The folder and color are the first note's. It's pinned if any of them was.
+- The originals go to the trash, for 30 days as usual.
+- One toast, **Merged 3 notes · Undo**, puts the originals back and removes the merged note.
+
+**Details.**
+
+- **Too large.** If the result would pass the note size limit, nothing happens and the dialog says so.
+- **Reminders.** The earliest one still to come is kept and the rest are dropped. The dialog says so when there are any.
+- **Public links.** A note in the trash stops being shared, so merging ends the originals' links. The dialog says so when any has one.
+- **Pictures and files** stay where they are: the merged note's text points at the same files, and a file is only deleted once no note uses it.
+- **Notes only**, in one notebook, not from the trash. In a shared notebook, editors and the owner. Inside Protected it works as anywhere.
+- It is ordinary edits through the sync engine (one new note, and the originals trashed), so it works offline and the server doesn't change.
+- Version history (9) stays with the originals while they're in the trash.
+
+**What the server learns.** Nothing beyond one note created and some trashed.
+
+**Files.** New: `src/lib/mergeNotes.ts` (build the merged note; no UI in it). Changed: `src/components/Notebook.tsx` (the selection bar, the dialog, Undo), i18n. Tests: order, combined labels, refusal over the size limit, Undo, reminders, and that deleting the originals for good keeps the files the merged note uses.
+
+**Leftovers to expect.** Pointing links to the originals (10) at the merged note.
+
+---
+
+## 18. Print, PDF and single-note export
+
+**Open (2026-11-30).** Size S–M.
+
+**What EdgeEver does.** A note prints through a page of its own, and exports as Markdown, as one self-contained HTML file, or as a PDF it builds from pictures of each page (so the text in it can't be selected).
+
+**What.**
+
+- **Print…** in a note's More menu, and Ctrl/⌘+P with a note open. The browser's print dialog does the rest, **Save as PDF** included, which gives a PDF with real, selectable text and needs no PDF library.
+- **Download** in the More menu: **Markdown** (with front matter, as the full export writes it; a .zip when the note has pictures or files), or **Web page**, one HTML file with the pictures inside it.
+- **Copy as Markdown**, and **Copy with formatting** for pasting into mail or a document.
+- With several notes selected, **Download** gives one .zip.
+
+**How.**
+
+- **Printing.** The note is drawn again into a container of its own at the end of the page, as it reads: title, text, checkboxes, highlighted code, diagrams and formulas drawn (15), pictures decrypted and loaded before the dialog opens. Print styles hide everything else, and the container goes when printing ends. Printing the editor where it stands would cut pages, because it's a dialog with its own scrolling.
+- Paper is white whatever the note's color. Links print with their address after them. A video prints its still frame, a file its name and size.
+- **The page title stays "NoteFlare"** while printing, so a note's title never reaches the browser's history. The PDF's suggested name is therefore not the note's.
+- **Web page export** carries its own styles and its pictures as `data:` addresses, and loads nothing. Files over 20 MB are left out and listed.
+- **Copy with formatting** puts HTML and plain text on the clipboard. Pictures are left out, and it says how many.
+- A viewer of a shared notebook can print and download: they can already read. Protected notes too, while Protected is open.
+
+**What the server learns.** Nothing. Everything is made in the browser from what's already decrypted.
+
+**Files.** New: `src/lib/printNote.ts`, `src/lib/exportNote.ts` (Markdown, web page, clipboard). Changed: `src/lib/noteActions.ts`, `src/components/NoteEditor.tsx`, `src/components/Notebook.tsx` (the selection bar), `src/lib/exportNotes.ts` (share the file writer), `src/index.css` (print styles), `src/components/ShortcutsDialog.tsx`, i18n. Tests: the web page loads nothing from outside; the Markdown reads back through the importer; the title is untouched while printing.
+
+---
+
+## 19. Share link additions
+
+**Open (2026-11-30).** Each is separate and can ship on its own. Size S each, except pictures (M).
+
+**What EdgeEver does.** Its share dialog has a QR code, "copy link and password", an expiry, a view count, a contents list on the page, and a page that tells an expired link from a revoked one. Its shared notes show their pictures. Its links are live views of the note, since its server reads notes.
+
+**a. QR code.** **Show QR code** beside a link, in the share dialogs and on Shared links, with **Download** (PNG, with the quiet border scanners need).
+
+- Drawn in the browser. The link is never sent anywhere to make it.
+- Always black on white, in dark theme too: phones read it badly otherwise.
+- A link with its key in it: the code is the key, and the dialog says "Anyone who scans this can open it". A password link carries no key, so its code is safe to print.
+- This differs from EdgeEver, which hides the code on password links. There the code would stand in for the password. Here it can't.
+
+**b. Copy link and password.** On a file link with a password, one button copies both, on two lines. For that to work later from Shared links, the owner keeps the password sealed under the data key, as the link key is kept today (`ownerKey`). The server stores one more sealed value and learns nothing.
+
+**c. A password on note links.** File links have one; note links don't. The same way: the key is made from the password with PBKDF2-SHA256, the link carries no key, and the page asks. The same caution applies: someone holding the link can guess passwords on their own machine, so it should be long. Needs a column for the salt and rounds (a migration) and the page's password form.
+
+**d. Expired is not revoked.** An expired note link currently reads "expired or was revoked". The public route answers 410 for a link past its date, as file links do, and the page says "This link expired on …". Expired rows are kept 30 days for that, then purged.
+
+**e. Contents on a shared note.** See [Outline](#11-outline).
+
+**f. "Shared on", and Update link.** A note link is a snapshot, which EdgeEver's live links are not. Two small things make that easier to live with:
+
+- The page says when the snapshot was taken. The date is inside the ciphertext.
+- **Update link** seals the note's text as it is now under the same link and key, so the address you sent keeps working. It needs the owner's copy of the key, which links made since section 4 have.
+
+**g. Pictures in shared notes (M).** A shared note shows "Image not shared" today.
+
+- **Include pictures (n)** in the share dialog, on by default.
+- Each picture's file key is wrapped under the link key and put in the snapshot, the way a file link wraps one. The page fetches the ciphertext and decrypts it in the browser, as the file page does.
+- The server serves a picture only while the link is live, and only pictures the link lists (`share_files`, a new table). Revoking the link, its expiry, or trashing the note ends that at once.
+- Pictures only (PNG, JPEG, GIF, WebP, AVIF), up to 25 MB each and 30 a link. Videos and files stay "not shared": share those with a file link. Pictures in the older one-piece format are saved again first, as for file links.
+- The page's policy gains `img-src blob:`, as the file page has.
+- **What the server learns:** which files a note link exposes. `SECURITY.md` gets a row.
+
+**Not planned from EdgeEver's sharing.**
+
+- **Addresses you choose** (`/s/my-notes`): the key is still needed, so they add little, and short names collide.
+- **Previews for search engines and chat apps, and a raw `.md` address:** the server would have to read the note.
+- **Whole notebooks as public sites:** large, and not what a family vault is for.
+
+**Files.** New: `src/lib/qr.ts` (or a small library, loaded with the dialogs), a migration for c and g. Changed: `src/components/ShareDialog.tsx`, `src/components/FileShareDialog.tsx`, `src/components/SharedLinksDialog.tsx`, `src/lib/share.ts`, `src/lib/fileShare.ts`, `worker/shares.ts` (the page, its policy, its strings in six languages), `worker/index.ts` (the public routes, the purge), `SECURITY.md`. Tests (`shares` is a critical test file): a password link without the password yields nothing; an expired link answers 410 and a revoked one 404; an updated link opens with the old address; a picture is served only for a live link that lists it.
+
+---
+
 ## Decisions (2026-11-23)
 
 1. **Name:** keep NoteFlare. **Logo:** C, the card stack, now applied; see [branding/](../branding/).
@@ -511,6 +897,14 @@ What's needed whichever way: a service worker that can decrypt without the app o
 5. **Upload cap:** 250 MB per file, with a storage meter in Account that warns as the free 10 GB fills.
 6. **Shared notes:** merge on save first, real-time co-editing later. Storage and the live path are designed so real-time needs no migration (see section 5).
 7. **No import from linkding.** Bookmarks start fresh.
+
+## Decisions (2026-11-30)
+
+1. **The next batch** is sections 9–19. Shrinking pictures before upload and more importers were left out.
+2. **Version history** keeps every version for a day, then the last of each day for 90 days.
+3. **Versions count toward a person's storage limit.** Going over it refuses uploads, never a save.
+4. **The quick switcher** has one shortcut, Ctrl/⌘+K, and none of its own inside a note's text.
+5. **Push reminders** aren't decided. The code is in and off (see [section 8](#8-push-reminders)).
 
 ## UX review fixes (review of v0.10.0)
 
