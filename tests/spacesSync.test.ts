@@ -170,6 +170,37 @@ describe('shared notebooks, synced', () => {
     expect(bob.manager.getSnapshot()[0].info.keyVersion).toBe(2)
   })
 
+  it('passes keep on a text edit, also when it is sent again under a new key', async () => {
+    const { db, alice, bob, carol, id } = await setup()
+    const sent: { keyVersion: number; keep?: boolean }[] = []
+    const put = bob.http.putSpaceItem
+    bob.http.putSpaceItem = (space, item, b) => {
+      sent.push({ keyVersion: b.keyVersion, keep: b.keep })
+      return put(space, item, b)
+    }
+    const n = note('Plan', 'one')
+    alice.manager.engine(id)!.upsert(n, { immediate: true })
+    await settle(alice.manager.engine(id))
+    await bob.manager.sync(id)
+    bob.manager.engine(id)!.update(n.id, { body: 'two' }, { immediate: true })
+    await settle(bob.manager.engine(id))
+    expect(sent).toEqual([{ keyVersion: 1, keep: true }])
+
+    // The notebook moves to a new key; Bob's app hasn't heard and edits under the old one.
+    await alice.manager.removeMember(id, carol.email)
+    await settle(alice.manager.engine(id))
+    sent.length = 0
+    bob.manager.engine(id)!.update(n.id, { body: 'three' }, { immediate: true })
+    await settle(bob.manager.engine(id))
+    expect(sent.slice(0, 2)).toEqual([
+      { keyVersion: 1, keep: true },
+      { keyVersion: 2, keep: true },
+    ])
+    expect(sent.every((x) => x.keep)).toBe(true)
+    // The server kept the first edit's copy (the second came within 5 minutes), counted as Bob's.
+    expect(db.sqlite.prepare('SELECT item_version, saved_by, kept_by FROM space_item_revisions').all()).toEqual([{ item_version: 1, saved_by: 'alice@example.com', kept_by: 'bob@example.com' }])
+  })
+
   it('moves to a new key on its own after someone leaves', async () => {
     const { alice, bob, id } = await setup()
     await bob.manager.leave(id)

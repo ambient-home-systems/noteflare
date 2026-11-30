@@ -123,7 +123,8 @@ export function spaceSyncApi(spaceId: string, cipher: SpaceCipher, http: SpacesH
 
   const putContent = async (id: string, body: PutNoteBody): Promise<SpaceItem> => {
     const send = (sealed: { ciphertext: string; iv: string }) =>
-      http.putSpaceItem(spaceId, id, { ...sealed, keyVersion: cipher.version, baseVersion: body.baseVersion, trashedAt: body.trashedAt })
+      // `keep` is passed on its own, so it survives the stale-key retry, which seals the body again.
+      http.putSpaceItem(spaceId, id, { ...sealed, keyVersion: cipher.version, baseVersion: body.baseVersion, trashedAt: body.trashedAt, ...(body.keep && { keep: true }) })
     try {
       return await send(body)
     } catch (err) {
@@ -234,6 +235,9 @@ export class SpacesManager {
 
   /** The engine of one space, to read and change its notes. */
   engine = (spaceId: string) => this.sessions.get(spaceId)?.engine ?? null
+
+  /** A space's cipher (its key chain), to open its earlier versions; null until its key is open. */
+  cipher = (spaceId: string) => this.sessions.get(spaceId)?.cipher ?? null
 
   /** Every key of the spaces open here, current and older: their attachments open with one of them. */
   allKeys = (): CryptoKey[] => [...this.sessions.values()].flatMap((s) => (s.cipher ? [s.cipher.current.key, ...s.cipher.older.values()] : []))

@@ -158,6 +158,12 @@ export class NoteSync {
   private stopped = false
   /** `id@version` of server copies that wouldn't decrypt here, so repairs don't fetch them again and again. */
   private unreadable = new Set<string>()
+  /**
+   * A note's title and text before the edits that aren't queued yet: a save whose text differs
+   * from it asks the server to keep the copy it replaces (`keep`, see docs/PLAN.md section 9).
+   * In memory only; decided without decrypting anything.
+   */
+  private textBefore = new Map<string, { title: string; body: string }>()
 
   private readonly cipher: NoteCipher
 
@@ -458,6 +464,10 @@ export class NoteSync {
       delete next.importedUpdatedAt
       delete next.updatedBy
     }
+    // The first text edit since the last queued save: remember what it replaces.
+    if (cur && isNote(cur) && !this.textBefore.has(note.id) && (cur.title !== next.title || cur.body !== next.body)) {
+      this.textBefore.set(note.id, { title: cur.title, body: cur.body })
+    }
     this.setNotes((m) => new Map(m).set(note.id, next))
     this.schedule(note.id, opts.immediate)
   }
@@ -522,6 +532,7 @@ export class NoteSync {
     clearTimeout(this.timers.get(id))
     this.timers.delete(id)
     this.dirty.delete(id)
+    this.textBefore.delete(id)
     this.tickets.set(id, (this.tickets.get(id) ?? 0) + 1)
   }
 
@@ -551,6 +562,16 @@ export class NoteSync {
     const prev = this.outbox.get(id)
     const known = prev?.kind === 'put' ? prev.base : this.synced.get(id)
     const base = known && known.version === latest.version ? known : undefined
+    // Keep the copy this save replaces when the text changed since the last queued save, or the
+    // save it replaces in the outbox (queued together, offline) would have.
+    const before = this.textBefore.get(id)
+    // Typed more while this was being encrypted: what is queued now is what the next edit is compared with.
+    if (latest.title !== snapshot.title || latest.body !== snapshot.body) this.textBefore.set(id, { title: snapshot.title, body: snapshot.body })
+    else this.textBefore.delete(id)
+    const keep =
+      latest.version > 0 &&
+      isNote(snapshot) &&
+      ((!!before && (before.title !== snapshot.title || before.body !== snapshot.body)) || (prev?.kind === 'put' && prev.body.keep === true))
     // The server would refuse it: keep it here. The editor and the banner say so; no toast (SAVE-01).
     const tooLarge = ciphertext.length > MAX_NOTE_CIPHERTEXT
 
@@ -603,6 +624,7 @@ export class NoteSync {
         trashedAt: snapshot.trashedAt,
         position: snapshot.position,
         baseVersion: latest.version,
+        ...(keep && { keep: true }),
       },
       ...(tooLarge && { failed: { reason: 'too_large' } }),
     }
@@ -739,7 +761,8 @@ export class NoteSync {
     const cur = this.outbox.get(sent.id)
     if (cur?.kind !== 'put') return
     this.synced.delete(sent.id)
-    const reborn: OutboxEntry = { ...cur, base: undefined, body: { ...cur.body, baseVersion: 0 } }
+    const { keep: _keep, ...body } = cur.body // a create keeps nothing
+    const reborn: OutboxEntry = { ...cur, base: undefined, body: { ...body, baseVersion: 0 } }
     this.outbox.set(sent.id, reborn)
     await this.store.putOutbox(reborn)
     this.setNotes((m) => {
@@ -795,6 +818,8 @@ export class NoteSync {
       const note: Note = { ...server, ...merged }
       this.setNotes((m) => new Map(m).set(note.id, note))
       if (!sameContent(note, server)) {
+        // The resend replaces the other device's copy: keep it when the text differs.
+        if (note.title !== server.title || note.body !== server.body) this.textBefore.set(note.id, { title: server.title, body: server.body })
         this.schedule(note.id, true)
         this.hooks.onMerged()
       }
