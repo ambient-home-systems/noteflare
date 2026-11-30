@@ -10,6 +10,7 @@ const GROUPS: { title: MessageKey; rows: [string[], MessageKey][] }[] = [
     rows: [
       [['C'], 'kb.new'],
       [['/'], 'kb.search'],
+      [[MOD, 'K'], 'kb.switcher'],
       [['Alt', '↑ ↓'], 'kb.move'],
       [['?'], 'kb.help'],
     ],

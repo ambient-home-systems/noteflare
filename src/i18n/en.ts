@@ -1131,6 +1131,20 @@ export const en = {
   'kb.replace': "Find and replace",
   'outline.contents': "Contents",
   'outline.under': "Sections under {title}",
+  'kb.switcher': "Go to a note, place or command",
+  'qs.title': "Go to",
+  'qs.placeholder': "Go to a note, folder, place or command…",
+  'qs.recent': "Opened recently",
+  'qs.edited': "Edited recently",
+  'qs.items': "Notes and bookmarks",
+  'qs.folders': "Folders",
+  'qs.labels': "Labels",
+  'qs.notebooks': "Notebooks",
+  'qs.places': "Places",
+  'qs.commands': "Commands",
+  'qs.none': "Nothing matches",
+  'qs.empty': "Notes you open show up here.",
+  'qs.hint': "↑ ↓ to move · Enter to open · {mod}+Enter in a new tab · Esc to close",
 } as const
 
 export type MessageKey = keyof typeof en
