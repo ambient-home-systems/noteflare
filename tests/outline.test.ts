@@ -49,8 +49,10 @@ describe('parseOutline finds headings', () => {
     expect(levels('- item\n\n  # under after a blank\n\n# after')).toEqual(['1:after'])
   })
 
-  it('leaves out what the renderer takes as front matter', () => {
-    expect(levels('---\n# hidden\n---\n# shown')).toEqual(['1:shown'])
+  it('takes a first line of --- as a rule, not as front matter to skip', () => {
+    const body = '---\n# between\n---\n# after'
+    expect(levels(body)).toEqual(['1:between', '1:after'])
+    expect(parseOutline(body).map((h) => body.slice(h.offset, h.end))).toEqual(['# between', '# after'])
     expect(levels('---\n# no closing rule')).toEqual(['1:no closing rule'])
   })
 
@@ -108,7 +110,8 @@ describe('parseOutline and the renderer', () => {
       const lines = Array.from({ length: count }, (_, n) => pick(makers)(n))
       if (rnd() < 0.15) lines.unshift('---')
       const md = lines.join(rnd() < 0.2 ? '\r\n' : '\n')
-      const drawn = (parseMarkdown(md).children as MdNode[]).filter((n) => n.type === 'heading').map((n) => `${n.depth}:${nodeText(n).trim()}`)
+      // The options NoteMarkdown passes: a first line of `---` is a rule, not front matter.
+      const drawn = (parseMarkdown(md, { frontmatter: false }).children as MdNode[]).filter((n) => n.type === 'heading').map((n) => `${n.depth}:${nodeText(n).trim()}`)
       expect(levels(md), JSON.stringify(md)).toEqual(drawn)
     }
   })

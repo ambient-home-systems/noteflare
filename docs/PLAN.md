@@ -666,7 +666,7 @@ The plan as written:
 
 1. **Top-level headings only.** Headings inside quotes and list items are drawn nested, so they are left out. The drawn headings are `.md > h1…h6`, matched to the parsed ones by order (by level and words should the counts ever differ).
 2. **`NoteMarkdown.tsx` is unchanged.** The editor finds the drawn headings with a DOM query, so the memoized renderer stays as it was.
-3. **The parser mirrors the renderer exactly**, front matter included: a note whose first line is `---` hides everything up to the next `---` (a renderer bug, reported separately), and Contents leaves those headings out too, so it lists what is on screen. A bare `#` is an empty heading: counted for matching, not listed, and not one of the three.
+3. **The parser mirrors the renderer exactly.** A bare `#` is an empty heading: counted for matching, not listed, and not one of the three. (At first that included the renderer's front matter: a note whose first line is `---` was drawn without everything up to the next `---`, and Contents left those headings out too. `NoteMarkdown` now passes `frontmatter={false}`, a leading `---` is a rule, and the skip is gone from `parseOutline`.)
 4. **Wide means 1024px and up.** Between phones and that, Contents is an ordinary small dialog, since a column would squeeze the text.
 5. **The button sits between the "Edited…" line and the Edit/Preview switch**, with a 44px-tall target on phones.
 6. **The column stays open from note to note** once opened, until NoteFlare locks. The sheet always starts closed.

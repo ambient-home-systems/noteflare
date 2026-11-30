@@ -5,7 +5,8 @@
  * Only top-level headings count: `#` to `######` on a line of their own, not in fenced code, not
  * inside a quote or a list item. That is exactly what NoteMarkdown draws as a direct child of its
  * `.md` box, so the n-th heading here is the n-th `.md > h1…h6` on screen (tests/outline.test.ts
- * holds the two together, against the renderer's own parser).
+ * holds the two together, against the renderer's own parser with NoteMarkdown's options: no front
+ * matter, so a first line of `---` is a rule and the headings under it count).
  */
 
 export interface Heading {
@@ -84,19 +85,11 @@ export function parseOutline(body: string): Heading[] {
     const line = l.endsWith('\r') ? l.slice(0, -1) : l
     return i === 0 && line.startsWith(BOM) ? line.slice(1) : line
   })
-  let i = 0
   let offset = 0
-  // A first line of `---` with another further down: the renderer takes everything between as front
-  // matter and draws none of it. Mirrored on purpose (a known renderer bug, reported separately), so
-  // Contents lists what is on screen.
-  if (lines[0] === '---') {
-    const close = lines.indexOf('---', 1)
-    if (close > 0) for (; i <= close; i++) offset += raw[i].length + 1
-  }
   let fence: string | null = null
   let list: Marker | null = null
   let blank = false
-  for (; i < lines.length; offset += raw[i].length + 1, i++) {
+  for (let i = 0; i < lines.length; offset += raw[i].length + 1, i++) {
     const line = lines[i]
     if (fence) {
       if (line.includes(fence) && FENCE_CLOSE.test(line)) fence = null
