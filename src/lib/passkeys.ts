@@ -9,6 +9,7 @@
  */
 import type { PasskeyRecord } from '../../shared/types'
 import { fromB64 } from './crypto'
+import { isWebKit } from './platform'
 
 export class PasskeyCancelledError extends Error {}
 /** The passkey was created, but its authenticator can't do PRF. */
@@ -31,14 +32,29 @@ const fromB64url = (s: string) => fromB64(s.replace(/-/g, '+').replace(/_/g, '/'
 const random = (n: number) => crypto.getRandomValues(new Uint8Array(n))
 
 /**
- * True when this browser says it supports PRF. Browsers without
- * PublicKeyCredential.getClientCapabilities (older ones) are treated as unsupported.
+ * Safari 18 and later (macOS 15, iOS and iPadOS 18) support PRF with passkeys, but WebKit's
+ * getClientCapabilities lists no extensions, so it never says so. Every browser on iPhone and iPad is
+ * WebKit, so there the system's version counts.
+ */
+export function webKitHasPrf(ua = typeof navigator === 'undefined' ? '' : navigator.userAgent): boolean {
+  if (!isWebKit(ua)) return false
+  const ios = /(?:iPhone|iPad|iPod).*? OS (\d+)_/.exec(ua)
+  const safari = /Version\/(\d+)/.exec(ua)
+  const major = Number((ios ?? safari)?.[1] ?? 0)
+  return major >= 18
+}
+
+/**
+ * True when this browser says it supports PRF (or is Safari 18 or later, which does without saying).
+ * Browsers without PublicKeyCredential.getClientCapabilities (older ones) are treated as unsupported.
+ * Where support turns out to be missing after all, creating a passkey says so (PasskeyNoPrfError).
  */
 export async function passkeysSupported(): Promise<boolean> {
   try {
     if (typeof PublicKeyCredential === 'undefined' || !window.isSecureContext) return false
     const caps = await (PublicKeyCredential as unknown as { getClientCapabilities?: () => Promise<Record<string, boolean>> }).getClientCapabilities?.()
-    return caps?.['extension:prf'] === true
+    if (caps?.['extension:prf'] === true) return true
+    return caps?.['extension:prf'] === undefined && webKitHasPrf()
   } catch {
     return false
   }

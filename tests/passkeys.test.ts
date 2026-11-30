@@ -11,7 +11,7 @@ import {
   wrapDekForPasskey,
   WrongSecretError,
 } from '../src/lib/crypto'
-import { defaultPasskeyName } from '../src/lib/passkeys'
+import { defaultPasskeyName, webKitHasPrf } from '../src/lib/passkeys'
 import type { PasskeyRecord, VaultRecord } from '../shared/types'
 
 // Only exists inside the Workers runtime.
@@ -156,5 +156,23 @@ describe('passkey routes', () => {
   it('is not available to API tokens', async () => {
     const res = await call(env(fakeDb()), 'POST', '/api/v1/passkeys', passkey, { Authorization: 'Bearer nf_x' })
     expect([401, 403]).toContain(res.status)
+  })
+})
+
+describe('webKitHasPrf', () => {
+  const mac = (v: string) => `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/${v} Safari/605.1.15`
+  const iphone = (os: string, tail = 'Version/18.0 Mobile/15E148 Safari/604.1') => `Mozilla/5.0 (iPhone; CPU iPhone OS ${os} like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ${tail}`
+  it('is Safari 18 and later', () => {
+    expect(webKitHasPrf(mac('18.1'))).toBe(true)
+    expect(webKitHasPrf(mac('26.0'))).toBe(true)
+    expect(webKitHasPrf(mac('17.6'))).toBe(false)
+  })
+  it('goes by the system version on iPhone, whatever the browser', () => {
+    expect(webKitHasPrf(iphone('18_1'))).toBe(true)
+    expect(webKitHasPrf(iphone('18_1', 'CriOS/131.0 Mobile/15E148 Safari/604.1'))).toBe(true)
+    expect(webKitHasPrf(iphone('17_5', 'Version/17.5 Mobile/15E148 Safari/604.1'))).toBe(false)
+  })
+  it('is never Chrome or Firefox (they say so themselves)', () => {
+    expect(webKitHasPrf('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36')).toBe(false)
   })
 })

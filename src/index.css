@@ -187,19 +187,17 @@
   }
 }
 
-/* Masonry grid with CSS columns */
-.masonry {
-  column-gap: 1rem;
-  column-width: 15rem;
+/* The board's columns: positions set by src/components/Masonry.tsx. */
+.board-columns {
+  position: relative;
 }
-.masonry > * {
-  break-inside: avoid;
-  margin-bottom: 1rem;
+.board-columns > * {
+  position: absolute;
 }
-/* "Pinned" and "Others" inside one masonry: kept with the card that follows. */
-.masonry > .board-label {
-  margin-bottom: 0.5rem;
-  break-after: avoid;
+.board-columns > [data-board-sizer] {
+  inset-inline: 0;
+  top: 0;
+  height: 0;
 }
 /* Phones: cards' text a step smaller (14px), so two or three cards fit on a screen. */
 @media (max-width: 639px) {

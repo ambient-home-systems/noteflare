@@ -5,10 +5,10 @@
  * laid out for real (`data-sized`) and is measured again when its width or content
  * changes — otherwise the masonry columns would jump while scrolling.
  *
- * Not in Safari (WebKit, on Mac, iPhone and iPad): inside the masonry's columns it takes cards in
- * the later columns for off-screen ones and skips drawing them, so they show blank, and their
- * stand-in heights rebalance the columns (5 became 3) as the pointer moves over the board. There
- * every card is drawn, as before this was added.
+ * Not in Safari (WebKit, on Mac, iPhone and iPad): when the board was CSS columns, it took cards in
+ * the later columns for off-screen ones and skipped drawing them, so they showed blank. The board
+ * no longer uses CSS columns (src/components/Masonry.tsx), but until that's seen to hold in Safari,
+ * every card is drawn there. It only costs speed on very large boards; nothing looks different.
  */
 import { isWebKit } from './platform'
 

@@ -17,6 +17,7 @@ import { useTheme } from '@/hooks/useTheme'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { isStandalone, useInstallPrompt } from '@/lib/pwa'
 import { cardName, NoteCard, type ReorderHandlers } from './NoteCard'
+import { Masonry } from './Masonry'
 import { cardProps, MAX_REVEAL, stableHandlers, type BoardState, type CardHandlers } from '@/lib/cardProps'
 import { neighbourId, reorderPosition } from '@/lib/reorder'
 import { NoteEditor } from './NoteEditor'
@@ -2570,7 +2571,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             {layout === 'grid' && pinned.length > 0 && pinned.length <= MERGE_PINNED ? (
               // A short pinned row doesn't take a row of its own: one masonry, the labels inside it.
               <section className="mb-8" aria-label={`${t('nb.pinned')}, ${t('nb.others')}`}>
-                <div className="masonry">
+                <Masonry>
                   <h2 className="board-label px-1 text-sm font-medium text-muted-foreground">{t('nb.pinned')}</h2>
                   {pinned.map((n, i) => (
                     <NoteCard key={n.id} {...cardProps(n, i, board, cardHandlers)} />
@@ -2579,7 +2580,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                   {others.map((n, i) => (
                     <NoteCard key={n.id} {...cardProps(n, pinned.length + i, board, cardHandlers)} />
                   ))}
-                </div>
+                </Masonry>
               </section>
             ) : (
               <>
@@ -2621,11 +2622,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                   ))}
                 </ul>
               ) : (
-                <div className={layout === 'list' ? 'grid gap-1.5' : 'masonry'}>
+                <Board layout={layout}>
                   {g.items.slice(0, GROUP_MAX).map((n, i) => (
                     <NoteCard key={n.id} {...cardProps(n, MAX_REVEAL + i, board, cardHandlers)} />
                   ))}
-                </div>
+                </Board>
               )}
             </section>
           ))}
@@ -2985,11 +2986,16 @@ function Section({ label, hidden, layout, count, children }: { label?: string; h
     <section className={cn('mb-8', layout === 'list' && 'mx-auto max-w-2xl')}>
       {label ? <h2 className="mb-3 px-1 text-sm font-medium text-muted-foreground">{label}</h2> : hidden && <h2 className="sr-only">{hidden}</h2>}
       {/* At most one column per card: two pinned notes share the row instead of leaving half of it empty. */}
-      <div className={layout === 'list' ? 'grid gap-1.5' : 'masonry'} style={layout === 'list' ? undefined : { columnCount: count }}>
+      <Board layout={layout} max={count}>
         {children}
-      </div>
+      </Board>
     </section>
   )
+}
+
+/** Cards as a list, or in columns. */
+function Board({ layout, max, children }: { layout: Layout; max?: number; children: ReactNode }) {
+  return layout === 'list' ? <div className="grid gap-1.5">{children}</div> : <Masonry max={max}>{children}</Masonry>
 }
 
 /** Placeholder cards while notes decrypt, so the page doesn't jump when they arrive. */
@@ -2998,11 +3004,11 @@ function Skeleton({ label }: { label: string }) {
   return (
     <div role="status" aria-live="polite">
       <span className="sr-only">{label}</span>
-      <div className="masonry" aria-hidden>
+      <Masonry aria-hidden>
         {heights.map((h, i) => (
           <div key={i} className="skeleton rounded-surface border" style={{ height: h, animationDelay: `${i * 90}ms` }} />
         ))}
-      </div>
+      </Masonry>
     </div>
   )
 }
