@@ -24,11 +24,14 @@ import { NoteMarkdown } from './NoteMarkdown'
 import { NoteLinkPicker, pickerRowId } from './NoteLinkPicker'
 import { drawnHeading, NoteOutline, useSectionInView } from './NoteOutline'
 import { cardName } from './NoteCard'
-import { NoteActions, PinButton } from './NoteActions'
+import { NoteActions, PinButton, type ExportKind } from './NoteActions'
 import { ReminderMenu } from './ReminderMenu'
 import { LabelMenu } from './LabelMenu'
 import { CategoryIcon } from './CategoryIcon'
-import type { Categories } from '@/lib/categories'
+import { categoryPath, type Categories } from '@/lib/categories'
+import { loadAssets, noteFileName, noteHtml, noteMarkdown, noteMarkdownFile, noteNeeds, webPage } from '@/lib/exportNote'
+import { downloadFile } from '@/lib/exportNotes'
+import { printNote } from '@/lib/printNote'
 import { ImagePlaceholder } from './ImagePlaceholder'
 import { AttachmentStrip } from './AttachmentStrip'
 import { caretPosition, LiveCarets, personColor } from './LiveCarets'
@@ -504,6 +507,14 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   const findKeyRef = useRef<(e: globalThis.KeyboardEvent) => void>(() => {})
   findKeyRef.current = (e) => {
     if (e.defaultPrevented || e.isComposing) return
+    // Ctrl/⌘+P prints the open note, not the page around it (docs/PLAN.md section 18).
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'p' && draftRef.current && isNote(draftRef.current)) {
+      const target = e.target instanceof Element ? e.target : document.activeElement
+      if (target?.closest('[role=dialog], [role=alertdialog]') && !target.closest('[data-note-editor]')) return
+      e.preventDefault()
+      void runExport('print')
+      return
+    }
     const isFind = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f'
     const isReplace = canReplace && (isMac ? e.metaKey && e.altKey && !e.ctrlKey && e.code === 'KeyF' : e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && e.key.toLowerCase() === 'h')
     if (!isFind && !isReplace) return
@@ -520,6 +531,56 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [draftId])
+
+  /**
+   * Print, Download and Copy as (docs/PLAN.md section 18), from what's in the editor now. Viewers too,
+   * and Protected notes while Protected is open: they can already read them.
+   */
+  const runExport = async (kind: ExportKind) => {
+    const note = draftRef.current
+    if (!note) return
+    const dek = attachments?.dek ?? null
+    const words = { picture: t('exp.picture'), diagram: t('diagram.name') }
+    const told = (missing: number, leftOut: number) =>
+      [missing && t('exp.missing', { n: missing }), leftOut && t('exp.leftOutCount', { n: leftOut })].filter(Boolean).join(' · ') || undefined
+    try {
+      if (kind === 'copyMarkdown') {
+        await navigator.clipboard.writeText(noteMarkdown(note))
+        return void toast(t('exp.copied'))
+      }
+      if (kind === 'copyHtml') {
+        // Mail and documents take the formatting; pictures stay out (their addresses mean nothing there).
+        const pictures = noteNeeds(note.body).pictures.length
+        const html = noteHtml(note, { words })
+        await navigator.clipboard.write([
+          new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([noteMarkdown(note)], { type: 'text/plain' }) }),
+        ])
+        return void toast(t('exp.copied'), { description: pictures ? t('exp.noPictures', { n: pictures }) : undefined })
+      }
+      if (kind === 'print') {
+        const id = toast.loading(t('exp.preparing'))
+        try {
+          const r = await printNote(note, dek, words)
+          const said = told(r.missing, r.leftOut)
+          if (said) toast(said)
+        } finally {
+          toast.dismiss(id)
+        }
+        return
+      }
+      if (kind === 'markdown') {
+        const f = await noteMarkdownFile(note, dek, categoryPath(note.category, categories))
+        downloadFile(f.name, f.data, f.type)
+        return void toast(t('exp.downloaded'), { description: told(f.missing, f.leftOut) })
+      }
+      const r = await loadAssets(note, dek, { math: 'mathml', words })
+      const html = webPage(note, r.assets, { lang: document.documentElement.lang || 'en', leftOut: r.leftOut.length ? t('exp.leftOut', { names: r.leftOut.join(', ') }) : undefined })
+      downloadFile(`${noteFileName(note)}.html`, html, 'text/html')
+      toast(t('exp.downloaded'), { description: told(r.missing, r.leftOut.length) })
+    } catch {
+      toast.error(kind.startsWith('copy') ? t('exp.copyFailed') : t('exp.failed'))
+    }
+  }
 
   /** Replace the current match, found again in the text as it is now, and go on to the next. */
   const replaceOne = () => {
@@ -1269,6 +1330,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
             onCopyText={(text) => onCopy({ ...draft, ...text })}
             saved={draft.version > 0 || (current?.version ?? 0) > 0}
             onSaveTemplate={onSaveTemplate && !isEmptyNote(draft) ? () => onSaveTemplate(draft) : undefined}
+            onExport={isEmptyNote(draft) ? undefined : (kind) => void runExport(kind)}
           />
           {/* How to start editing, said where you look for the buttons (not in a tooltip). Phones have no room. */}
           {preview && !locked && (

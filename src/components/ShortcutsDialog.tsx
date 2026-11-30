@@ -21,6 +21,7 @@ const GROUPS: { title: MessageKey; rows: [string[], MessageKey][] }[] = [
       [[MOD, 'Enter'], 'kb.close'],
       [['Esc'], 'kb.esc'],
       [[MOD, 'F'], 'kb.find'],
+      [[MOD, 'P'], 'kb.print'],
       [isMac ? ['⌘', '⌥', 'F'] : ['Ctrl', 'H'], 'kb.replace'],
       [['Enter'], 'kb.continue'],
       [['Tab'], 'kb.indent'],

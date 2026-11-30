@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Archive, ArchiveRestore, Bell, BookCopy, Circle, CircleCheck, Combine, FileInput, FileUp, FolderTree, FunnelX, FolderUp, ImagePlus, Keyboard, LayoutGrid, LayoutTemplate, Lock, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Plus, RefreshCw, Rows3, Search, SearchX, Settings, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, BookCopy, Circle, CircleCheck, Combine, Download, FileInput, FileUp, FolderTree, FunnelX, FolderUp, ImagePlus, Keyboard, LayoutGrid, LayoutTemplate, Lock, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Plus, RefreshCw, Rows3, Search, SearchX, Settings, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -63,7 +63,7 @@ import { onLaunch, type LaunchAction } from '@/lib/launch'
 import { ImportDropzone, type ImportHandle } from './ImportDropzone'
 import { ImageLibrary } from './ImageLibrary'
 import { scanLibrary } from '@/lib/library'
-import { buildCategories, countByCategory, deleteCategoryChanges, moveCategory, newCategory, reorderCategories, scopeFilter, validScope, type Scope } from '@/lib/categories'
+import { buildCategories, categoryPath, countByCategory, deleteCategoryChanges, moveCategory, newCategory, reorderCategories, scopeFilter, validScope, type Scope } from '@/lib/categories'
 import { CategorySidebar } from './CategoryNav'
 import { CategoryDialog, type CategoryDialogMode, type CategoryValues } from './CategoryDialog'
 import { CategoryMenu } from './CategoryMenu'
@@ -76,6 +76,8 @@ const QuickSwitcher = lazyDialog(() => import('./QuickSwitcher').then((m) => m.Q
 import { EmptyState } from './EmptyState'
 import { isBookmark, isCategory, isFiled, isNote, isTemplate } from '@/lib/kinds'
 import { canMerge, undoMerge, type MergeResult } from '@/lib/mergeNotes'
+import { markdownZip } from '@/lib/exportNote'
+import { downloadFile, exportStamp } from '@/lib/exportNotes'
 import { liveTemplates, noteFromTemplate, starterTemplate, templateFromNote, type StarterId } from '@/lib/templates'
 import { copyBookmarkFiles, hasBookmarkFiles } from '@/lib/bookmarkSave'
 import { keepUsedAttachments } from '@/lib/keepAttachments'
@@ -1111,6 +1113,39 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     <Tooltip label={canMerge(picked) ? t('merge.button') : t('merge.needTwo')}>
       <Button variant="ghost" size="icon-sm" aria-label={t('merge.button')} aria-haspopup="dialog" disabled={!canMerge(picked)} onClick={() => setMergeOpen(true)}>
         <Combine />
+      </Button>
+    </Tooltip>
+  )
+  /**
+   * The picked notes as Markdown in one .zip, with their pictures and files, as the full export writes
+   * them (docs/PLAN.md section 18). Links between them become links between their files.
+   */
+  const [downloading, setDownloading] = useState(false)
+  const downloadSelected = async () => {
+    const notes = picked.filter(isNote)
+    if (!notes.length || downloading) return
+    setDownloading(true)
+    try {
+      const r = await markdownZip(notes, dek, {
+        root: 'NoteFlare',
+        folderOf: (n) => categoryPath(n.category, cats),
+        maxFile: 100 * 1024 * 1024,
+        maxTotal: 500 * 1024 * 1024,
+        notebook: routeNotebook,
+      })
+      downloadFile(`noteflare-${exportStamp()}.zip`, r.zip, 'application/zip')
+      const said = [r.missing && t('exp.missing', { n: r.missing }), r.leftOut && t('exp.leftOutCount', { n: r.leftOut })].filter(Boolean).join(' · ')
+      toast(t('exp.downloadedNotes', { n: notes.length }), { description: said || undefined })
+    } catch {
+      toast.error(t('exp.failed'))
+    } finally {
+      setDownloading(false)
+    }
+  }
+  const downloadButton = (
+    <Tooltip label={t('exp.download')}>
+      <Button variant="ghost" size="icon-sm" aria-label={t('exp.download')} aria-busy={downloading} disabled={!picked.some(isNote) || downloading} onClick={() => void downloadSelected()}>
+        <Download />
       </Button>
     </Tooltip>
   )
@@ -2640,6 +2675,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
               {allPicked ? t('nb.selectNone') : t('nb.selectAll')}
             </Button>
             {/* Phones: Merge sits up here, where there's room; the row below is full with eight. */}
+            {view.kind !== 'bookmarks' && <span className="flex sm:hidden">{downloadButton}</span>}
             {view.kind !== 'bookmarks' && !readOnly && <span className="sm:hidden">{mergeButton}</span>}
           </div>
           <div className="flex items-center gap-1 max-sm:w-full max-sm:justify-between max-sm:gap-0 max-sm:border-t max-sm:px-0 max-sm:pt-1.5">
@@ -2684,6 +2720,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
+            {view.kind !== 'bookmarks' && <span className="max-sm:hidden">{downloadButton}</span>}
             {view.kind !== 'bookmarks' && !readOnly && <span className="max-sm:hidden">{mergeButton}</span>}
             <Button variant="outline" size="sm" className="max-sm:aspect-square max-sm:px-0" disabled={!picked.length} onClick={trashSelected}>
               <Trash2 /> <span className="max-sm:sr-only">{t('nb.trashSelected')}</span>
