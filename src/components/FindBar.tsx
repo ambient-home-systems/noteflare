@@ -14,8 +14,11 @@ import { rangesRects, type Box } from './LiveCarets'
 
 // ------------------------------------------------------------ the hook
 
-/** Drawn text that isn't the note's words: file chips, media controls, "(in the trash)" after a link. */
-const SKIP = 'button, input, textarea, select, [data-media], .note-link-state, [aria-hidden="true"]'
+/**
+ * Drawn text that isn't the note's words: file chips, media controls, "(in the trash)" after a link,
+ * and drawn formulas and diagrams (found while editing, in their source).
+ */
+const SKIP = 'button, input, textarea, select, [data-media], [data-drawn], .note-link-state, [aria-hidden="true"]'
 /** Where a new line of text starts, as far as finding is concerned. */
 const BLOCK = 'p, li, h1, h2, h3, h4, h5, h6, pre, td, th, blockquote, dt, dd'
 /** Ranges made at once while reading: the nearest to the current match. The count is always the whole. */

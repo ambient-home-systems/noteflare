@@ -25,6 +25,7 @@ import { attachmentExportName, attachmentRefs, loadAttachment } from '@/lib/atta
 import { storedSize } from '@/lib/files'
 import { api } from '@/lib/api'
 import { buildCategories, categoryPath, isNote } from '@/lib/categories'
+import { isTemplate } from '@/lib/kinds'
 import { bookmarksHtml, exportableBookmarks } from '@/lib/bookmarkExport'
 import { decryptProtectedRows } from '@/lib/protected'
 import { decryptSpacesBackup, type RestoredSpace } from '@/lib/spaceBackup'
@@ -66,7 +67,8 @@ export function BackupDialog({ open, onOpenChange, dek, items, onImport, protect
   const fileInput = useRef<HTMLInputElement>(null)
   const [daily, setDaily] = useState<{ date: string; size: number }[]>([])
   const everything = items.filter((n) => !n.trashedAt)
-  const live = everything.filter(isNote)
+  // Notes, and templates (written to Templates/ with `kind: template`, which an import reads back).
+  const live = everything.filter((n) => isNote(n) || isTemplate(n))
   const categories = useMemo(() => buildCategories(items), [items])
 
   // Server-side daily backups; without image storage the list is empty and the section stays hidden.
@@ -141,7 +143,7 @@ export function BackupDialog({ open, onOpenChange, dek, items, onImport, protect
       const zip = makeZip([...markdownEntries(live, 'NoteFlare', names, (n) => categoryPath(n.category, categories)), ...images])
       downloadFile(`noteflare-${exportStamp()}.zip`, zip, 'application/zip')
       const notes = [missing && t('bk.imagesMissing', { n: missing }), leftOut && t('bk.filesLeftOut', { n: leftOut })].filter(Boolean).join(' · ')
-      toast.success(t('bk.exported', { n: live.length }), { description: notes || undefined })
+      toast.success(t('bk.exported', { n: live.filter(isNote).length }), { description: notes || undefined })
     })
 
   const exportBackup = () =>

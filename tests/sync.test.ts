@@ -481,6 +481,18 @@ describe('re-importing an export', () => {
     expect(await e.importMany([bm('https://www.github.com/a/one/?utm_source=x', 'Other')])).toMatchObject({ created: 0, duplicates: 1 })
   })
 
+  it('keeps templates apart: one with a note’s text still arrives, and a second restore adds neither', async () => {
+    const e = newEngine()
+    await e.start()
+    const item = (kind: string | undefined, sourcePath: string): ParsedNote => ({
+      ...(kind && { kind }), title: 'Standup', body: '- [ ] ', color: 'default', labels: [], pinned: false, archived: false, modifiedAt: 1, sourcePath,
+    })
+    const backup = [item(undefined, 'note.md'), item('template', 'Templates/Standup.md')]
+    expect(await e.importMany(backup)).toMatchObject({ created: 2, duplicates: 0 })
+    expect([...e.getSnapshot().notes.values()].map((n) => n.kind ?? 'note').sort()).toEqual(['note', 'template'])
+    expect(await e.importMany(backup)).toMatchObject({ created: 0, queued: 0, duplicates: 2 })
+  })
+
   it('calls attach only with fresh notes and imports what it returns', async () => {
     const e = newEngine()
     await e.start()

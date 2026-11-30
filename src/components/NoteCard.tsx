@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { Bell, Check, Pin } from 'lucide-react'
+import { Bell, Check, LayoutTemplate, Pin } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { Note, NotePatch } from '@/lib/notes'
 import { toggleTask } from '@/lib/notes'
@@ -16,6 +16,7 @@ import { personName, useSpaceBoard } from '@/lib/spaces'
 import { useInProtected } from '@/lib/protected'
 import { CardTabContext } from '@/lib/cardFocus'
 import { shortDate } from '@/lib/time'
+import { isTemplate } from '@/lib/kinds'
 
 export interface NoteCardProps {
   note: Note
@@ -89,6 +90,7 @@ const dim =
 export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focused, onOpen, onChange, onDeleteForever, onCopy, reorder, dragging, dropTarget, selecting, selected, onSelect, category, compact }: NoteCardProps) {
   const { t } = useI18n()
   const space = useSpaceBoard()
+  const template = isTemplate(note)
   // On touch screens one ⋯ in the corner holds every action; a trashed note keeps its two (Restore, Delete forever).
   const touchActions = !selecting && !note.trashedAt
   const inProtected = useInProtected()
@@ -343,8 +345,9 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
           </div>
         )}
 
-        {(note.labels.length > 0 || category) && (
+        {(note.labels.length > 0 || category || template) && (
           <ul className="mt-3 flex flex-wrap gap-1.5">
+            {template && <TemplateChip />}
             {category && (
               <li title={category.title} className="flex max-w-full items-center gap-1 truncate rounded-full bg-foreground/[0.07] py-0.5 pr-2 pl-0.5 text-xs font-medium">
                 <CategoryIcon icon={category.icon} color={category.color} className="size-4 rounded-full [&_svg]:size-2.5" />
@@ -405,6 +408,7 @@ function CompactRow({ note, name, category, selecting, selected, onClick, action
   live: boolean
   inProtected: boolean
 }) {
+  const template = isTemplate(note)
   const excerpt = useMemo(() => {
     const lines = note.body
       .split('\n')
@@ -428,8 +432,9 @@ function CompactRow({ note, name, category, selecting, selected, onClick, action
         </h3>
         {excerpt && <p className="truncate text-xs text-muted-foreground">{excerpt}</p>}
       </div>
-      {(category || note.labels.length > 0) && (
+      {(category || note.labels.length > 0 || template) && (
         <ul className="hidden max-w-[40%] shrink items-center gap-1 overflow-hidden md:flex">
+          {template && <TemplateChip />}
           {category && <li className="truncate rounded-full bg-foreground/[0.07] px-2 py-0.5 text-xs font-medium">{category.title}</li>}
           {note.labels.slice(0, 2).map((l) => (
             <li key={l} className="truncate rounded-full bg-foreground/[0.07] px-2 py-0.5 text-xs">
@@ -444,5 +449,16 @@ function CompactRow({ note, name, category, selecting, selected, onClick, action
       </time>
       {!selecting && actions && <div className={cn('flex shrink-0', !live && !HOVERLESS && 'opacity-60 group-hover:opacity-100')}>{actions}</div>}
     </div>
+  )
+}
+
+/** A template in the trash (the only place one shows as a card) says what it is. */
+function TemplateChip() {
+  const { t } = useI18n()
+  return (
+    <li className="flex items-center gap-1 rounded-full bg-foreground/[0.07] py-0.5 pr-2 pl-1.5 text-xs font-medium">
+      <LayoutTemplate aria-hidden className="size-3.5" />
+      {t('tpl.badge')}
+    </li>
   )
 }

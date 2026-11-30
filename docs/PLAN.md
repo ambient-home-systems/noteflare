@@ -1,6 +1,6 @@
 # Feature plan
 
-Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Sections 9–19 were added on 2026-11-30: [version history](#9-version-history), [links between notes](#10-links-between-notes), [Outline](#11-outline), [find and replace](#12-find-and-replace), the [quick switcher](#13-quick-switcher) and [sort and filter](#14-sort-and-filter) are built (2026-11-30), 15–19 are **open**; see [The next batch](#the-next-batch). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
+Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Sections 9–19 were added on 2026-11-30: [version history](#9-version-history), [links between notes](#10-links-between-notes), [Outline](#11-outline), [find and replace](#12-find-and-replace), the [quick switcher](#13-quick-switcher), [sort and filter](#14-sort-and-filter), [diagrams and math](#15-diagrams-and-math) and [templates](#16-templates) are built (2026-11-30), 17–19 are **open**; see [The next batch](#the-next-batch). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
 
 | # | Feature | Size | Status |
 | --- | --- | --- | --- |
@@ -19,8 +19,8 @@ Status: **everything planned in sections 0–7 is built** (2026-11-24); [push re
 | 12 | [Find and replace in a note](#12-find-and-replace) | S | Done |
 | 13 | [Quick switcher](#13-quick-switcher) | S | Done |
 | 14 | [Sort and filter](#14-sort-and-filter) | S | Done |
-| 15 | [Diagrams and math](#15-diagrams-and-math) | S–M | **Open** |
-| 16 | [Templates](#16-templates) | S–M | **Open** |
+| 15 | [Diagrams and math](#15-diagrams-and-math) | S–M | Done |
+| 16 | [Templates](#16-templates) | S–M | Done |
 | 17 | [Merge notes](#17-merge-notes) | S | **Open** |
 | 18 | [Print, PDF and single-note export](#18-print-pdf-and-single-note-export) | S–M | **Open** |
 | 19 | [Share link additions](#19-share-link-additions) | S each, pictures M | **Open** |
@@ -836,7 +836,28 @@ The plan as written:
 
 ## 15. Diagrams and math
 
-**Open (2026-11-30).** Size S–M.
+**Done (2026-11-30).** Size S–M.
+
+**What was built.** A fenced block marked `mermaid` is drawn as a diagram when a note is open to read, in the app's light or dark, and a click opens it large in a dialog with its source under **Source**. `$…$` in a line, `$$…$$` alone in its paragraph (on one line or several) and a block marked `math` are drawn as formulas with KaTeX. A diagram or formula that can't be drawn shows the reason and its source (a formula in a line: as written, with a wavy underline and the reason in its tooltip). Cards show a small **Diagram** tile and never load Mermaid; they do draw formulas. Editing, search, find, export and shared links see the source. Mermaid (about 3 MB over 95 files, most of them per diagram type and fetched only for that type) and KaTeX (260 KB, with its styles and the fonts a formula uses) load the first time a note needs them and are left out of the service worker's install list. The demo has a note showing both. New: `src/lib/math.ts` (the syntax: an extension to the renderer), `src/lib/mathRender.ts` (KaTeX and its settings), `src/components/MathFormula.tsx`, `src/lib/mermaid.ts` (load, queue, time limit, cache, the picture), `src/lib/mermaidRender.ts` (Mermaid and its settings), `src/components/MermaidBlock.tsx` (the drawing, the large view, the card's tile), `src/hooks/useDarkMode.ts`. Changed: `NoteMarkdown.tsx`, `NoteEditor.tsx` and `FindBar.tsx` (a drawn formula or diagram is left out of click-to-edit and of find while reading, like a picture), `vite.config.ts` (`onFirstUse`), `index.css`, `package.json`, the demo's notes, i18n. No server change and no change to the app's content policy. Tests: `tests/math.test.ts` (delimiters, prices, code, escapes, blocks, headings unchanged, KaTeX's settings), `tests/mermaid.test.ts` (one drawing at a time, the size limit, the reasons, the time limit, a card never reaching Mermaid).
+
+**How it differs from the plan** (decided while building it):
+
+1. **The renderer takes new syntax** (the plan's open question): `@tanstack/markdown` has extensions, so formulas are read by an inline parser on `$` and fences by a document transform, with no pass before it. Code spans and escapes come first in the renderer, so code is never looked in and `\$` is a dollar.
+2. **No new block syntax.** `$$…$$` is read inside a paragraph and drawn as a block when it is the paragraph's only content, so a formula can't hide a heading the renderer would draw, and `src/lib/outline.ts` is unchanged. The cost: a blank line inside `$$…$$` ends it (a `math` block has no such limit).
+3. **A formula in a line holds no other `$`.** With the plan's rule alone, "a $5 bill and $x$" read `5 bill and $x` as a formula; now the first `$` after the opening one closes it or there is no formula there. `\$` inside one is a dollar sign, as in TeX.
+4. **`$$…$$` with text around it** is drawn in the line, at text size.
+5. **Mermaid runs under the app's content policy as it is**, checked in a browser with the production header (no `unsafe-eval`): it ships.
+6. **Labels are SVG text, not HTML** (`htmlLabels: false`), and the font is the system's: a picture can't show `<foreignObject>` everywhere or load the app's fonts. The picture's size comes from the SVG's `viewBox`, since Mermaid sets `width="100%"`.
+7. **The time limit (10 s) gives up waiting**; Mermaid can't be stopped midway, so a slow diagram keeps the next one waiting until it ends. Drawings are cached (40, by source and theme), so a note opened again shows its diagrams at once.
+8. **Formulas are drawn on cards**, as the plan allowed by naming only diagrams: KaTeX loads with the first card that has one.
+9. **Text from outside the vault** (release notes from GitHub) draws neither, as it shows no pictures.
+10. **Find while reading skips drawn formulas and diagrams**, and a click on one doesn't start editing: their drawn text isn't the source. Find while editing, and search, look in the source.
+11. **The large view is a dialog of its own** with the source under a disclosure, not the Images and files viewer, which steps through attachments.
+12. **Limits.** A diagram's source of at most 20 KB (also Mermaid's own `maxTextSize`); a formula of at most 4,000 characters; KaTeX's `maxExpand` 500 and `maxSize` 40em.
+
+**Left for later:** chemistry (`\ce{}`), copying a diagram as a picture, diagrams and formulas on shared links, printing them (section 18), a formula button in the format bar, Mermaid's own accessible title (`accTitle`) as the picture's description.
+
+The plan as written:
 
 **What EdgeEver does.** A `mermaid` code block shows as a diagram, with the source one click away. Formulas are written `$…$` and `$$…$$` and drawn with KaTeX, and `$5` stays a price.
 
@@ -875,7 +896,25 @@ The plan as written:
 
 ## 16. Templates
 
-**Open (2026-11-30).** Size S–M.
+**Done (2026-11-30).** Size S–M.
+
+**What was built.** **Save as template** in a note's More menu (after Copy) saves its title, text, color and labels as a template in the notebook it's in. A new, empty note offers the notebook's templates as chips under its text (four at most) and **All templates…**; choosing one fills in the title, text, color and labels (added to any the note already has, as from a label's board), keeps the note's folder and place, and puts the caret where `{{cursor}}` was. The chips go once anything is typed. **Templates** (a dialog, from **All templates…**, an icon on the "Take a note…" bar, or **Templates** in the quick switcher) lists the notebook's templates by name with **Use**, and Edit, Rename and Delete under ⋯, then **Starters** (meeting notes, weekly review, shopping list, packing list, recipe, journal, in six languages) with **Add**. **Use** there makes the note and saves it at once, where you are (in Notes from places that list no notes). A template opens in the editor like a note, with a banner saying what it is and what the placeholders do; it has only its color, labels and Move to trash (no pin, archive, reminder, folder, move, share, link or history). In the trash it's a card marked **Template**, restored or deleted like a note. `{{date}}`, `{{time}}` and `{{weekday}}` are filled in by the device's clock in the app's language, in the title too. The demo has a template. New: `src/lib/templates.ts` (placeholders, a note from a template and back, the list and names, starters), `src/components/TemplatesDialog.tsx` (loaded when first opened). Changed: `src/lib/kinds.ts` (`template`), `src/lib/noteActions.ts` (a template's actions, Save as template), `NoteActions.tsx`, `NoteEditor.tsx` (the chips, the banner, the caret), `NoteCard.tsx` (the mark in the trash), `Notebook.tsx` (the list, the dialog, Use, the trash), `src/lib/switcher.ts`, `QuickSwitcher.tsx`, `src/lib/exportNotes.ts`, `BackupDialog.tsx`, `src/lib/importMarkdown.ts`, `src/lib/sync/engine.ts` (import keeps templates apart from notes), the demo's notes, i18n. No server change. Tests: `tests/templates.test.ts` (placeholders, a note from a template, the kind left out, starters in every language, actions, export and import), and additions to the sync and switcher tests.
+
+**How it differs from the plan** (decided while building it):
+
+1. **Choosing a chip fills the note that's open**; **Use** in the dialog makes a new one and saves it straight away (an untouched note made from a template is kept, as a copy would be). An empty note open when **Use** is chosen is dropped, as on any switch.
+2. **A template's labels are added to the note's**, not put in their place, so a note started on a label's board keeps that label. Its color replaces the note's only when it has one.
+3. **The note keeps its title when it has one** (from a search); otherwise it takes the template's, placeholders filled in.
+4. **A second `{{cursor}}` is dropped**; placeholders may have spaces inside the braces (`{{ date }}`), and anything else in braces is left as written. `{{date}}` is the long date (`November 30, 2026`), `{{time}}` the short time.
+5. **Names leave placeholders out**: "Journal — {{date}}" is listed as "Journal". A starter already among your templates by name shows a tick instead of **Add**.
+6. **A viewer** gets no chips and no Save as template; the dialog offers them **Copy to my templates** only (into their own notes' templates). The Templates command isn't offered to them in the quick switcher.
+7. **Import keeps templates apart from notes**: a template with a note's text is not a duplicate of it, and a second import of the same export adds neither. Links between imported notes never point at a template.
+8. **Markdown export** puts templates in `Templates/` and never writes a folder for them; their front matter has `kind: template` and no pin, place or reminder. Import reads `kind: template` and leaves the `Templates` folder out of the labels.
+9. **Phones** reach templates from a new note's chips and **All templates…** (the "Take a note…" bar is for wide screens).
+
+**Left for later:** a template per folder (new notes there start from it), placeholders for the notebook or a counter, templates in the share sheet and the SDK, sorting templates by use.
+
+The plan as written:
 
 **What EdgeEver does.** "Save as template" on a note, a few seeded templates (meeting, weekly review, reading, OKR) and a gallery of more. Using one makes a new note. There are no placeholders.
 

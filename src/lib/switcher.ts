@@ -25,7 +25,7 @@ export interface SwitcherBook {
   cats: Categories
 }
 
-export type CommandId = 'newNote' | 'newChecklist' | 'newBookmark' | 'sync' | 'lock' | 'theme' | 'shortcuts'
+export type CommandId = 'newNote' | 'newChecklist' | 'newBookmark' | 'templates' | 'sync' | 'lock' | 'theme' | 'shortcuts'
 
 /** A place to go: one of the board's places, or a Settings tab ("settings:general"). */
 export interface SwitcherEntry<Id extends string = string> {
@@ -54,7 +54,7 @@ export const SHOW_RECENT = 10
 
 /** The commands someone may run: a viewer of a shared notebook makes nothing in it. */
 export function switcherCommands(canWrite: boolean): CommandId[] {
-  return [...(canWrite ? (['newNote', 'newChecklist', 'newBookmark'] as const) : []), 'sync', 'lock', 'theme', 'shortcuts']
+  return [...(canWrite ? (['newNote', 'newChecklist', 'newBookmark', 'templates'] as const) : []), 'sync', 'lock', 'theme', 'shortcuts']
 }
 
 /** A note's name in the switcher: its title, else its first line, else a bookmark's link. */

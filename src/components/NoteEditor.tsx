@@ -1,6 +1,6 @@
 import { useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { Bold, Camera, Code, CloudUpload, FileText, Globe, Heading2, Italic, Link2, List, ListChecks, ListOrdered, Paperclip, Quote, TableOfContents } from 'lucide-react'
+import { Bold, Camera, Code, CloudUpload, FileText, Globe, Heading2, Italic, LayoutTemplate, Link2, List, ListChecks, ListOrdered, Paperclip, Quote, TableOfContents } from 'lucide-react'
 import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -10,7 +10,8 @@ import { Tooltip } from '@/components/ui/tooltip'
 import { continueList, formatEdit, formatShortcut, indentLines, insertNoteLink, insertTable, noteLinkQuery, noteLinkTrigger, replaceAllMatches, replaceMatch, sourceOffset, tableCellJump, toggleChecklist, type Edit, type FormatAction } from '@/lib/editing'
 import { backlinks, HERE, inCode, linkCandidates, noteHref, noteLinkMarkdown, NoteLinksContext, parseNoteHref } from '@/lib/noteLinks'
 import { searchText } from '@/lib/search'
-import { isNote } from '@/lib/kinds'
+import { isNote, isTemplate } from '@/lib/kinds'
+import { CHIPS, noteFromTemplate, templateName } from '@/lib/templates'
 import { isEmptyNote, toggleTask, type Note, type NotePatch } from '@/lib/notes'
 import { contentChanged, noteSize } from '@/lib/noteModel'
 import { noteDates } from '@/lib/crypto'
@@ -79,6 +80,14 @@ interface Props {
   }
   /** The board's search when this note was opened from it: the note opens with it in the find bar. */
   findQuery?: string
+  /** This notebook's templates: a new, empty note offers them as chips under its text (docs/PLAN.md section 16). */
+  templates?: readonly Note[]
+  /** Opens the Templates dialog ("All templates…"); absent where templates can't be used (a viewer). */
+  onAllTemplates?: () => void
+  /** Save as template, in More; absent where templates can't be made. */
+  onSaveTemplate?: (note: Note) => void
+  /** A note just made from a template: where its `{{cursor}}` was, so the caret starts there. */
+  caretAt?: number
 }
 
 /** "Linked from" shows this many before "Show all". */
@@ -105,7 +114,7 @@ const NO_FOLDS: ReadonlySet<string> = new Set()
  */
 const opensInPreview = (note: Note | null) => !!note?.body && note.version > 0
 
-export function NoteEditor({ note, transitionName, allLabels, categories, onCreateCategory, saveState, onSave, onClose, onDeleteForever, onCopy, startWith, current, conflictCopy, live: liveTarget, draftSink, links, findQuery }: Props) {
+export function NoteEditor({ note, transitionName, allLabels, categories, onCreateCategory, saveState, onSave, onClose, onDeleteForever, onCopy, startWith, current, conflictCopy, live: liveTarget, draftSink, links, findQuery, templates, onAllTemplates, onSaveTemplate, caretAt }: Props) {
   const { t } = useI18n()
   const [draft, setDraft] = useState<Note | null>(note)
   const [previewState, setPreview] = useState(() => opensInPreview(note))
@@ -243,6 +252,23 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
       el.focus()
       if (atEnd) el.setSelectionRange(el.value.length, el.value.length)
     })
+  /** The caret at `at` in the text (where a template's `{{cursor}}` was), scrolled into view. */
+  const caretTo = (at: number) =>
+    requestAnimationFrame(() => {
+      const el = bodyRef.current
+      const scroller = scrollRef.current
+      if (!el) return
+      el.focus({ preventScroll: true })
+      el.setSelectionRange(at, at)
+      if (scroller) {
+        const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop + caretPosition(el, at).top
+        if (top < scroller.scrollTop || top > scroller.scrollTop + scroller.clientHeight - 40) scroller.scrollTop = Math.max(0, top - 40)
+      }
+    })
+  // A note made from a template in the Templates dialog: the caret starts where its {{cursor}} was.
+  useEffect(() => {
+    if (caretAt !== undefined) caretTo(caretAt)
+  }, [draftId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * A key typed while the note is open to read starts editing with it: the character goes at the end of
@@ -286,7 +312,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
    */
   const editAt = (e: MouseEvent<HTMLDivElement>) => {
     if (locked || e.button !== 0) return
-    if ((e.target as HTMLElement).closest('a, input, button, label, summary, img, video, audio, [data-media]')) return
+    if ((e.target as HTMLElement).closest('a, input, button, label, summary, img, video, audio, [data-media], [data-drawn]')) return
     if (!window.getSelection()?.isCollapsed) return
     const scroller = scrollRef.current
     const fromTop = scroller ? e.clientY - scroller.getBoundingClientRect().top : 0
@@ -619,6 +645,15 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
     if (!isNew || !isEmptyNote(next)) onSave(live.prepareSave(next))
     if (closeAfter) onClose(live.prepareSave(next))
   }
+  const template = isTemplate(draft)
+  // A new, empty note offers the notebook's templates; they go once something is typed.
+  const offerTemplates = !locked && isNew && !template && isEmptyNote(draft) && (!!templates?.length || !!onAllTemplates)
+  /** Fill this empty note from a template, and put the caret where its {{cursor}} was (else at the end). */
+  const startFrom = (tpl: Note) => {
+    const { note: filled, caret } = noteFromTemplate(draft, tpl, new Date(), dateLocale())
+    change({ title: filled.title, body: filled.body, color: filled.color, labels: filled.labels })
+    caretTo(caret ?? filled.body.length)
+  }
   /** Where your cursor is in a field, for the others with the note open. */
   const selected = (field: 'title' | 'body', el: HTMLInputElement | HTMLTextAreaElement) =>
     live.active && live.select({ field, anchor: el.selectionStart ?? 0, head: el.selectionEnd ?? 0 })
@@ -799,7 +834,9 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         onOpenAutoFocus={(e) => {
           // A new note starts at its title; an existing one opens to read, with nothing focused.
           e.preventDefault()
-          // A new note with its title given (from a search, or shared to the app) goes straight to the text.
+          // A new note with its title given (from a search, or shared to the app) goes straight to the text;
+          // one made from a template, to where the template put the caret (the effect above).
+          if (caretAt !== undefined) return
           if (isNew) (draft.title && !draft.body ? bodyRef.current : titleRef.current)?.focus()
         }}
       >
@@ -836,6 +873,14 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           <p role="status" className="mx-5 mb-2 rounded-lg bg-muted px-3 py-2 text-sm">
             {t('ed.inTrash')}
           </p>
+        )}
+        {template && !draft.trashedAt && (
+          <div role="note" className="mx-5 mb-2 flex gap-2 rounded-lg bg-muted px-3 py-2 text-sm">
+            <LayoutTemplate aria-hidden className="mt-0.5 size-4 shrink-0" />
+            <p>
+              {t('tpl.banner')} <span className="text-muted-foreground">{t('tpl.placeholders')}</span>
+            </p>
+          </div>
         )}
         {/* When it was saved, and the switch between reading and editing, right above the text it switches. */}
         {(status || !locked || hasOutline) && (
@@ -994,6 +1039,30 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               />
             )}
             <AttachmentStrip body={draft.body} onChange={(body) => change({ body })} readOnly={locked} />
+            {offerTemplates && (
+              <div role="group" aria-label={t('tpl.startFrom')} className="flex flex-wrap items-center gap-1.5 pt-2 pb-1">
+                <LayoutTemplate aria-hidden className="mr-0.5 size-4 text-muted-foreground" />
+                {templates!.slice(0, CHIPS).map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    className="max-w-48 truncate rounded-full border border-foreground/15 px-2.5 py-1 text-xs font-medium hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none max-sm:py-1.5"
+                    onClick={() => startFrom(tpl)}
+                  >
+                    {templateName(tpl) || t('tpl.untitled')}
+                  </button>
+                ))}
+                {onAllTemplates && (
+                  <button
+                    type="button"
+                    className="rounded-full px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none max-sm:py-1.5"
+                    onClick={onAllTemplates}
+                  >
+                    {t('tpl.all')}
+                  </button>
+                )}
+              </div>
+            )}
             </div>
           )}
           {backs.length > 0 && links && (
@@ -1199,6 +1268,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
             onCopy={() => onCopy(draft)}
             onCopyText={(text) => onCopy({ ...draft, ...text })}
             saved={draft.version > 0 || (current?.version ?? 0) > 0}
+            onSaveTemplate={onSaveTemplate && !isEmptyNote(draft) ? () => onSaveTemplate(draft) : undefined}
           />
           {/* How to start editing, said where you look for the buttons (not in a tooltip). Phones have no room. */}
           {preview && !locked && (
@@ -1395,8 +1465,12 @@ function previewOffset(root: HTMLElement, x: number, y: number, source: string):
   if (!node || node.nodeType !== Node.TEXT_NODE || !root.contains(node)) return null
   const texts: string[] = []
   let index = -1
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  // A drawn formula or diagram's text isn't in the source as such: left out, as if it were a picture.
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+    acceptNode: (n) => (n.nodeType === Node.ELEMENT_NODE && (n as Element).hasAttribute('data-drawn') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+  })
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (n.nodeType !== Node.TEXT_NODE) continue
     if (n === node) index = texts.length
     texts.push(n.textContent ?? '')
   }

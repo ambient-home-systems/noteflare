@@ -10,10 +10,14 @@ import type { ParsedNote } from './importMarkdown'
 import type { Note } from './noteModel'
 import { rewriteNoteLinks } from './noteLinks'
 import type { ZipEntry } from './zip'
+import { isTemplate, TEMPLATE_KIND } from './kinds'
 
 const ATTACHMENT_URL = /\/api\/blobs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:#[\w=&.-]*)?/gi
 
 // ---------------------------------------------------------------- Markdown
+
+/** Where a Markdown export puts templates (docs/PLAN.md section 16). */
+export const TEMPLATES_FOLDER = 'Templates'
 
 /**
  * Markdown with YAML frontmatter; the same format the CLI's `export` writes. `category` is the
@@ -21,6 +25,8 @@ const ATTACHMENT_URL = /\/api\/blobs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
  */
 export function toMarkdownFile(n: Note, category: string[] = []): string {
   const lines = ['---', `title: ${JSON.stringify(n.title)}`]
+  // A template says so, and has no folder, reminder, pin or place of its own.
+  if (isTemplate(n)) lines.push(`kind: ${TEMPLATE_KIND}`)
   if (category.length)
     // A name with a slash in it is written as a list, so it doesn't read back as a subcategory.
     lines.push(`category: ${category.some((c) => c.includes('/')) ? `[${category.map((c) => JSON.stringify(c)).join(', ')}]` : JSON.stringify(category.join('/'))}`)
@@ -61,7 +67,8 @@ export function relativeLink(fromFolder: string, to: string): string {
 }
 
 /**
- * One .md file per note that is not in the trash, with unique names. A note in a category goes in
+ * One .md file per note that is not in the trash, with unique names; templates go in `Templates/`
+ * with `kind: template` in their front matter. A note in a category goes in
  * that category's folder (`folderOf`, e.g. ["Work", "Clients"]); otherwise a label like "work/q4"
  * becomes a folder. `attachments` maps an attachment id to its file name in `<root>/attachments/`;
  * links to those are rewritten to relative paths so the images show in any Markdown viewer. Links
@@ -82,8 +89,9 @@ export function markdownEntries(
   const placed = notes
     .filter((n) => !n.trashedAt)
     .map((n) => {
-      const category = folderOf(n)
-      const path = category.length ? category : (n.labels.find((l) => l.includes('/'))?.split('/') ?? [])
+      // Templates go in a Templates folder of their own (their front matter says what they are).
+      const category = isTemplate(n) ? [] : folderOf(n)
+      const path = isTemplate(n) ? [TEMPLATES_FOLDER] : category.length ? category : (n.labels.find((l) => l.includes('/'))?.split('/') ?? [])
       const folder = [root, ...path.map(safeName)].join('/')
       const base = safeName(n.title || firstLine(n.body) || n.id.slice(0, 8))
       let name = base

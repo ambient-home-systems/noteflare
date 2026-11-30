@@ -4,7 +4,7 @@
  */
 import { ATTACHMENT_TYPES } from '../../shared/types'
 import { NOTE_COLORS, type NoteColor, type NotePayload } from './crypto'
-import { CATEGORY_KIND } from './kinds'
+import { CATEGORY_KIND, TEMPLATE_KIND } from './kinds'
 import { escapeLinkText, markdownLinks, maskCode, parseNoteHref } from './noteLinks'
 import { readZip } from './zip'
 
@@ -137,7 +137,8 @@ async function walk(entry: FileSystemEntry, out: SourceFile[]): Promise<void> {
 
 /**
  * Turn a Markdown file into a note:
- * - YAML frontmatter: `title`, `tags`/`labels`, `category`, `reminder`, `color`, `pinned`, `archived`, `created`/`date`, `updated`/`modified` (the rest is dropped).
+ * - YAML frontmatter: `title`, `tags`/`labels`, `category`, `reminder`, `color`, `pinned`, `archived`, `created`/`date`, `updated`/`modified`, and `kind: template` (the rest is dropped).
+ *   A template (as our export writes it, in `Templates/`) comes back as a template: no folder, label from its folder, reminder, pin or place.
  *   Only lines that read as YAML count (`isFrontmatter`): a file that opens with a rule and has another further down keeps the text between them.
  * - title: frontmatter → first `# Heading` → file name
  * - category: frontmatter (`Work` or `Work/Clients`), else the file's folders when `foldersAsCategories`
@@ -177,6 +178,19 @@ export function parseMarkdown(path: string, raw: string, modifiedAt = Date.now()
   // A category in the frontmatter wins, and then the folder isn't a label either: our own export puts each note
   // in its category's folder.
   const folders = segments.slice(1, -1)
+  if (meta.kind === TEMPLATE_KIND)
+    return {
+      kind: TEMPLATE_KIND,
+      title: title.slice(0, 300),
+      body: text.replace(/^\n+/, '').replace(/\s+$/, ''),
+      color: NOTE_COLORS.includes(meta.color as NoteColor) ? (meta.color as NoteColor) : 'default',
+      labels: [...labels],
+      pinned: false,
+      archived: false,
+      modifiedAt: metaDate(meta.updated) ?? metaDate(meta.modified) ?? modifiedAt,
+      createdAt: metaDate(meta.created) ?? metaDate(meta.date),
+      sourcePath: path,
+    }
   let categoryPath = metaCategory(meta.category)
   if (!categoryPath && opts.foldersAsCategories && folders.length) {
     categoryPath = folders.slice(0, 2)

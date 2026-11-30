@@ -1,6 +1,6 @@
 import { useContext, useRef, useState, type ReactNode } from 'react'
 import { useCardTabIndex } from '@/lib/cardFocus'
-import { Archive, ArchiveRestore, Bell, BellPlus, BookCopy, Palette, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, History, Link2, Lock, Pin, PinOff, RotateCcw, Search, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, BellPlus, BookCopy, Palette, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, History, LayoutTemplate, Link2, Lock, Pin, PinOff, RotateCcw, Search, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip } from '@/components/ui/tooltip'
@@ -19,7 +19,7 @@ import type { Categories } from '@/lib/categories'
 import { editorMoreActions, noteActions, type NoteActionId } from '@/lib/noteActions'
 import { Folder } from 'lucide-react'
 import { TableGrid } from './TableMenu'
-import { isNote } from '@/lib/kinds'
+import { isNote, isTemplate } from '@/lib/kinds'
 import { lazyDialog } from '@/lib/lazyDialog'
 import { RevisionsContext } from '@/lib/revisions'
 import { noteHref } from '@/lib/noteLinks'
@@ -53,6 +53,8 @@ interface Props {
   saved?: boolean
   /** The editor: opens Find in note. */
   onFind?: () => void
+  /** The editor: Save as template (docs/PLAN.md section 16); absent where templates can't be made. */
+  onSaveTemplate?: () => void
 }
 
 function Act({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
@@ -77,7 +79,7 @@ function Act({ label, onClick, children }: { label: string; onClick: () => void;
 
 export function PinButton({ note, onChange }: Pick<Props, 'note' | 'onChange'>) {
   const { t } = useI18n()
-  if (note.trashedAt) return null
+  if (note.trashedAt || isTemplate(note)) return null
   return (
     <Act label={note.pinned ? t('act.unpin') : t('act.pin')} onClick={() => onChange({ pinned: !note.pinned })}>
       <Pin className={note.pinned ? 'fill-current' : undefined} />
@@ -85,7 +87,7 @@ export function PinButton({ note, onChange }: Pick<Props, 'note' | 'onChange'>) 
   )
 }
 
-export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant = 'card', onInsertTable, categories, onCreateCategory, onCopyText, saved, onFind }: Props) {
+export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant = 'card', onInsertTable, categories, onCreateCategory, onCopyText, saved, onFind, onSaveTemplate }: Props) {
   const { t } = useI18n()
   const [sharing, setSharing] = useState(false)
   const [history, setHistory] = useState(false)
@@ -105,6 +107,7 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
     canMove: !!move?.targets.length && !note.bookmark,
     // A saved note has an address (a bookmark or folder doesn't open in the editor).
     link: isNote(note) && (saved ?? note.version > 0),
+    template: isTemplate(note),
   })
   const has = (a: NoteActionId) => acts.includes(a)
   if (note.trashedAt) {
@@ -167,6 +170,7 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
           onTrash={trash}
           onHistory={hasHistory ? () => setHistory(true) : undefined}
           onFind={onFind}
+          onSaveTemplate={isNote(note) ? onSaveTemplate : undefined}
         />
         {share}
         {revisions && hasHistory && (
@@ -370,9 +374,12 @@ function EditorMore({
   onTrash,
   onHistory,
   onFind,
+  onSaveTemplate,
 }: Omit<SecondaryProps, 'readOnly'> & {
   /** Opens Find in note. */
   onFind?: () => void
+  /** Save as template; absent for a template, a viewer, or where there are none. */
+  onSaveTemplate?: () => void
   /** Opens Version history; absent when the note has none here. */
   onHistory?: () => void
   onChange: (patch: NotePatch) => void
@@ -402,6 +409,8 @@ function EditorMore({
     canMove: !!move?.targets.length && !note.bookmark,
     history: !!onHistory,
     find: !!onFind,
+    template: isTemplate(note),
+    saveTemplate: !!onSaveTemplate,
   })
   const has = (a: Parameters<typeof actions.includes>[0]) => actions.includes(a)
   const back = (
@@ -528,20 +537,31 @@ function EditorMore({
                 <Share2 /> {t('act.shareLink')}
               </DropdownMenuItem>
             )}
-            <DropdownMenuItem onSelect={onCopy}>
-              <Copy /> {readOnly ? t('sp.copyToMine') : t('act.copy')}
-            </DropdownMenuItem>
+            {has('copy') && (
+              <DropdownMenuItem onSelect={onCopy}>
+                <Copy /> {readOnly ? t('sp.copyToMine') : t('act.copy')}
+              </DropdownMenuItem>
+            )}
+            {has('saveTemplate') && onSaveTemplate && (
+              <DropdownMenuItem onSelect={onSaveTemplate}>
+                <LayoutTemplate /> {t('tpl.saveAs')}
+              </DropdownMenuItem>
+            )}
             {onCopyLink && (
               <DropdownMenuItem onSelect={onCopyLink}>
                 <Link2 /> {t('act.copyLink')}
               </DropdownMenuItem>
             )}
-            <DropdownMenuItem onSelect={() => onChange({ pinned: !note.pinned })}>
-              {note.pinned ? <PinOff /> : <Pin />} {note.pinned ? t('act.unpin') : t('act.pin')}
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={onArchive}>
-              {note.archived ? <ArchiveRestore /> : <Archive />} {note.archived ? t('act.unarchive') : t('act.archive')}
-            </DropdownMenuItem>
+            {has('pin') && (
+              <DropdownMenuItem onSelect={() => onChange({ pinned: !note.pinned })}>
+                {note.pinned ? <PinOff /> : <Pin />} {note.pinned ? t('act.unpin') : t('act.pin')}
+              </DropdownMenuItem>
+            )}
+            {has('archive') && (
+              <DropdownMenuItem onSelect={onArchive}>
+                {note.archived ? <ArchiveRestore /> : <Archive />} {note.archived ? t('act.unarchive') : t('act.archive')}
+              </DropdownMenuItem>
+            )}
             {has('history') && onHistory && (
               <DropdownMenuItem onSelect={onHistory}>
                 <History /> {t('act.history')}

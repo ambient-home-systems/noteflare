@@ -106,6 +106,7 @@ describe('switcherCommands', () => {
     expect(switcherCommands(false)).not.toContain('newNote')
     expect(switcherCommands(false)).not.toContain('newChecklist')
     expect(switcherCommands(false)).not.toContain('newBookmark')
+    expect(switcherCommands(false)).not.toContain('templates')
     expect(switcherCommands(false)).toEqual(['sync', 'lock', 'theme', 'shortcuts'])
   })
 })

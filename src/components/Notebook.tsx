@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Archive, ArchiveRestore, Bell, BookCopy, Circle, CircleCheck, FileInput, FileUp, FolderTree, FunnelX, FolderUp, ImagePlus, Keyboard, LayoutGrid, Lock, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Plus, RefreshCw, Rows3, Search, SearchX, Settings, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, BookCopy, Circle, CircleCheck, FileInput, FileUp, FolderTree, FunnelX, FolderUp, ImagePlus, Keyboard, LayoutGrid, LayoutTemplate, Lock, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Plus, RefreshCw, Rows3, Search, SearchX, Settings, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -12,7 +12,7 @@ import { copyNote, emptyNote, isEmptyNote, useNotes, type Note, type NotePatch }
 import { lowEndDevice, prefersReducedMotion, transition, VT_CLASS, vtName } from '@/lib/motion'
 import { PendingDeletes, UNDO_DELETE_MS } from '@/lib/pendingDelete'
 import { lazyDialog } from '@/lib/lazyDialog'
-import { useI18n } from '@/i18n'
+import { dateLocale, useI18n } from '@/i18n'
 import { useTheme } from '@/hooks/useTheme'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { isStandalone, useInstallPrompt } from '@/lib/pwa'
@@ -53,6 +53,7 @@ import { AttachmentsContext, attachmentIds, attachmentRefs, clearAttachments, co
 import { SaveIndicator, useSyncLabel } from './SaveIndicator'
 import type { AboutTab } from './AboutDialog'
 const AboutDialog = lazyDialog(() => import('./AboutDialog').then((m) => m.AboutDialog))
+const TemplatesDialog = lazyDialog(() => import('./TemplatesDialog').then((m) => m.TemplatesDialog))
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { InstallHelpDialog } from './InstallHelpDialog'
 import { RejectedChanges } from './RejectedChanges'
@@ -72,7 +73,8 @@ import { BookmarkDialog, type BookmarkDialogMode } from './BookmarkDialog'
 const CaptureDialog = lazyDialog(() => import('./CaptureDialog').then((m) => m.CaptureDialog))
 const QuickSwitcher = lazyDialog(() => import('./QuickSwitcher').then((m) => m.QuickSwitcher))
 import { EmptyState } from './EmptyState'
-import { isBookmark, isCategory, isFiled, isNote } from '@/lib/kinds'
+import { isBookmark, isCategory, isFiled, isNote, isTemplate } from '@/lib/kinds'
+import { liveTemplates, noteFromTemplate, starterTemplate, templateFromNote, type StarterId } from '@/lib/templates'
 import { copyBookmarkFiles, hasBookmarkFiles } from '@/lib/bookmarkSave'
 import { keepUsedAttachments } from '@/lib/keepAttachments'
 import { reminderPatch, useReminderAlerts, withReminders } from '@/lib/reminders'
@@ -336,7 +338,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const pendingDeletes = useMemo(() => new PendingDeletes(), [])
   const deleting = useSyncExternalStore(pendingDeletes.subscribe, () => pendingDeletes.hidden)
   useEffect(() => () => pendingDeletes.flush(), [pendingDeletes])
-  const trashed = useMemo(() => store.items.filter((n) => isFiled(n) && n.trashedAt && !deleting.has(n.id)), [store.items, deleting])
+  // Templates share it too, marked as such on their card.
+  const trashed = useMemo(() => store.items.filter((n) => (isFiled(n) || isTemplate(n)) && n.trashedAt && !deleting.has(n.id)), [store.items, deleting])
   const scopedLabels = useMemo(
     () => (activeScope.kind === 'all' ? labels : [...new Set(scoped.filter((n) => !n.trashedAt).flatMap((n) => n.labels))].sort((a, b) => a.localeCompare(b))),
     [activeScope, labels, scoped],
@@ -532,15 +535,20 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   /** A new note where you are: in the folder, label or archive the board shows, and with a title when one is given (from a search). */
   /** What a new note starts with, from the "Take a note…" bar: a checklist, or the file picker. */
   const [startWith, setStartWith] = useState<'checklist' | 'attach' | undefined>()
+  /** An empty note where you are: the folder, label or archive the board shows. */
+  const noteHere = () => {
+    const n = emptyNote()
+    if (activeScope.kind === 'category') n.category = activeScope.id
+    if (view.kind === 'label') n.labels = [view.label]
+    if (view.kind === 'archive') n.archived = true
+    return n
+  }
   const newNote = (title?: string, start?: 'checklist' | 'attach') => {
     if (readOnly) return
     if (view.kind === 'bookmarks') return setBmDialog({ kind: 'new' })
     setStartWith(start)
-    const n = emptyNote()
+    const n = noteHere()
     if (title) n.title = title
-    if (activeScope.kind === 'category') n.category = activeScope.id
-    if (view.kind === 'label') n.labels = [view.label]
-    if (view.kind === 'archive') n.archived = true
     transition(() => setEditing(n), 'none')
   }
 
@@ -742,6 +750,53 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     }
     transition(() => void upsert(copyNote(note), { immediate: true }))
     toast(t('nb.copied'))
+  }
+
+  // ------------------------------------------------------------ templates (docs/PLAN.md section 16)
+
+  const templates = useMemo(() => liveTemplates(store.items, lang), [store.items, lang])
+  const [templatesOpen, setTemplatesOpen] = useState(false)
+  /** A note made from a template in the dialog: where the caret starts in it. */
+  const caretSeed = useRef<{ id: string; at: number } | null>(null)
+  useEffect(() => {
+    if (caretSeed.current && caretSeed.current.id !== editing?.id) caretSeed.current = null
+  }, [editing?.id])
+  /** Save as template, from a note's More menu: its title, text, color and labels, in this notebook. */
+  const saveAsTemplate = (n: Note) => {
+    if (readOnly) return
+    upsert(templateFromNote(n), { immediate: true })
+    toast.success(t('tpl.saved'), { action: { label: t('tpl.title'), onClick: () => setTemplatesOpen(true) } })
+  }
+  /** A new note from a template, made and saved where you are, open with the caret where the template put it. */
+  const startFromTemplate = (tpl: Note) => {
+    if (readOnly) return
+    const base = view.kind === 'bookmarks' || view.kind === 'trash' || view.kind === 'reminders' ? emptyNote() : noteHere()
+    const { note, caret } = noteFromTemplate(base, tpl, new Date(), dateLocale())
+    if (view.kind === 'bookmarks' || view.kind === 'trash' || view.kind === 'reminders') go({ kind: 'notes' })
+    setTemplatesOpen(false)
+    upsert(note, { immediate: true })
+    caretSeed.current = { id: note.id, at: caret ?? note.body.length }
+    if (editing) switchNote(note)
+    else transition(() => setEditing(note), 'none')
+  }
+  /** Edit a template in the editor, like a note (with a banner saying what it is). */
+  const editTemplate = (tpl: Note) => {
+    setTemplatesOpen(false)
+    if (editing) switchNote(tpl)
+    else transition(() => setEditing(tpl), 'none')
+  }
+  const deleteTemplate = (tpl: Note) => {
+    update(tpl.id, { trashedAt: Date.now() }, { immediate: true })
+    toast(t('tpl.deleted'), { action: { label: t('common.undo'), onClick: () => update(tpl.id, { trashedAt: null }, { immediate: true }) } })
+  }
+  const addStarter = (id: StarterId) => {
+    upsert(starterTemplate(id, t), { immediate: true })
+    toast.success(t('tpl.added'))
+  }
+  /** A viewer's copy of a shared notebook's template, into their own notes' templates. */
+  const copyTemplateToMine = (tpl: Note) => {
+    own.upsert(templateFromNote(tpl), { immediate: true })
+    toast.success(t('tpl.copied'))
   }
 
   // ------------------------------------------------------------ notebooks: yours, Protected, shared
@@ -1778,6 +1833,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       newNote: t('nb.newNote'),
       newChecklist: t('nb.newChecklist'),
       newBookmark: t('bm.new'),
+      templates: t('tpl.title'),
       sync: t('save.syncNow'),
       lock: t('nb.lockNow'),
       theme: darkNow ? t('nb.lightTheme') : t('nb.darkTheme'),
@@ -1897,6 +1953,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             setStartWith(hit.id === 'newChecklist' ? 'checklist' : undefined)
             return transition(() => setEditing(n), 'none')
           }
+          case 'templates':
+            return setTemplatesOpen(true)
           case 'newBookmark':
             leaveEditor()
             if (view.kind !== 'bookmarks') go({ kind: 'bookmarks' })
@@ -2313,6 +2371,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                       </Button>
                     </Tooltip>
                   )}
+                  <Tooltip label={t('tpl.fromTemplate')}>
+                    <Button variant="ghost" size="icon" aria-label={t('tpl.fromTemplate')} aria-haspopup="dialog" onClick={() => setTemplatesOpen(true)}>
+                      <LayoutTemplate />
+                    </Button>
+                  </Tooltip>
                 </>
               )}
             </div>
@@ -2653,6 +2716,10 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         onCopy={copy}
         startWith={startWith}
         findQuery={editing && findSeed.current?.id === editing.id ? findSeed.current.query : undefined}
+        templates={readOnly ? undefined : templates}
+        onAllTemplates={readOnly ? undefined : () => setTemplatesOpen(true)}
+        onSaveTemplate={readOnly ? undefined : saveAsTemplate}
+        caretAt={editing && caretSeed.current?.id === editing.id ? caretSeed.current.at : undefined}
         current={editing ? store.byId.get(editing.id) : undefined}
         conflictCopy={(title, body) => editing && upsert({ ...copyNote(store.byId.get(editing.id) ?? editing), title: t('store.conflictCopy', { title }), body })}
         live={
@@ -2686,6 +2753,18 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         onEditExisting={(id) => setBmDialog({ kind: 'edit', id })}
       />
       <CaptureDialog open={captureOpen} onOpenChange={setCaptureOpen} />
+      <TemplatesDialog
+        open={templatesOpen}
+        onOpenChange={setTemplatesOpen}
+        templates={templates}
+        readOnly={readOnly}
+        onUse={startFromTemplate}
+        onEdit={editTemplate}
+        onRename={(id, title) => update(id, { title }, { immediate: true })}
+        onDelete={deleteTemplate}
+        onAddStarter={addStarter}
+        onCopyToMine={readOnly ? copyTemplateToMine : undefined}
+      />
       <CategoryDialog mode={catDialog} categories={cats} onClose={() => setCatDialog(null)} onSave={saveCategory} />
       <RenameLabelDialog label={renaming} labels={labels} onClose={() => setRenaming(null)} onRename={renameLabel} />
       <ChangePassphraseDialog open={pwOpen} onOpenChange={setPwOpen} />
