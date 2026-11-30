@@ -1,6 +1,6 @@
 import { useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { Bold, Camera, Code, CloudUpload, FileText, Globe, Heading2, Italic, Link2, List, ListChecks, ListOrdered, Paperclip, Quote } from 'lucide-react'
+import { Bold, Camera, Code, CloudUpload, FileText, Globe, Heading2, Italic, Link2, List, ListChecks, ListOrdered, Paperclip, Quote, TableOfContents } from 'lucide-react'
 import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -14,12 +14,14 @@ import { isNote } from '@/lib/kinds'
 import { isEmptyNote, toggleTask, type Note, type NotePatch } from '@/lib/notes'
 import { contentChanged, noteSize } from '@/lib/noteModel'
 import { noteDates } from '@/lib/crypto'
-import { supportsViewTransitions, VT_CLASS } from '@/lib/motion'
+import { prefersReducedMotion, supportsViewTransitions, VT_CLASS } from '@/lib/motion'
+import { hasOutline as headingsMakeOutline, markedRow, outlineRows, parseOutline, type Heading } from '@/lib/outline'
 import { dateLocale, useI18n } from '@/i18n'
 import { personName, useSpaceBoard } from '@/lib/spaces'
 import { useInProtected } from '@/lib/protected'
 import { NoteMarkdown } from './NoteMarkdown'
 import { NoteLinkPicker, pickerRowId } from './NoteLinkPicker'
+import { drawnHeading, NoteOutline, useSectionInView } from './NoteOutline'
 import { cardName } from './NoteCard'
 import { NoteActions, PinButton } from './NoteActions'
 import { ReminderMenu } from './ReminderMenu'
@@ -78,6 +80,9 @@ interface Props {
 /** "Linked from" shows this many before "Show all". */
 const BACKLINKS_SHOWN = 5
 
+/** Nothing folded in Contents: one Set for every note, so the rows' memo holds. */
+const NO_FOLDS: ReadonlySet<string> = new Set()
+
 /**
  * Existing notes with text open in reading mode, as their card shows them (the card grows into the
  * editor, and checkboxes and links work straight away); new and empty ones open for typing. A click
@@ -103,18 +108,31 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   // The `[[` picker: where its `[[` starts, the row highlighted, and the caret (the query runs from the brackets to it).
   const [picker, setPicker] = useState<{ from: number; active: number; caret: number } | null>(null)
   const [allBacklinks, setAllBacklinks] = useState(false)
+  // Contents: the column on wide screens stays as you left it from note to note, until NoteFlare locks.
+  const [outlineOpen, setOutlineOpen] = useState(false)
+  const [outlineSheet, setOutlineSheet] = useState(false)
+  // What's folded, per note id, as hashes (never the headings' words); in memory until NoteFlare locks.
+  const [folds, setFolds] = useState<ReadonlyMap<string, ReadonlySet<string>>>(() => new Map())
   if (note?.id !== draftId) {
     setDraftId(note?.id)
     setDraft(note)
     setPreview(opensInPreview(note))
     setPicker(null)
     setAllBacklinks(false)
+    setOutlineSheet(false)
   }
   const linking = useContext(NoteLinksContext)
   const pickerId = useId()
   const bodyRef = useRef<HTMLTextAreaElement>(null)
   const titleRef = useRef<HTMLInputElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  // The reading-mode wrapper around NoteMarkdown, where Contents finds the drawn headings.
+  const textRef = useRef<HTMLDivElement>(null)
+  // The heading picked in the sheet, gone to once the sheet has closed and let go of focus.
+  const pickedHeading = useRef<Heading | null>(null)
+  const outlineId = useId()
+  // Contents is a column beside the text from here up; below, a dialog of its own.
+  const wide = useMediaQuery('(min-width: 1024px)')
   // Phones: the toolbar keeps the everyday buttons and puts the rest in a ⋯ menu, so nothing is cut off.
   const narrow = useMediaQuery('(max-width: 639px)')
   const coarse = useMediaQuery('(pointer: coarse)')
@@ -369,6 +387,17 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   const measured = useDeferredValue(draft)
   const size = useMemo(() => (measured ? noteSize(measured) : null), [measured])
 
+  // ------------------------------------------------------------ Contents (docs/PLAN.md section 11)
+
+  const outline = useMemo(() => parseOutline(measured?.body ?? ''), [measured?.body])
+  const folded = (draftId && folds.get(draftId)) || NO_FOLDS
+  const outlineList = useMemo(() => outlineRows(outline, folded), [outline, folded])
+  const hasOutline = headingsMakeOutline(outline)
+  const column = hasOutline && outlineOpen && wide
+  const sheet = hasOutline && outlineSheet && !wide
+  const section = useSectionInView({ enabled: !!draft && preview && (column || sheet), scroller: scrollRef, text: textRef, headings: outline })
+  const marked = markedRow(outlineList, section.active)?.key ?? null
+
   // ------------------------------------------------------------ links to notes
 
   const linkQuery = picker && links && draft && !preview && !locked ? noteLinkQuery(draft.body, picker.from, picker.caret) : null
@@ -470,6 +499,42 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
     live.active && live.select({ field, anchor: el.selectionStart ?? 0, head: el.selectionEnd ?? 0 })
 
   const canAttach = !!attachments?.enabled && !locked
+
+  /** Contents: go to a heading. Reading, scroll to it; editing, put the caret at the end of its line. */
+  const goToHeading = (h: Heading, focusIt: boolean) => {
+    const scroller = scrollRef.current
+    if (!scroller) return
+    if (preview) {
+      const node = drawnHeading(textRef.current, outline, h)
+      if (!node) return
+      section.hold(h.index)
+      const top = node.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 8
+      scroller.scrollTo({ top, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+      if (focusIt) {
+        node.tabIndex = -1
+        node.focus({ preventScroll: true })
+      }
+      return
+    }
+    const el = bodyRef.current
+    if (!el) return
+    // Offsets as the text is at this moment, not as it was a render ago.
+    const now = parseOutline(el.value)[h.index]
+    const target = now && now.level === h.level ? now : h
+    const caret = Math.min(target.end, el.value.length)
+    el.focus({ preventScroll: true })
+    el.setSelectionRange(caret, caret)
+    const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+    scroller.scrollTop = top + caretPosition(el, Math.min(target.offset, el.value.length)).top - 8
+  }
+  const toggleFold = (key: string) =>
+    setFolds((all) => {
+      const next = new Map(all)
+      const set = new Set(next.get(draft.id))
+      if (!set.delete(key)) set.add(key)
+      next.set(draft.id, set)
+      return next
+    })
 
   /** Encrypt and upload files, then put their Markdown at the cursor (or at the end, in reading mode). */
   /** Upload files into the note; `resume` finishes an upload a reload cut off, from the same file. */
@@ -581,7 +646,11 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
       <DialogContent
         showClose={false}
         aria-describedby={undefined}
-        className="paper max-w-2xl gap-0 rounded-surface border-0 p-0 shadow-overlay max-sm:top-[var(--vvt,0px)] max-sm:flex max-sm:h-[var(--vvh,100dvh)] max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:translate-y-0 max-sm:flex-col max-sm:overflow-hidden max-sm:rounded-none max-sm:p-0 max-sm:pt-[env(safe-area-inset-top)]"
+        className={cn(
+          'paper max-w-2xl gap-0 rounded-surface border-0 p-0 shadow-overlay max-sm:top-[var(--vvt,0px)] max-sm:flex max-sm:h-[var(--vvh,100dvh)] max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:translate-y-0 max-sm:flex-col max-sm:overflow-hidden max-sm:rounded-none max-sm:p-0 max-sm:pt-[env(safe-area-inset-top)]',
+          // Contents as a column: the dialog grows by its width, so the text keeps its own.
+          column && 'lg:max-w-[56rem]',
+        )}
         overlayStyle={morph ? { viewTransitionName: 'editor-backdrop' } : undefined}
         style={{
           background: colorVar(draft.color),
@@ -637,11 +706,24 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           </p>
         )}
         {/* When it was saved, and the switch between reading and editing, right above the text it switches. */}
-        {(status || !locked) && (
+        {(status || !locked || hasOutline) && (
           <div className="flex min-h-8 items-center gap-3 px-5 pb-1">
             <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground" aria-live="polite">
               {status}
             </p>
+            {hasOutline && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="-my-1 shrink-0 gap-1.5 px-2 text-muted-foreground hover:text-foreground max-sm:size-11 max-sm:px-0"
+                aria-label={t('outline.contents')}
+                {...(wide ? { 'aria-expanded': column, 'aria-controls': column ? outlineId : undefined } : { 'aria-haspopup': 'dialog' as const })}
+                onClick={() => (wide ? setOutlineOpen((open) => !open) : setOutlineSheet(true))}
+              >
+                <TableOfContents />
+                <span className="max-sm:hidden">{t('outline.contents')}</span>
+              </Button>
+            )}
             {!locked && (
               <Segmented
                 // Phones: tap the text to edit, Done to read again (MOB-01).
@@ -659,9 +741,21 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         )}
         {(live.status || live.others.length > 0) && <LivePresence status={live.status} others={live.others} self={live.self} typing={live.typing} />}
 
+        {/* Always here, so the scrolling box and the textarea are never remounted when Contents opens. Phones: not a box at all. */}
+        <div className="min-w-0 max-sm:contents sm:flex sm:min-h-0">
+        {column && (
+          <NoteOutline
+            id={outlineId}
+            rows={outlineList}
+            marked={marked}
+            onPick={(h) => goToHeading(h, false)}
+            onToggle={toggleFold}
+            className="w-56 shrink-0 overflow-y-auto overscroll-contain border-r border-foreground/10 py-2 pr-2 pl-3 sm:max-h-[60vh]"
+          />
+        )}
         <div
           ref={scrollRef}
-          className="min-h-40 overflow-y-auto overscroll-contain px-5 py-2 max-sm:min-h-0 max-sm:flex-1 sm:max-h-[60vh]"
+          className="min-h-40 min-w-0 overflow-y-auto overscroll-contain px-5 py-2 max-sm:min-h-0 max-sm:flex-1 sm:max-h-[60vh] sm:flex-1"
           onDragOver={(e) => {
             if (canAttach && Array.from(e.dataTransfer.types).includes('Files')) e.preventDefault()
           }}
@@ -676,6 +770,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           {preview ? (
             <div
               key="preview"
+              ref={textRef}
               className={cn('min-h-36 animate-in fade-in-0 duration-200', !locked && 'cursor-text')}
               onClick={editAt}
             >
@@ -753,6 +848,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               onOpen={(n) => linking?.open({ notebook: links.notebook, id: n.id })}
             />
           )}
+        </div>
         </div>
 
         {draft.reminder && !draft.trashedAt && !inProtected && (
@@ -956,6 +1052,24 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
             {t('common.close')}
           </Button>
         </div>
+
+        {/* Contents below 1024px: a sheet from the bottom on phones, a small dialog on tablets. */}
+        <Dialog open={sheet} onOpenChange={setOutlineSheet}>
+          <DialogContent
+            aria-describedby={undefined}
+            className="max-w-sm gap-3 max-sm:top-auto max-sm:bottom-0 max-sm:max-h-[70dvh] max-sm:w-full max-sm:max-w-none max-sm:translate-y-0 max-sm:rounded-b-none max-sm:pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
+            onCloseAutoFocus={(e) => {
+              const h = pickedHeading.current
+              pickedHeading.current = null
+              if (!h) return
+              e.preventDefault()
+              goToHeading(h, true)
+            }}
+          >
+            <DialogTitle>{t('outline.contents')}</DialogTitle>
+            <NoteOutline rows={outlineList} marked={marked} onToggle={toggleFold} onPick={(h) => ((pickedHeading.current = h), setOutlineSheet(false))} />
+          </DialogContent>
+        </Dialog>
       </DialogContent>
     </Dialog>
   )

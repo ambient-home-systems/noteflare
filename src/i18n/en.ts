@@ -1114,6 +1114,8 @@ export const en = {
   'links.copied': "Link copied. Paste it into another note to link to this one.",
   'links.copyFailed': "Couldn't copy the link.",
   'kb.linkNote': "Link to a note",
+  'outline.contents': "Contents",
+  'outline.under': "Sections under {title}",
 } as const
 
 export type MessageKey = keyof typeof en

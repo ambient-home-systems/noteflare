@@ -1116,4 +1116,6 @@ export const pt: Record<MessageKey, string> = {
   'links.copied': "Link copiado. Cole em outra nota para vincular a esta.",
   'links.copyFailed': "Não foi possível copiar o link.",
   'kb.linkNote': "Vincular a uma nota",
+  'outline.contents': "Sumário",
+  'outline.under': "Seções em {title}",
 }
