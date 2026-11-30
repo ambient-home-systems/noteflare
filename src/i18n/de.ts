@@ -1101,4 +1101,6 @@ export const de: Record<MessageKey, string> = {
   'vh.moveOne': "Diese Notiz hat eine frühere Version. Beim Verschieben wird sie gelöscht, und Rückgängig holt sie nicht zurück.",
   'vh.moveMany': "Beim Verschieben werden {n} frühere Versionen von Notizen gelöscht, und Rückgängig holt sie nicht zurück.",
   'vh.moveConfirm': "Verschieben",
+  'links.inTrash': "(im Papierkorb)",
+  'links.gone': "(nicht mehr vorhanden)",
 }

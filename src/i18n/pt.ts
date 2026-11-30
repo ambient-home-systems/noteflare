@@ -1101,4 +1101,6 @@ export const pt: Record<MessageKey, string> = {
   'vh.moveOne': "Esta nota tem uma versão anterior. Movê-la elimina essa versão, e Desfazer não a traz de volta.",
   'vh.moveMany': "Mover elimina {n} versões anteriores de notas, e Desfazer não as traz de volta.",
   'vh.moveConfirm': "Mover",
+  'links.inTrash': "(na lixeira)",
+  'links.gone': "(não existe mais)",
 }

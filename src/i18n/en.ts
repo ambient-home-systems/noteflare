@@ -1099,6 +1099,8 @@ export const en = {
   'vh.moveOne': "This note has an earlier version. Moving it deletes that version, and Undo won't bring it back.",
   'vh.moveMany': "Moving deletes {n} earlier versions of notes, and Undo won't bring them back.",
   'vh.moveConfirm': "Move",
+  'links.inTrash': "(in the trash)",
+  'links.gone': "(no longer here)",
 } as const
 
 export type MessageKey = keyof typeof en

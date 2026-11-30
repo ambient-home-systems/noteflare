@@ -80,6 +80,7 @@ import { newReminderToken } from '@/lib/crypto'
 import { NotifyPrompt } from './NotifyPrompt'
 import { OverdueReminders } from './OverdueReminders'
 import { matcher } from '@/lib/search'
+import { NoteLinksContext, type NoteLinking, type NoteRef } from '@/lib/noteLinks'
 import { historyMode, pageTitle, parseRoute, PROTECTED_SEGMENT, routePath, stripBase, type Route } from '@/lib/router'
 
 type View = { kind: 'notes' } | { kind: 'archive' } | { kind: 'trash' } | { kind: 'label'; label: string } | { kind: 'images' } | { kind: 'reminders' } | { kind: 'bookmarks' }
@@ -1337,6 +1338,16 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
   /** The newest text in the editor, kept outside it so a failure inside it can't lose it. */
   const editorDraft = useRef<Note | null>(null)
+  /** What was typed in the open note is sent (or, for an empty new one, dropped) before the editor shows something else. */
+  const sendDraft = () => {
+    const d = editing ? (editorDraft.current ?? editing) : null
+    if (d) (isEmptyNote(d) && d.version === 0 ? discard(d.id) : flush(d.id))
+  }
+  /** Show another note in the editor: what was typed in the one it replaces is sent first. */
+  const switchNote = (n: Note) => {
+    sendDraft()
+    transition(() => setEditing(n), 'none')
+  }
   /**
    * The editor failed while rendering (EditorBoundary): keep what was typed, close it, and offer to open
    * the note again. A new note that was never saved is saved now, unless it's empty.
@@ -1455,7 +1466,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       if (editing) closeEditor(editorDraft.current ?? editing)
     } else if (editing?.id !== r.note) {
       const n = store.byId.get(r.note)
-      if (n && !isBookmark(n)) setEditing(n)
+      // Back and Forward can move between two notes reached through a link.
+      if (n && !isBookmark(n)) (editing ? switchNote(n) : setEditing(n))
     }
   }
   useEffect(() => {
@@ -1507,6 +1519,65 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     setScopeState({ kind: 'all' })
     toast(t('route.missingFolder'))
   }, [store.loading, store.decrypting, scope, cats, spaceId, activeSpace]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ------------------------------------------------------------ links between notes (src/lib/noteLinks.ts)
+
+  /** Follow a link to a note: here, in another notebook, or in Protected (which asks who you are first). */
+  const openLink = (ref: NoteRef) => {
+    if (ref.notebook === routeNotebook) {
+      const n = store.byId.get(ref.id)
+      if (!n || isBookmark(n) || isCategory(n)) return void toast(t('route.missingNote'))
+      if (editing?.id === n.id) return
+      return editing ? switchNote(n) : transition(() => setEditing(n), 'none')
+    }
+    if (ref.notebook === PROTECTED_SEGMENT && !prot.isOpen) {
+      if (!protectedAvailable) return void toast(t('route.missingNote'))
+      // openProtected opens the note once it's you; declining leaves you where you were.
+      pendingRoute.current = { notebook: PROTECTED_SEGMENT, place: 'notes', note: ref.id }
+      return setUnlockOpen(true)
+    }
+    if (ref.notebook && ref.notebook !== PROTECTED_SEGMENT && !shared.spaces.some((v) => v.id === ref.notebook && v.meta))
+      return void toast(t('route.missingNotebook'))
+    sendDraft()
+    // Set before switching: the effect that opens a pending note runs once that notebook's notes are in.
+    pendingNote.current = { notebook: ref.notebook, id: ref.id }
+    pickNotebook(ref.notebook)
+  }
+  const openLinkRef = useRef(openLink)
+  openLinkRef.current = openLink
+  const linking = useMemo<NoteLinking>(() => {
+    const space = (id: string) => shared.spaces.find((v) => v.id === id)
+    const find = (ref: NoteRef): Note | null => {
+      const n =
+        ref.notebook === null
+          ? own.byId.get(ref.id)
+          : ref.notebook === PROTECTED_SEGMENT
+            ? prot.isOpen
+              ? prot.store.byId.get(ref.id)
+              : undefined
+            : space(ref.notebook)?.snapshot?.notes.get(ref.id)
+      return n && isNote(n) ? n : null
+    }
+    const known = (nb: string | null): boolean | 'no' => {
+      if (nb === null) return !own.loading && !own.decrypting
+      if (nb === PROTECTED_SEGMENT) return prot.isOpen && !prot.store.loading && !prot.store.decrypting
+      const v = space(nb)
+      if (!v) return spacesKnown ? 'no' : false
+      if (!v.meta) return 'no'
+      return !!v.snapshot && !v.snapshot.loading && !v.snapshot.decrypting
+    }
+    return {
+      find,
+      state: (ref) => {
+        const k = known(ref.notebook)
+        if (k === false) return 'unknown'
+        if (k === 'no') return 'gone'
+        const n = find(ref)
+        return !n ? 'gone' : n.trashedAt ? 'trash' : 'ok'
+      },
+      open: (ref) => openLinkRef.current(ref),
+    }
+  }, [own.byId, own.loading, own.decrypting, prot.isOpen, prot.store.byId, prot.store.loading, prot.store.decrypting, shared.spaces, spacesKnown])
 
   // The search box says what it searches: the place, or the notebook you're in.
   const searchPlaceholder = activeName
@@ -1679,6 +1750,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
   return (
     <AttachmentsContext.Provider value={attachmentsState}>
+    <NoteLinksContext.Provider value={linking}>
     <IdentityContext.Provider value={identity}>
     <FileShareContext.Provider value={canShareFiles ? shareFileByLink : null}>
     <SpaceBoardContext.Provider value={spaceBoard}>
@@ -2335,6 +2407,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     </SpaceBoardContext.Provider>
     </FileShareContext.Provider>
     </IdentityContext.Provider>
+    </NoteLinksContext.Provider>
     </AttachmentsContext.Provider>
   )
 }

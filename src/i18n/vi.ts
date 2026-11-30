@@ -1101,4 +1101,6 @@ export const vi: Record<MessageKey, string> = {
   'vh.moveOne': "Ghi chú này có một phiên bản cũ. Di chuyển ghi chú sẽ xóa phiên bản đó, và Hoàn tác không khôi phục được.",
   'vh.moveMany': "Di chuyển sẽ xóa {n} phiên bản cũ của ghi chú, và Hoàn tác không khôi phục được.",
   'vh.moveConfirm': "Di chuyển",
+  'links.inTrash': "(trong thùng rác)",
+  'links.gone': "(không còn nữa)",
 }

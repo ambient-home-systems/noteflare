@@ -234,6 +234,17 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+/* A link to a note in the trash or gone: muted (4.5:1 on every note tint), with its state in words. */
+.md a.note-link[data-state='trash'],
+.md a.note-link[data-state='gone'] {
+  color: var(--muted-foreground);
+  text-decoration-style: dashed;
+}
+.md .note-link-state {
+  font-size: 0.85em;
+  text-decoration: none;
+  display: inline-block;
+}
 .md ul,
 .md ol {
   padding-left: 1.25em;
