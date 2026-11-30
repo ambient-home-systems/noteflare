@@ -1,6 +1,6 @@
 # Feature plan
 
-Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Sections 9–19 were added on 2026-11-30: [version history](#9-version-history), [links between notes](#10-links-between-notes), [Outline](#11-outline), [find and replace](#12-find-and-replace) and the [quick switcher](#13-quick-switcher) are built (2026-11-30), 14–19 are **open**; see [The next batch](#the-next-batch). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
+Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Sections 9–19 were added on 2026-11-30: [version history](#9-version-history), [links between notes](#10-links-between-notes), [Outline](#11-outline), [find and replace](#12-find-and-replace), the [quick switcher](#13-quick-switcher) and [sort and filter](#14-sort-and-filter) are built (2026-11-30), 15–19 are **open**; see [The next batch](#the-next-batch). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
 
 | # | Feature | Size | Status |
 | --- | --- | --- | --- |
@@ -18,7 +18,7 @@ Status: **everything planned in sections 0–7 is built** (2026-11-24); [push re
 | 11 | [Outline](#11-outline) | S | Done |
 | 12 | [Find and replace in a note](#12-find-and-replace) | S | Done |
 | 13 | [Quick switcher](#13-quick-switcher) | S | Done |
-| 14 | [Sort and filter](#14-sort-and-filter) | S | **Open** |
+| 14 | [Sort and filter](#14-sort-and-filter) | S | Done |
 | 15 | [Diagrams and math](#15-diagrams-and-math) | S–M | **Open** |
 | 16 | [Templates](#16-templates) | S–M | **Open** |
 | 17 | [Merge notes](#17-merge-notes) | S | **Open** |
@@ -794,7 +794,24 @@ The plan as written:
 
 ## 14. Sort and filter
 
-**Open (2026-11-30).** Size S.
+**Done (2026-11-30).** Size S.
+
+**What was built.** A **Sort** menu beside the layout switch on Notes (and its labels) and the Archive, and in Bookmarks' toolbar: **Your order** (the default), **Last edited**, **Date created**, **Title**, pinned notes first in each. The choice is kept on the device per place (`noteflare:sort`: Notes, Archive, Bookmarks; Your order isn't stored). Trash and Reminders keep their order. A **Filter** menu beside it on Notes, a label, Reminders, the Archive and the Trash: a color (or no color) in a submenu, **No label** (not offered on a label), **Has unticked checkboxes**, **Has attachments**. Filters on show as chips with × under the header, with **Clear filters** when there are two or more; they go in the address (`?color=sage&has=tasks,files&nolabel=1`) and combine with the folder, label and search. When only the filters hide notes, the board says "No notes match these filters", names them, and offers **Clear filters**. In a sort other than Your order, a drop onto a card or Alt+↑/↓ shows a toast saying the notes are sorted, with **Use Your order**; dragging onto a folder still works. New: `src/lib/sortNotes.ts` (the comparator, the times it uses, the choice per place), `src/lib/noteFilters.ts` (the tests and their address), `src/components/SortFilterMenus.tsx` (the two menus and the chips). Changed: `packages/client/src/crypto.ts` (`editedAt`, `textEdited`), `packages/client/src/merge.ts` (the later `editedAt`), `packages/client/src/client.ts` (the SDK sets it on `update` and `save`), `src/lib/sync/engine.ts` (sets it in `upsert`; `firstScreenOrder` takes Notes' sort), `src/lib/router.ts` (filters), `src/lib/switcher.ts` (recent by `editedAt`), `src/components/ui/dropdown-menu.tsx` (radio and checkbox items), `Notebook.tsx`, `Bookmarks.tsx`, i18n. No server change. Tests: `tests/sortNotes.test.ts`, `tests/noteFilters.test.ts`, and additions to the merge, sync and SDK tests.
+
+**How it differs from the plan** (decided while building it):
+
+1. **`editedAt` moves with the title, text or labels**, as planned; a checkbox is text. The engine sets it in `upsert` against its own copy, so an editor's older copy, a pin or a drag never moves it back. A new note has none until its first edit, and is sorted by its server time until then.
+2. **Fallback times.** Last edited uses `editedAt`, else an imported note's original edit date, else the server's `updatedAt`. Date created uses an imported note's original date too.
+3. **Filters apply wherever cards are listed**: Notes, a label, Reminders, Archive and Trash, not only the places with a Sort menu. Bookmarks keep their own filters (All, Unread, Archived, a tag, a site) and get Sort only.
+4. **Filters stay when you change place**, as a folder does, and show as chips wherever they apply. Inside Protected they aren't written to the address, like its search, label and folder.
+5. **Dragging in another sort** still starts, for dropping onto a folder; dropping onto a card shows the hint instead of a drop target that does nothing.
+6. **Title** sorts by the title, a bookmark without one by its link, untitled notes last by their first line without its Markdown marks (`#`, `-`, `- [ ]`). The collator follows the app's language.
+7. **The first screen.** Last edited uses the server's `updatedAt` before decrypting (the closest it has), Date created its `createdAt`; with Title the board shows the skeleton until every note is decrypted, as planned.
+8. **The quick switcher's** "most recently edited first" uses the same time, without pinned first.
+
+**Left for later:** filters for "has a reminder" and for folders inside the menu, and sort and filter on Images and files.
+
+The plan as written:
 
 **What EdgeEver does.** Its list sorts by updated, created or title, pinned notes first, with the choice kept per device, and has All, Pinned, Tagged and Untagged chips. One of its bugs is worth avoiding: the list and its cache sorted by different rules, so a note jumped after a save.
 
