@@ -1,6 +1,6 @@
 # Feature plan
 
-Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Sections 9–19 were added on 2026-11-30: [version history](#9-version-history), [links between notes](#10-links-between-notes), [Outline](#11-outline) and [find and replace](#12-find-and-replace) are built (2026-11-30), 13–19 are **open**; see [The next batch](#the-next-batch). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
+Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Sections 9–19 were added on 2026-11-30: [version history](#9-version-history), [links between notes](#10-links-between-notes), [Outline](#11-outline), [find and replace](#12-find-and-replace) and the [quick switcher](#13-quick-switcher) are built (2026-11-30), 14–19 are **open**; see [The next batch](#the-next-batch). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
 
 | # | Feature | Size | Status |
 | --- | --- | --- | --- |
@@ -17,7 +17,7 @@ Status: **everything planned in sections 0–7 is built** (2026-11-24); [push re
 | 10 | [Links between notes, and backlinks](#10-links-between-notes) | S–M | Done |
 | 11 | [Outline](#11-outline) | S | Done |
 | 12 | [Find and replace in a note](#12-find-and-replace) | S | Done |
-| 13 | [Quick switcher](#13-quick-switcher) | S | **Open** |
+| 13 | [Quick switcher](#13-quick-switcher) | S | Done |
 | 14 | [Sort and filter](#14-sort-and-filter) | S | **Open** |
 | 15 | [Diagrams and math](#15-diagrams-and-math) | S–M | **Open** |
 | 16 | [Templates](#16-templates) | S–M | **Open** |
@@ -748,7 +748,25 @@ The plan as written:
 
 ## 13. Quick switcher
 
-**Open (2026-11-30).** Size S.
+**Done (2026-11-30).** Size S.
+
+**What was built.** **Ctrl/⌘+K** opens a box near the top of the page (at the top on phones). Empty, it lists the notes opened last on this device. As you type: notes and bookmarks (name, a line of text, notebook and folder, Archived when it is), then folders, labels, notebooks, places (Notes, Bookmarks, Images and files, Reminders, Archive, Trash, and each Settings tab) and commands (New note, New checklist, New bookmark, Sync now, Lock now, Light or Dark theme, Keyboard shortcuts). ↑ ↓ move, Enter goes, Ctrl/⌘+Enter (or Ctrl/⌘-click) opens in a new tab, Esc or a second Ctrl/⌘+K closes it. The search box shows `Ctrl K` (`⌘K`) beside `/` from 768px up, and `?` lists it. New: `src/lib/switcher.ts` (ranking, recent notes, commands by role), `src/components/QuickSwitcher.tsx` (loaded when first opened, about 6 KB). Changed: `Notebook.tsx` (the key, recording opened notes, the notebooks to look in, carrying out a pick), `ShortcutsDialog.tsx`, i18n. No server change. Tests: `tests/switcher.test.ts`.
+
+**How it differs from the plan** (decided while building it):
+
+1. **Notebooks first, then rank.** Within each notebook, titles that start with what's typed, then titles that hold every word, then notes whose text, labels or folder do (search's haystack), the most recently edited first in each. The open notebook's come before the others', as planned, even when another notebook has a better title match.
+2. **A note's name is what its card shows**: its title, else its first line, else a bookmark's site. An untitled note is found by its first line.
+3. **The line of text** is the first that holds a word typed when the note was found by its text, else its first line that isn't its name. A note found by its text opens with what was typed in its find bar (section 12), as from a board search; only in the open notebook.
+4. **The recent list keeps the notebook too** (`{ notebook, id }`, both random): opening a recent note in another notebook needs it. At most 20 are kept, 10 shown, under `noteflare:recent`, read only when well formed. **Protected's are kept in memory only** and forgotten when it locks, so nothing on the device says a Protected note was opened. Before any note was opened here, an empty box lists the open notebook's newest edits, under **Edited recently** rather than **Opened recently**.
+5. **Commands follow your role** as planned: a viewer is offered no New note, New checklist or New bookmark. A new note starts where you are (folder, label, Archive), as **Take a note…** does; from a place that lists no notes it opens in Notes.
+6. **Choosing anything closes an open note first**, keeping what was typed; a note or bookmark in another notebook opens once that notebook's notes are in, as a link does. A folder or label in another notebook is shown once that notebook is.
+7. **Ctrl/⌘+K inside a note**: in its text it stays Link; in the title, on the find bar or anywhere else in the open note it opens the switcher. Other dialogs and menus keep the key.
+8. **Ctrl/⌘+Enter on a bookmark** opens its link, since a bookmark has no address in the app of its own.
+9. **At most 50 notes and bookmarks**, and 8 each of folders, labels, notebooks, places and commands.
+
+**Left for later:** a way in without a keyboard (phones), commands to move or label the open note, and the switcher's own ranking of recent picks.
+
+The plan as written:
 
 **What EdgeEver does.** One shortcut opens a box that lists recently updated notes when empty and up to 50 results as you type.
 
