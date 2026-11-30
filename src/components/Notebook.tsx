@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { Archive, ArchiveRestore, Bell, BookCopy, Circle, CircleCheck, Combine, Download, FileInput, FileUp, FolderTree, FunnelX, FolderUp, ImagePlus, Keyboard, LayoutGrid, LayoutTemplate, Lock, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Plus, RefreshCw, Rows3, Search, SearchX, Settings, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -16,10 +16,10 @@ import { dateLocale, useI18n } from '@/i18n'
 import { useTheme } from '@/hooks/useTheme'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { isStandalone, useInstallPrompt } from '@/lib/pwa'
-import { cardName, NoteCard, type ReorderHandlers } from './NoteCard'
+import { cardName, NOTE_DRAG_TYPE, NoteCard, type ReorderHandlers } from './NoteCard'
 import { Masonry } from './Masonry'
 import { cardProps, MAX_REVEAL, stableHandlers, type BoardState, type CardHandlers } from '@/lib/cardProps'
-import { neighbourId, reorderPosition } from '@/lib/reorder'
+import { neighbourId, reorderChanges } from '@/lib/reorder'
 import { NoteEditor } from './NoteEditor'
 import { EditorBoundary } from './EditorBoundary'
 import { LabelMenu } from './LabelMenu'
@@ -1182,8 +1182,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
   /** Bookmarks in your own order: a new position between its new neighbours in the list as shown. */
   const reorderBookmark = (id: string, targetId: string) => {
-    const position = reorderPosition(bookmarksShown, id, targetId)
-    if (position !== null) transition(() => update(id, { position }, { immediate: true }))
+    const changes = reorderChanges(bookmarksShown, id, targetId)
+    if (changes) transition(() => changes.forEach((c) => update(c.id, { position: c.position }, { immediate: true })))
   }
 
   // Drag-and-drop reordering. A drop onto a card in the other section also pins or unpins.
@@ -1194,10 +1194,14 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     (id: string, targetId: string) => {
       const { pinned, others } = sectionsRef.current
       const toPinned = pinned.some((n) => n.id === targetId)
-      const position = reorderPosition(toPinned ? pinned : others, id, targetId)
-      if (position === null) return
+      const changes = reorderChanges(toPinned ? pinned : others, id, targetId)
+      if (!changes) return
       const wasPinned = pinned.some((n) => n.id === id)
-      transition(() => update(id, wasPinned === toPinned ? { position } : { position, pinned: toPinned }, { immediate: true }))
+      transition(() => {
+        for (const { id: changed, position } of changes) {
+          update(changed, changed === id && wasPinned !== toPinned ? { position, pinned: toPinned } : { position }, { immediate: true })
+        }
+      })
     },
     [update],
   )
@@ -1261,6 +1265,22 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     [],
   )
   const boardReorder = !canReorder ? undefined : sort === 'manual' ? reorder : sortedReorder
+  // A drop between cards (in a gap, or just past a short card's edge) goes to the card that's
+  // highlighted, so letting go does what the highlight shows instead of nothing.
+  const overRef = useRef(overId)
+  overRef.current = overId
+  const boardDrop = boardReorder && {
+    onDragOver: (e: DragEvent) => {
+      if (e.defaultPrevented || !dragRef.current || !overRef.current || !e.dataTransfer.types.includes(NOTE_DRAG_TYPE)) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'move'
+    },
+    onDrop: (e: DragEvent) => {
+      if (e.defaultPrevented || !dragRef.current || !overRef.current || !e.dataTransfer.types.includes(NOTE_DRAG_TYPE)) return
+      e.preventDefault()
+      boardReorder.onDrop(overRef.current)
+    },
+  }
 
   // Cards are memoized and there may be hundreds: their handlers keep one identity for good,
   // so an edit to one note (a new `store.byId` per keystroke) re-renders only that note's card.
@@ -2567,7 +2587,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           />
         ) : (
           // "Skip to notes" lands here, so the next Tab is the first card.
-          <div id="board" tabIndex={-1} className="outline-none">
+          <div id="board" tabIndex={-1} className="outline-none" {...boardDrop}>
             {layout === 'grid' && pinned.length > 0 && pinned.length <= MERGE_PINNED ? (
               // A short pinned row doesn't take a row of its own: one masonry, the labels inside it.
               <section className="mb-8" aria-label={`${t('nb.pinned')}, ${t('nb.others')}`}>
