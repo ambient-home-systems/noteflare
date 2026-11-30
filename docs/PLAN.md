@@ -1,6 +1,6 @@
 # Feature plan
 
-Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Sections 9–19 were added on 2026-11-30: [version history](#9-version-history), [links between notes](#10-links-between-notes), [Outline](#11-outline), [find and replace](#12-find-and-replace), the [quick switcher](#13-quick-switcher), [sort and filter](#14-sort-and-filter) and [diagrams and math](#15-diagrams-and-math) are built (2026-11-30), 16–19 are **open**; see [The next batch](#the-next-batch). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
+Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Sections 9–19 were added on 2026-11-30: [version history](#9-version-history), [links between notes](#10-links-between-notes), [Outline](#11-outline), [find and replace](#12-find-and-replace), the [quick switcher](#13-quick-switcher), [sort and filter](#14-sort-and-filter), [diagrams and math](#15-diagrams-and-math) and [templates](#16-templates) are built (2026-11-30), 17–19 are **open**; see [The next batch](#the-next-batch). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
 
 | # | Feature | Size | Status |
 | --- | --- | --- | --- |
@@ -20,7 +20,7 @@ Status: **everything planned in sections 0–7 is built** (2026-11-24); [push re
 | 13 | [Quick switcher](#13-quick-switcher) | S | Done |
 | 14 | [Sort and filter](#14-sort-and-filter) | S | Done |
 | 15 | [Diagrams and math](#15-diagrams-and-math) | S–M | Done |
-| 16 | [Templates](#16-templates) | S–M | **Open** |
+| 16 | [Templates](#16-templates) | S–M | Done |
 | 17 | [Merge notes](#17-merge-notes) | S | **Open** |
 | 18 | [Print, PDF and single-note export](#18-print-pdf-and-single-note-export) | S–M | **Open** |
 | 19 | [Share link additions](#19-share-link-additions) | S each, pictures M | **Open** |
@@ -896,7 +896,25 @@ The plan as written:
 
 ## 16. Templates
 
-**Open (2026-11-30).** Size S–M.
+**Done (2026-11-30).** Size S–M.
+
+**What was built.** **Save as template** in a note's More menu (after Copy) saves its title, text, color and labels as a template in the notebook it's in. A new, empty note offers the notebook's templates as chips under its text (four at most) and **All templates…**; choosing one fills in the title, text, color and labels (added to any the note already has, as from a label's board), keeps the note's folder and place, and puts the caret where `{{cursor}}` was. The chips go once anything is typed. **Templates** (a dialog, from **All templates…**, an icon on the "Take a note…" bar, or **Templates** in the quick switcher) lists the notebook's templates by name with **Use**, and Edit, Rename and Delete under ⋯, then **Starters** (meeting notes, weekly review, shopping list, packing list, recipe, journal, in six languages) with **Add**. **Use** there makes the note and saves it at once, where you are (in Notes from places that list no notes). A template opens in the editor like a note, with a banner saying what it is and what the placeholders do; it has only its color, labels and Move to trash (no pin, archive, reminder, folder, move, share, link or history). In the trash it's a card marked **Template**, restored or deleted like a note. `{{date}}`, `{{time}}` and `{{weekday}}` are filled in by the device's clock in the app's language, in the title too. The demo has a template. New: `src/lib/templates.ts` (placeholders, a note from a template and back, the list and names, starters), `src/components/TemplatesDialog.tsx` (loaded when first opened). Changed: `src/lib/kinds.ts` (`template`), `src/lib/noteActions.ts` (a template's actions, Save as template), `NoteActions.tsx`, `NoteEditor.tsx` (the chips, the banner, the caret), `NoteCard.tsx` (the mark in the trash), `Notebook.tsx` (the list, the dialog, Use, the trash), `src/lib/switcher.ts`, `QuickSwitcher.tsx`, `src/lib/exportNotes.ts`, `BackupDialog.tsx`, `src/lib/importMarkdown.ts`, `src/lib/sync/engine.ts` (import keeps templates apart from notes), the demo's notes, i18n. No server change. Tests: `tests/templates.test.ts` (placeholders, a note from a template, the kind left out, starters in every language, actions, export and import), and additions to the sync and switcher tests.
+
+**How it differs from the plan** (decided while building it):
+
+1. **Choosing a chip fills the note that's open**; **Use** in the dialog makes a new one and saves it straight away (an untouched note made from a template is kept, as a copy would be). An empty note open when **Use** is chosen is dropped, as on any switch.
+2. **A template's labels are added to the note's**, not put in their place, so a note started on a label's board keeps that label. Its color replaces the note's only when it has one.
+3. **The note keeps its title when it has one** (from a search); otherwise it takes the template's, placeholders filled in.
+4. **A second `{{cursor}}` is dropped**; placeholders may have spaces inside the braces (`{{ date }}`), and anything else in braces is left as written. `{{date}}` is the long date (`November 30, 2026`), `{{time}}` the short time.
+5. **Names leave placeholders out**: "Journal — {{date}}" is listed as "Journal". A starter already among your templates by name shows a tick instead of **Add**.
+6. **A viewer** gets no chips and no Save as template; the dialog offers them **Copy to my templates** only (into their own notes' templates). The Templates command isn't offered to them in the quick switcher.
+7. **Import keeps templates apart from notes**: a template with a note's text is not a duplicate of it, and a second import of the same export adds neither. Links between imported notes never point at a template.
+8. **Markdown export** puts templates in `Templates/` and never writes a folder for them; their front matter has `kind: template` and no pin, place or reminder. Import reads `kind: template` and leaves the `Templates` folder out of the labels.
+9. **Phones** reach templates from a new note's chips and **All templates…** (the "Take a note…" bar is for wide screens).
+
+**Left for later:** a template per folder (new notes there start from it), placeholders for the notebook or a counter, templates in the share sheet and the SDK, sorting templates by use.
+
+The plan as written:
 
 **What EdgeEver does.** "Save as template" on a note, a few seeded templates (meeting, weekly review, reading, OKR) and a gallery of more. Using one makes a new note. There are no placeholders.
 
