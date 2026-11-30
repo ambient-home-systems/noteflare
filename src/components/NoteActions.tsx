@@ -1,6 +1,6 @@
 import { useContext, useRef, useState, type ReactNode } from 'react'
 import { useCardTabIndex } from '@/lib/cardFocus'
-import { Archive, ArchiveRestore, Bell, BellPlus, BookCopy, Palette, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, History, LayoutTemplate, Link2, Lock, Pin, PinOff, RotateCcw, Search, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, BellPlus, BookCopy, Palette, Check, ChevronLeft, ChevronRight, ClipboardCopy, Copy, Download, Ellipsis, FileCode2, FileText, History, LayoutTemplate, Printer, Link2, Lock, Pin, PinOff, RotateCcw, Search, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip } from '@/components/ui/tooltip'
@@ -55,7 +55,12 @@ interface Props {
   onFind?: () => void
   /** The editor: Save as template (docs/PLAN.md section 16); absent where templates can't be made. */
   onSaveTemplate?: () => void
+  /** The editor: print, download or copy the note (docs/PLAN.md section 18). */
+  onExport?: (kind: ExportKind) => void
 }
+
+/** What Print and export offers. */
+export type ExportKind = 'print' | 'markdown' | 'web' | 'copyMarkdown' | 'copyHtml'
 
 function Act({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
   const tabIndex = useCardTabIndex()
@@ -87,7 +92,7 @@ export function PinButton({ note, onChange }: Pick<Props, 'note' | 'onChange'>) 
   )
 }
 
-export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant = 'card', onInsertTable, categories, onCreateCategory, onCopyText, saved, onFind, onSaveTemplate }: Props) {
+export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant = 'card', onInsertTable, categories, onCreateCategory, onCopyText, saved, onFind, onSaveTemplate, onExport }: Props) {
   const { t } = useI18n()
   const [sharing, setSharing] = useState(false)
   const [history, setHistory] = useState(false)
@@ -171,6 +176,7 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
           onHistory={hasHistory ? () => setHistory(true) : undefined}
           onFind={onFind}
           onSaveTemplate={isNote(note) ? onSaveTemplate : undefined}
+          onExport={isNote(note) ? onExport : undefined}
         />
         {share}
         {revisions && hasHistory && (
@@ -375,7 +381,10 @@ function EditorMore({
   onHistory,
   onFind,
   onSaveTemplate,
+  onExport,
 }: Omit<SecondaryProps, 'readOnly'> & {
+  /** Print, Download and Copy as. */
+  onExport?: (kind: ExportKind) => void
   /** Opens Find in note. */
   onFind?: () => void
   /** Save as template; absent for a template, a viewer, or where there are none. */
@@ -392,7 +401,7 @@ function EditorMore({
   const { t } = useI18n()
   const move = useNoteMove()
   const [open, setOpen] = useState(false)
-  const [panel, setPanel] = useState<'main' | 'folder' | 'remind' | 'move' | 'table'>('main')
+  const [panel, setPanel] = useState<'main' | 'folder' | 'remind' | 'move' | 'table' | 'export'>('main')
   // A table goes in once the menu has closed and let go of focus, so the cursor lands in it.
   const pendingTable = useRef<{ cols: number; rows: number } | null>(null)
   // Find likewise, so focus lands in the find field and not back on More.
@@ -411,6 +420,7 @@ function EditorMore({
     find: !!onFind,
     template: isTemplate(note),
     saveTemplate: !!onSaveTemplate,
+    export: !!onExport,
   })
   const has = (a: Parameters<typeof actions.includes>[0]) => actions.includes(a)
   const back = (
@@ -496,6 +506,28 @@ function EditorMore({
               onCreate={onCreateCategory}
             />
           </>
+        ) : panel === 'export' && onExport ? (
+          <>
+            {back}
+            <DropdownMenuItem onSelect={() => onExport('print')}>
+              <Printer /> <span className="flex-1">{t('exp.print')}</span>
+              <span className="text-xs text-muted-foreground max-sm:hidden">{isMac ? '⌘P' : 'Ctrl+P'}</span>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => onExport('markdown')}>
+              <FileText /> {t('exp.markdown')}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onExport('web')}>
+              <FileCode2 /> {t('exp.web')}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => onExport('copyMarkdown')}>
+              <ClipboardCopy /> {t('exp.copyMarkdown')}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onExport('copyHtml')}>
+              <ClipboardCopy /> {t('exp.copyHtml')}
+            </DropdownMenuItem>
+          </>
         ) : panel === 'remind' ? (
           <>
             {back}
@@ -540,6 +572,12 @@ function EditorMore({
             {has('copy') && (
               <DropdownMenuItem onSelect={onCopy}>
                 <Copy /> {readOnly ? t('sp.copyToMine') : t('act.copy')}
+              </DropdownMenuItem>
+            )}
+            {has('export') && onExport && (
+              <DropdownMenuItem onSelect={go('export')}>
+                <Download /> <span className="flex-1">{t('exp.menu')}</span>
+                <ChevronRight className="text-muted-foreground" />
               </DropdownMenuItem>
             )}
             {has('saveTemplate') && onSaveTemplate && (

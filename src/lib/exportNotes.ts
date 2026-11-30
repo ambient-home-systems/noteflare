@@ -40,13 +40,14 @@ export function toMarkdownFile(n: Note, category: string[] = []): string {
   return lines.join('\n')
 }
 
-const firstLine = (s: string) =>
+export const firstLine = (s: string) =>
   s
     .split('\n')
     .find((l) => l.trim())
     ?.replace(/^[#>\-*\s[\]x]+/, '')
     .slice(0, 60) ?? ''
-const safeName = (s: string) =>
+/** A note's title (or first line) as a file name: no path parts, no leading dots. */
+export const safeName = (s: string) =>
   s
     .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-')
     .replace(/\s+/g, ' ')

@@ -3,7 +3,7 @@
  * ⋯ menu all ask here which actions show, and in what order. The components draw them; this says
  * when each applies (read-only notebooks, the trash, Protected, the demo, bookmarks).
  */
-export type NoteActionId = 'category' | 'remind' | 'move' | 'share' | 'copy' | 'copyLink' | 'pin' | 'archive' | 'trash' | 'restore' | 'deleteForever' | 'color' | 'history' | 'find' | 'saveTemplate'
+export type NoteActionId = 'category' | 'remind' | 'move' | 'share' | 'copy' | 'copyLink' | 'pin' | 'archive' | 'trash' | 'restore' | 'deleteForever' | 'color' | 'history' | 'find' | 'saveTemplate' | 'export'
 
 export interface ActionContext {
   /** In the trash: only Restore and Delete forever. */
@@ -26,6 +26,8 @@ export interface ActionContext {
   template?: boolean
   /** The editor's More menu only: Save as template is offered (a note, where templates can be made). */
   saveTemplate?: boolean
+  /** The editor's More menu only: Print, Download and Copy as (docs/PLAN.md section 18); viewers too, as they can read. */
+  export?: boolean
 }
 
 /** Every action that applies, in menu order (the most used first, Move to trash last). */
@@ -49,6 +51,7 @@ export function editorMoreActions(ctx: ActionContext): NoteActionId[] {
   const out = noteActions(ctx).filter((a) => a !== 'color')
   if (ctx.history && !ctx.trashed && !ctx.template) out.splice(out.indexOf('archive') + 1, 0, 'history')
   if (ctx.saveTemplate && !ctx.trashed && !ctx.template && !ctx.readOnly) out.splice(out.indexOf('copy') + 1, 0, 'saveTemplate')
+  if (ctx.export && !ctx.trashed && !ctx.template) out.splice(out.indexOf('copy') + 1, 0, 'export')
   if (ctx.find && !ctx.trashed) out.unshift('find')
   return out
 }

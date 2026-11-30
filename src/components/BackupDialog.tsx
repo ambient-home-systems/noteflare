@@ -12,7 +12,6 @@ import {
   downloadFile,
   exportStamp,
   InvalidBackupError,
-  markdownEntries,
   parseBackup,
   type BackupFile,
 } from '@/lib/exportNotes'
@@ -20,9 +19,7 @@ import type { ParsedNote } from '@/lib/importMarkdown'
 import { localRow, toPayload } from '@/lib/noteModel'
 import type { ImportResult, Note } from '@/lib/notes'
 import { localStore } from '@/lib/sync/localStore'
-import { makeZip, type ZipEntry } from '@/lib/zip'
-import { attachmentExportName, attachmentRefs, loadAttachment } from '@/lib/attachments'
-import { storedSize } from '@/lib/files'
+import { markdownZip } from '@/lib/exportNote'
 import { api } from '@/lib/api'
 import { buildCategories, categoryPath, isNote } from '@/lib/categories'
 import { isTemplate } from '@/lib/kinds'
@@ -117,30 +114,12 @@ export function BackupDialog({ open, onOpenChange, dek, items, onImport, protect
       if (!live.length) return void toast(t('bk.empty'))
       // Attached files are decrypted into the archive next to the notes that use them. The archive is
       // built in memory, so very large files stay out of it: they can be downloaded from their notes.
-      const images: ZipEntry[] = []
-      const names = new Map<string, string>()
-      let missing = 0
-      let leftOut = 0
-      let total = 0
-      const refs = new Map(live.flatMap((n) => attachmentRefs(n.body)).map((r) => [r.id, r]))
-      for (const ref of refs.values()) {
-        try {
-          if (ref.v2) {
-            const size = await storedSize(ref.id)
-            if (size > EXPORT_MAX_FILE || total + size > EXPORT_MAX_TOTAL) {
-              leftOut++
-              continue
-            }
-          }
-          const image = await loadAttachment(dek, ref)
-          names.set(ref.id, attachmentExportName(ref.id, image))
-          images.push({ name: `NoteFlare/attachments/${names.get(ref.id)}`, data: image.bytes })
-          total += image.bytes.length
-        } catch {
-          missing++
-        }
-      }
-      const zip = makeZip([...markdownEntries(live, 'NoteFlare', names, (n) => categoryPath(n.category, categories)), ...images])
+      const { zip, missing, leftOut } = await markdownZip(live, dek, {
+        root: 'NoteFlare',
+        folderOf: (n) => categoryPath(n.category, categories),
+        maxFile: EXPORT_MAX_FILE,
+        maxTotal: EXPORT_MAX_TOTAL,
+      })
       downloadFile(`noteflare-${exportStamp()}.zip`, zip, 'application/zip')
       const notes = [missing && t('bk.imagesMissing', { n: missing }), leftOut && t('bk.filesLeftOut', { n: leftOut })].filter(Boolean).join(' · ')
       toast.success(t('bk.exported', { n: live.filter(isNote).length }), { description: notes || undefined })

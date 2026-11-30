@@ -11,7 +11,7 @@ import 'katex/dist/katex.min.css'
  * `trust: false` refuses \href, \url, \includegraphics and the HTML-making commands, so a formula
  * can link nowhere and load nothing; `maxExpand` and `maxSize` bound what a formula can cost.
  */
-export function renderMath(tex: string, display: boolean): string {
+export function renderMath(tex: string, display: boolean, output: 'htmlAndMathml' | 'mathml' = 'htmlAndMathml'): string {
   return katex.renderToString(tex, {
     displayMode: display,
     throwOnError: true,
@@ -19,6 +19,7 @@ export function renderMath(tex: string, display: boolean): string {
     strict: 'ignore',
     maxExpand: 500,
     maxSize: 40,
-    output: 'htmlAndMathml',
+    // MathML alone needs no styles or fonts: a downloaded web page draws it with the browser's own.
+    output,
   })
 }

@@ -817,3 +817,51 @@ textarea,
   background-color: var(--find-current);
   color: var(--find-ink);
 }
+
+/* Printing a note (src/lib/printNote.ts): only its own copy at the end of the page, on white paper. */
+#nf-print {
+  display: none;
+}
+@media print {
+  @page {
+    margin: 16mm 14mm;
+  }
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+    /* A dialog's scroll lock would clip the printout to one page. */
+    overflow: visible !important;
+    height: auto !important;
+  }
+  body > :not(#nf-print) {
+    display: none !important;
+  }
+  #nf-print {
+    display: block !important;
+  }
+  /* A link prints with its address after it. */
+  #nf-print a[href^='http']::after,
+  #nf-print a[href^='mailto:']::after {
+    content: ' (' attr(href) ')';
+    font-size: 0.85em;
+    color: #57534e;
+    overflow-wrap: anywhere;
+  }
+  #nf-print pre,
+  #nf-print img,
+  #nf-print figure,
+  #nf-print tr,
+  #nf-print li {
+    break-inside: avoid;
+  }
+  #nf-print h1,
+  #nf-print h2,
+  #nf-print h3,
+  #nf-print h4 {
+    break-after: avoid;
+  }
+  #nf-print input[type='checkbox'] {
+    accent-color: #000;
+  }
+}
