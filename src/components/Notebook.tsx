@@ -61,7 +61,7 @@ import { onLaunch, type LaunchAction } from '@/lib/launch'
 import { ImportDropzone, type ImportHandle } from './ImportDropzone'
 import { ImageLibrary } from './ImageLibrary'
 import { scanLibrary } from '@/lib/library'
-import { countByCategory, deleteCategoryChanges, moveCategory, newCategory, reorderCategories, scopeFilter, validScope, type Scope } from '@/lib/categories'
+import { buildCategories, countByCategory, deleteCategoryChanges, moveCategory, newCategory, reorderCategories, scopeFilter, validScope, type Scope } from '@/lib/categories'
 import { CategorySidebar } from './CategoryNav'
 import { CategoryDialog, type CategoryDialogMode, type CategoryValues } from './CategoryDialog'
 import { CategoryMenu } from './CategoryMenu'
@@ -70,6 +70,7 @@ import { Bookmarks } from './Bookmarks'
 import { hostOf, type BookmarkFilter } from '@/lib/bookmarks'
 import { BookmarkDialog, type BookmarkDialogMode } from './BookmarkDialog'
 const CaptureDialog = lazyDialog(() => import('./CaptureDialog').then((m) => m.CaptureDialog))
+const QuickSwitcher = lazyDialog(() => import('./QuickSwitcher').then((m) => m.QuickSwitcher))
 import { EmptyState } from './EmptyState'
 import { isBookmark, isCategory, isFiled, isNote } from '@/lib/kinds'
 import { copyBookmarkFiles, hasBookmarkFiles } from '@/lib/bookmarkSave'
@@ -80,6 +81,8 @@ import { newReminderToken } from '@/lib/crypto'
 import { NotifyPrompt } from './NotifyPrompt'
 import { OverdueReminders } from './OverdueReminders'
 import { matcher } from '@/lib/search'
+import { readRecent, rememberRecent, switcherCommands, withRecent, type CommandId, type RecentRef, type SwitcherBook, type SwitcherHit } from '@/lib/switcher'
+import { isMac } from '@/lib/platform'
 import { NoteLinksContext, noteHref, relinkMoved, type NoteLinking, type NoteRef } from '@/lib/noteLinks'
 import { historyMode, pageTitle, parseRoute, PROTECTED_SEGMENT, routePath, stripBase, type Route } from '@/lib/router'
 
@@ -96,6 +99,8 @@ const BASE = import.meta.env.BASE_URL
 const here = () => location.pathname + location.search
 
 const byPosition = (a: Note, b: Note) => b.position - a.position
+/** A note's name in the quick switcher: its title, else its first line, else a bookmark's site. */
+const switcherName = (n: Note) => cardName(n, '')
 /** Search results from other places: how many show before "Bookmarks (n) →" takes you there. */
 const GROUP_MAX = 8
 /** Up to this many pinned notes share one masonry with the others, instead of a row of their own. */
@@ -169,6 +174,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const [aboutOpen, setAboutOpen] = useState(false)
   const [aboutTab, setAboutTab] = useState<AboutTab>('updates')
   const [keysOpen, setKeysOpen] = useState(false)
+  const [switcherOpen, setSwitcherOpen] = useState(false)
   const [storageOpen, setStorageOpen] = useState(false)
   const [shareFile, setShareFile] = useState<ShareableFile | null>(null)
   const [linksOpen, setLinksOpen] = useState(false)
@@ -516,6 +522,25 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   })
+
+  /**
+   * Ctrl/⌘+K opens the quick switcher (docs/PLAN.md section 13) from anywhere but a note's text, where
+   * it is Link (the editor takes it first) and Esc leaves the text. Menus and other dialogs keep it; a
+   * second Ctrl/⌘+K closes the switcher.
+   */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.altKey || e.shiftKey || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'k') return
+      const el = e.target instanceof Element ? e.target : document.activeElement
+      if (el?.closest('[data-quick-switcher]')) return (e.preventDefault(), setSwitcherOpen(false))
+      if (el?.closest('[role=menu]')) return
+      if (el?.closest('[role=dialog], [role=alertdialog]') && !el.closest('[data-note-editor]')) return
+      e.preventDefault()
+      setSwitcherOpen(true)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   const { update, upsert, flush, discard, destroy, status } = store
   const saveState = !status.online || status.authExpired ? 'local' : status.syncing || status.pending ? 'saving' : 'idle'
@@ -1614,6 +1639,209 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     }
   }, [own.byId, own.loading, own.decrypting, prot.isOpen, prot.store.byId, prot.store.loading, prot.store.decrypting, shared.spaces, spacesKnown])
 
+  // ------------------------------------------------------------ the quick switcher (src/lib/switcher.ts)
+
+  /** Notes opened last: your own and shared notebooks' on this device, Protected's in memory until it locks. */
+  const [recent, setRecent] = useState<RecentRef[]>(readRecent)
+  const [protectedRecent, setProtectedRecent] = useState<RecentRef[]>([])
+  useEffect(() => {
+    if (!prot.isOpen) setProtectedRecent([])
+  }, [prot.isOpen])
+  useEffect(() => {
+    // A new note counts once it's saved; one closed empty never does.
+    if (!editing || !store.byId.has(editing.id)) return
+    const ref = { notebook: routeNotebook, id: editing.id }
+    if (inProtected) return setProtectedRecent((list) => withRecent(list, ref))
+    rememberRecent(ref)
+    setRecent(readRecent())
+  }, [editing?.id, !!editing && store.byId.has(editing.id)]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /**
+   * The notebooks it looks in, the open one first. Inside Protected, Protected alone; outside it,
+   * never Protected. Built only while the switcher is open.
+   */
+  const switcherBooks = useMemo<SwitcherBook[]>(() => {
+    if (!switcherOpen) return []
+    if (inProtected) return [{ id: PROTECTED_SEGMENT, name: t('pr.title'), items: prot.store.items, cats: prot.store.categories }]
+    const books: SwitcherBook[] = [{ id: null, name: t('sp.myNotes'), items: own.items, cats: own.categories }]
+    for (const v of shared.spaces) {
+      if (!v.meta || !v.snapshot) continue
+      const items = [...v.snapshot.notes.values()]
+      books.push({ id: v.id, name: spaceName(v), items, cats: v.id === activeSpace?.id ? store.categories : buildCategories(items) })
+    }
+    const open = books.findIndex((b) => b.id === routeNotebook)
+    if (open > 0) books.unshift(...books.splice(open, 1))
+    return books
+  }, [switcherOpen, inProtected, prot.store.items, prot.store.categories, own.items, own.categories, shared.spaces, activeSpace?.id, store.categories, routeNotebook, t])
+  const switcherNotebooks = useMemo(
+    () => [
+      { id: null, name: t('sp.myNotes') },
+      ...(protectedAvailable ? [{ id: PROTECTED_SEGMENT, name: t('pr.title') }] : []),
+      ...shared.spaces.filter((v) => v.meta).map((v) => ({ id: v.id, name: spaceName(v) })),
+    ],
+    [shared.spaces, protectedAvailable, t],
+  )
+  const switcherPlaces = useMemo(
+    () => [
+      { id: 'notes', name: t('nb.notes') },
+      { id: 'bookmarks', name: t('bm.view') },
+      ...(showLibrary ? [{ id: 'media', name: t('nb.images') }] : []),
+      { id: 'reminders', name: t('rem.view') },
+      { id: 'archive', name: t('nb.archive') },
+      { id: 'trash', name: t('nb.trash') },
+      ...(
+        [
+          ['general', 'menu.general'],
+          ['security', 'menu.security'],
+          ...(protectedAvailable && (admin || !peopleManaged) ? [['people', 'people.title'] as const] : []),
+          ['data', 'menu.data'],
+          ['advanced', 'menu.advanced'],
+        ] as const
+      ).map(([tab, label]) => ({ id: `settings:${tab}`, name: `${t('set.title')} › ${t(label)}` })),
+    ],
+    [showLibrary, admin, peopleManaged, protectedAvailable, t],
+  )
+  const darkNow = theme === 'dark' || (theme === 'system' && typeof document !== 'undefined' && document.documentElement.classList.contains('dark'))
+  const switcherCommandList = useMemo(() => {
+    const names: Record<CommandId, string> = {
+      newNote: t('nb.newNote'),
+      newChecklist: t('nb.newChecklist'),
+      newBookmark: t('bm.new'),
+      sync: t('save.syncNow'),
+      lock: t('nb.lockNow'),
+      theme: darkNow ? t('nb.lightTheme') : t('nb.darkTheme'),
+      shortcuts: t('kb.title'),
+    }
+    return switcherCommands(!readOnly).map((id) => ({ id, name: names[id] }))
+  }, [readOnly, darkNow, t])
+
+  /** Where a row goes, as an address in the app (Ctrl/⌘+Enter opens it in a new tab). */
+  const switcherHref = (hit: SwitcherHit): string | null => {
+    const app = (r: Route) => BASE.slice(0, -1) + routePath(r)
+    switch (hit.kind) {
+      case 'item':
+        return isBookmark(hit.item) ? (hit.item.bookmark?.url ?? null) : BASE.slice(0, -1) + noteHref({ notebook: hit.book.id, id: hit.item.id })
+      case 'folder':
+        return app({ notebook: hit.book.id, place: 'notes', category: hit.id })
+      case 'label':
+        return app({ notebook: hit.book.id, place: 'notes', label: hit.label })
+      case 'notebook':
+        return app({ notebook: hit.id, place: 'notes' })
+      case 'place':
+        return hit.id.startsWith('settings:')
+          ? app({ notebook: null, place: 'notes', settings: hit.id.slice(9) as SettingsSection })
+          : app({ notebook: routeNotebook, place: hit.id as Route['place'] })
+      case 'command':
+        return null
+    }
+  }
+
+  /** A folder or label in another notebook: shown once that notebook is (pickNotebook starts at its Notes). */
+  const pendingBoard = useRef<{ notebook: string | null; scope: Scope; view: View } | null>(null)
+  /** A bookmark in another notebook: opened once that notebook's items are in. */
+  const pendingBookmark = useRef<{ notebook: string | null; id: string } | null>(null)
+  useEffect(() => {
+    const want = pendingBoard.current
+    if (!want || want.notebook !== routeNotebook) return
+    pendingBoard.current = null
+    setScopeState(want.scope)
+    setView(want.view)
+  }, [routeNotebook])
+  useEffect(() => {
+    const want = pendingBookmark.current
+    if (!want || want.notebook !== routeNotebook || store.loading || store.decrypting) return
+    pendingBookmark.current = null
+    const b = store.byId.get(want.id)
+    if (b && isBookmark(b)) setBmDialog({ kind: 'edit', id: want.id })
+    else toast(t('route.missingNote'))
+  }, [routeNotebook, store.loading, store.decrypting, store.byId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** The open note closes (what was typed is kept) before the board shows something else. */
+  const leaveEditor = () => {
+    if (editing) closeEditor(editorDraft.current ?? editing)
+  }
+  /** Show a folder or a label, in this notebook or another. */
+  const showBoard = (notebook: string | null, scope: Scope, v: View) => {
+    if (notebook !== routeNotebook) {
+      sendDraft()
+      pendingBoard.current = { notebook, scope, view: v }
+      return pickNotebook(notebook)
+    }
+    leaveEditor()
+    setSelected(null)
+    transition(() => {
+      setScopeState(scope)
+      setView(v)
+    })
+    if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+  }
+
+  const pickSwitcher = (hit: SwitcherHit, { newTab, query: typed }: { newTab: boolean; query: string }) => {
+    const href = newTab ? switcherHref(hit) : null
+    if (href) {
+      setSwitcherOpen(false)
+      return void window.open(href, '_blank', 'noopener')
+    }
+    setSwitcherOpen(false)
+    switch (hit.kind) {
+      case 'item': {
+        const { item, book } = hit
+        if (isBookmark(item)) {
+          if (book.id === routeNotebook) return (leaveEditor(), setBmDialog({ kind: 'edit', id: item.id }))
+          sendDraft()
+          pendingBookmark.current = { notebook: book.id, id: item.id }
+          return pickNotebook(book.id)
+        }
+        // Found by its text: the note opens with what was typed in its find bar, as from a search.
+        if (book.id === routeNotebook && hit.byText && typed.trim()) findSeed.current = { id: item.id, query: typed.trim() }
+        return openLink({ notebook: book.id, id: item.id })
+      }
+      case 'folder':
+        return showBoard(hit.book.id, { kind: 'category', id: hit.id }, { kind: 'notes' })
+      case 'label':
+        return showBoard(hit.book.id, { kind: 'all' }, { kind: 'label', label: hit.label })
+      case 'notebook':
+        if (hit.id === routeNotebook) return leaveEditor()
+        sendDraft()
+        return pickNotebook(hit.id)
+      case 'place': {
+        if (hit.id.startsWith('settings:')) return openSettings(hit.id.slice(9) as SettingsSection)
+        leaveEditor()
+        if (hit.id === 'bookmarks') setBmFilter('all')
+        return go(viewOf({ notebook: routeNotebook, place: hit.id as Route['place'] }))
+      }
+      case 'command':
+        switch (hit.id) {
+          case 'newNote':
+          case 'newChecklist': {
+            // A note where you are (folder, label, archive), as "Take a note…" makes it; from a place
+            // that lists no notes, in Notes.
+            sendDraft()
+            const n = emptyNote()
+            const here = view.kind === 'notes' || view.kind === 'label' || view.kind === 'archive'
+            if (activeScope.kind === 'category') n.category = activeScope.id
+            if (view.kind === 'label') n.labels = [view.label]
+            if (view.kind === 'archive') n.archived = true
+            if (!here) go({ kind: 'notes' })
+            setStartWith(hit.id === 'newChecklist' ? 'checklist' : undefined)
+            return transition(() => setEditing(n), 'none')
+          }
+          case 'newBookmark':
+            leaveEditor()
+            if (view.kind !== 'bookmarks') go({ kind: 'bookmarks' })
+            return setBmDialog({ kind: 'new' })
+          case 'sync':
+            return syncNow()
+          case 'lock':
+            return transition(lock)
+          case 'theme':
+            return setTheme(darkNow ? 'light' : 'dark')
+          case 'shortcuts':
+            return setKeysOpen(true)
+        }
+    }
+  }
+
   // The search box says what it searches: the place, or the notebook you're in.
   const searchPlaceholder = activeName
     ? t('nb.searchIn', { name: activeName })
@@ -1838,14 +2066,24 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
               onKeyDown={(e) => e.key === 'Escape' && (setQuery(''), e.currentTarget.blur())}
               placeholder={searchPlaceholder}
               // The field's edge is --input, 3:1 against the header in both themes (scripts/contrast.mjs).
-              className="h-10 w-full rounded-full border border-input bg-surface pr-9 [@media(pointer:coarse)]:h-11 pl-10 text-sm outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground focus:border-ring focus:shadow-[0_0_0_1px_var(--ring)] [&::-webkit-search-cancel-button]:hidden"
+              className={cn(
+                'h-10 w-full rounded-full border border-input bg-surface pr-9 [@media(pointer:coarse)]:h-11 pl-10 text-sm outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground focus:border-ring focus:shadow-[0_0_0_1px_var(--ring)] [&::-webkit-search-cancel-button]:hidden',
+                // Room for both key hints.
+                !query && 'md:pr-24',
+              )}
             />
             {query ? (
               <button type="button" aria-label={t('nb.clearSearch')} className="absolute right-2.5 rounded-full p-1 text-muted-foreground hover:text-foreground" onClick={() => setQuery('')}>
                 <X className="size-4" />
               </button>
             ) : (
-              <kbd className="pointer-events-none absolute right-3 rounded border px-1.5 font-mono text-[11px] text-muted-foreground max-sm:hidden">/</kbd>
+              // "/" searches here; Ctrl/⌘+K goes anywhere (the quick switcher).
+              <span className="pointer-events-none absolute right-3 flex gap-1 max-sm:hidden" aria-hidden>
+                <kbd className="rounded border px-1.5 font-mono text-[11px] text-muted-foreground">/</kbd>
+                <kbd className="rounded border px-1.5 font-mono text-[11px] text-muted-foreground max-md:hidden" title={t('kb.switcher')}>
+                  {isMac ? '⌘K' : 'Ctrl K'}
+                </kbd>
+              </span>
             )}
           </label>
 
@@ -2300,7 +2538,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
       <ImportDropzone
         ref={importer}
-        enabled={!editing && !readOnly && !unlockOpen && !drawerOpen && !settingsOpen && !pwOpen && !rcOpen && !pkOpen && !intOpen && !backupOpen && !aboutOpen && !keysOpen && !storageOpen && !linksOpen && !shareFile && !keyOpen && !spaceDialog && !membersOf && !moveInto}
+        enabled={!editing && !readOnly && !unlockOpen && !drawerOpen && !settingsOpen && !pwOpen && !rcOpen && !pkOpen && !intOpen && !backupOpen && !aboutOpen && !keysOpen && !switcherOpen && !storageOpen && !linksOpen && !shareFile && !keyOpen && !spaceDialog && !membersOf && !moveInto}
         // Imports go to the notebook that's open: yours, Protected, or a shared one you can edit (its images
         // stored as the notebook's). From a notebook you can only read, they go to your own notes.
         images={{ enabled: attachments, upload: (file) => uploadAttachment(dek, file, { maxBytes: maxUploadBytes, space: importsHere ? spaceTarget : undefined }) }}
@@ -2439,6 +2677,17 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         onCheck={() => void updates.check(true)}
       />
       <ShortcutsDialog open={keysOpen} onOpenChange={setKeysOpen} />
+      <QuickSwitcher
+        open={switcherOpen}
+        onOpenChange={setSwitcherOpen}
+        books={switcherBooks}
+        recent={inProtected ? protectedRecent : recent}
+        notebooks={switcherNotebooks}
+        places={switcherPlaces}
+        commands={switcherCommandList}
+        name={switcherName}
+        onPick={pickSwitcher}
+      />
       <InstallHelpDialog open={iosHelpOpen} onOpenChange={setIosHelpOpen} />
       <ProtectedUnlockDialog open={unlockOpen} onOpenChange={setUnlockOpen} onOpened={openProtected} />
     </div>
