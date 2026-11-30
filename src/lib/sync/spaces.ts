@@ -15,6 +15,7 @@
  */
 import type { BatchResult, EncryptedNote, PutNoteBody, SpaceInfo, SpaceItem, SpaceRole } from '../../../shared/types'
 import { api, ApiError } from '../api'
+import { noteHref } from '../noteLinks'
 import {
   createSpaceKey,
   decryptSpaceItem,
@@ -320,7 +321,8 @@ export class SpacesManager {
     const cipher = new SpaceCipher(info.id, info.keyVersion, keys.current, keys.older)
     const syncApi = spaceSyncApi(info.id, cipher, this.deps.http, { onStaleKey: () => this.reopen(info.id) })
     const store = (this.deps.storeFor ?? ((id) => createLocalStore(`${SPACE_DB_PREFIX}${id}`)))(info.id)
-    const engine = new NoteSync(cipher, syncApi, store, this.deps.hooks)
+    // Links between notes imported into this notebook point at its own addresses.
+    const engine = new NoteSync(cipher, syncApi, store, { ...this.deps.hooks, noteHref: (id) => noteHref({ notebook: info.id, id }) })
     const session: Session = { info, meta, cipher, api: syncApi, engine, store, resaved: new Set() }
     this.sessions.set(info.id, session)
     engine.subscribe(() => this.publish())

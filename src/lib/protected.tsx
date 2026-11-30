@@ -25,6 +25,7 @@ import { watchIdle } from './idleLock'
 import { PROTECTED_DB } from './vault'
 import type { EncryptedNote } from '../../shared/types'
 import { t } from '../i18n'
+import { noteHref } from './noteLinks'
 
 /** The board's notebook id for Protected (shared notebooks have UUIDs). */
 export const PROTECTED = 'protected'
@@ -114,6 +115,7 @@ export function useProtected(dek: CryptoKey, otherNotes: () => Note[]) {
             },
             onLoadFailed: () => toast.error(t('store.loadFailed')),
             conflictTitle: (title) => (title ? t('store.conflictCopy', { title }) : t('store.conflictUntitled')),
+            noteHref: (id) => noteHref({ notebook: PROTECTED, id }),
           }),
       ),
     [dek, store],
