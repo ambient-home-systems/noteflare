@@ -221,14 +221,18 @@
 .md h1,
 .md h2,
 .md h3,
-.md h4 {
+.md h4,
+.md h5,
+.md h6 {
   font-weight: 600;
   line-height: 1.3;
 }
 .md h1 { font-size: 1.25em; }
 .md h2 { font-size: 1.125em; }
 .md h3,
-.md h4 { font-size: 1em; }
+.md h4,
+.md h5,
+.md h6 { font-size: 1em; }
 .md a {
   color: var(--link);
   text-decoration: underline;

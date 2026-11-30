@@ -1116,4 +1116,6 @@ export const fr: Record<MessageKey, string> = {
   'links.copied': "Lien copié. Collez-le dans une autre note pour y faire un lien.",
   'links.copyFailed': "Impossible de copier le lien.",
   'kb.linkNote': "Lier à une note",
+  'outline.contents': "Sommaire",
+  'outline.under': "Sections sous {title}",
 }

@@ -7,7 +7,8 @@
  * - The page is built with createElement, createTextNode and textContent only: nothing in the note
  *   is ever parsed as HTML (no innerHTML), so HTML in a note shows as text.
  * - The elements made are a fixed set (ALLOWED_TAGS), and the only attributes are a link's href,
- *   rel and target (plus `start` on a numbered list and a class name for styling).
+ *   rel and target, plus `start` on a numbered list, a class name, and on the Contents list's
+ *   buttons `type` and `data-h` (a number the renderer made).
  * - Links work only for http(s) and mailto, and open in a new tab with rel="noopener noreferrer nofollow".
  * - Pictures are never loaded (the page allows none, and a note's own are encrypted): each shows as
  *   "Image not shared", and a line at the end says how many were left out.
@@ -15,6 +16,11 @@
  * Supported: headings 1–3, paragraphs and line breaks, bullet and numbered lists (one level of
  * nesting), task items as ☐/☑, bold, italic, strikethrough, inline code, fenced code, block quotes,
  * horizontal rules, simple pipe tables and links. Anything else is plain text.
+ *
+ * Contents (docs/PLAN.md section 11): when the page passes a `contents` label and the note has three
+ * or more top-level headings with text, a folded list of them comes first. Its entries are buttons
+ * whose `data-h` is the heading's place among the top-level headings; the page's own script scrolls
+ * to it, and the address never changes (the part after `#` is the note's key).
  */
 
 /** What the renderer needs from a document: just enough to build elements and text. */
@@ -35,6 +41,8 @@ export interface ShareLabels {
   image: string
   imagesOne: string
   imagesMany: string
+  /** The name of the list of contents; without it no list is made: a page from before the list existed. */
+  contents?: string
 }
 export const ENGLISH_LABELS: ShareLabels = {
   image: 'Image not shared',
@@ -43,7 +51,7 @@ export const ENGLISH_LABELS: ShareLabels = {
 }
 
 /** Every element the renderer can make. */
-export const ALLOWED_TAGS = ['p', 'h2', 'h3', 'h4', 'strong', 'em', 'del', 'code', 'pre', 'a', 'span', 'br', 'hr', 'ul', 'ol', 'li', 'blockquote', 'div', 'table', 'thead', 'tbody', 'tr', 'th', 'td'] as const
+export const ALLOWED_TAGS = ['p', 'h2', 'h3', 'h4', 'strong', 'em', 'del', 'code', 'pre', 'a', 'span', 'br', 'hr', 'ul', 'ol', 'li', 'blockquote', 'div', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'details', 'summary', 'button'] as const
 
 /** A link's address if it's safe to follow from the page (http, https or mailto), else null. */
 export function safeHref(href: string): string | null {
@@ -64,8 +72,13 @@ const TABLE_SEP = /^ *\|? *:?-+:? *(\| *:?-+:? *)*\|? *$/
 /** How deep quotes may nest, and inline formatting may stack: enough for notes, never a runaway. */
 const MAX_DEPTH = 4
 
+/** A note gets a Contents list from this many top-level headings with text (as in the app, src/lib/outline.ts). */
+const MIN_HEADINGS = 3
+
 export function renderMarkdown(source: string, doc: MiniDocument, labels: ShareLabels = ENGLISH_LABELS): MiniNode {
   let images = 0
+  /** The top-level headings, in order: `n` is each one's place among them, empty ones included. */
+  const headings: { level: number; n: number; text: string }[] = []
   const el = (tag: (typeof ALLOWED_TAGS)[number], className?: string) => {
     const node = doc.createElement(tag)
     if (className) node.className = className
@@ -233,6 +246,7 @@ export function renderMarkdown(source: string, doc: MiniDocument, labels: ShareL
         const h = el(heading[1].length === 1 ? 'h2' : heading[1].length === 2 ? 'h3' : 'h4')
         inline(h, heading[2])
         parent.appendChild(h)
+        if (depth === 0) headings.push({ level: heading[1].length, n: headings.length, text: (h.textContent ?? '').trim() })
         i++
         continue
       }
@@ -333,12 +347,39 @@ export function renderMarkdown(source: string, doc: MiniDocument, labels: ShareL
     }
   }
 
+  const note = doc.createDocumentFragment()
+  blocks(note, source.replace(/\r\n?/g, '\n').split('\n'), 0)
   const fragment = doc.createDocumentFragment()
-  blocks(fragment, source.replace(/\r\n?/g, '\n').split('\n'), 0)
+  const listed = headings.filter((h) => h.text)
+  if (labels.contents && listed.length >= MIN_HEADINGS) fragment.appendChild(contents(labels.contents, listed))
+  fragment.appendChild(note)
   if (images) {
-    const note = el('p', 'img')
-    note.textContent = images === 1 ? labels.imagesOne : labels.imagesMany.replace('{n}', String(images))
-    fragment.appendChild(note)
+    const left = el('p', 'img')
+    left.textContent = images === 1 ? labels.imagesOne : labels.imagesMany.replace('{n}', String(images))
+    fragment.appendChild(left)
   }
   return fragment
+
+  /** The folded Contents list: one button per heading, indented by nesting (`#` then `###` is one step in). */
+  function contents(label: string, list: { level: number; n: number; text: string }[]) {
+    const details = el('details', 'toc')
+    const summary = el('summary')
+    summary.textContent = label
+    details.appendChild(summary)
+    const ul = el('ul')
+    const above: number[] = []
+    for (const h of list) {
+      while (above.length && above[above.length - 1] >= h.level) above.pop()
+      const li = el('li', `d${above.length}`)
+      above.push(h.level)
+      const button = el('button')
+      button.setAttribute('type', 'button')
+      button.setAttribute('data-h', String(h.n))
+      button.textContent = h.text
+      li.appendChild(button)
+      ul.appendChild(li)
+    }
+    details.appendChild(ul)
+    return details
+  }
 }

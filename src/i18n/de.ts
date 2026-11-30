@@ -1116,4 +1116,6 @@ export const de: Record<MessageKey, string> = {
   'links.copied': "Link kopiert. Füge ihn in eine andere Notiz ein, um auf diese zu verlinken.",
   'links.copyFailed': "Der Link konnte nicht kopiert werden.",
   'kb.linkNote': "Mit einer Notiz verlinken",
+  'outline.contents': "Inhalt",
+  'outline.under': "Abschnitte unter {title}",
 }

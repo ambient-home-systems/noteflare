@@ -1116,4 +1116,6 @@ export const vi: Record<MessageKey, string> = {
   'links.copied': "Đã sao chép liên kết. Dán vào ghi chú khác để liên kết đến ghi chú này.",
   'links.copyFailed': "Không sao chép được liên kết.",
   'kb.linkNote': "Liên kết đến một ghi chú",
+  'outline.contents': "Mục lục",
+  'outline.under': "Các mục con của {title}",
 }
