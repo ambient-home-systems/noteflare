@@ -45,6 +45,8 @@ export interface FileShareRow {
   owner_key: string | null
   message: string | null
   kdf: string | null
+  /** The password under the owner's data key (docs/PLAN.md section 19b). */
+  owner_password?: string | null
   expires_at: number | null
   max_downloads: number | null
   downloads: number
@@ -69,6 +71,7 @@ export const toFileShareInfo = (r: FileShareRow): FileShareInfo => ({
   createdAt: r.created_at,
   password: !!r.kdf,
   ...(r.owner_key && { ownerKey: r.owner_key }),
+  ...(r.owner_password && { ownerPassword: r.owner_password }),
 })
 
 const isB64 = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max && B64_RE.test(v)
@@ -78,7 +81,7 @@ function validExpiry(v: unknown, now: number): v is number | null {
 }
 const validLimit = (v: unknown): v is number | null => v === null || (Number.isInteger(v) && (v as number) >= 1 && (v as number) <= MAX_SHARE_DOWNLOADS)
 
-function validKdf(v: unknown): v is ShareKdf {
+export function validKdf(v: unknown): v is ShareKdf {
   const k = v as Partial<ShareKdf> | null
   return !!k && k.name === 'PBKDF2-SHA256' && isB64(k.salt, 32) && Number.isInteger(k.iterations) && k.iterations! >= 100_000 && k.iterations! <= 10_000_000
 }
@@ -119,6 +122,7 @@ export async function createFileShare(db: D1Database, bucket: R2Bucket, user: st
     (b.ownerKey !== undefined && !isB64(b.ownerKey, 200)) ||
     (b.message !== undefined && !isB64(b.message, MAX_MESSAGE_B64)) ||
     (b.kdf !== undefined && !validKdf(b.kdf)) ||
+    (b.ownerPassword !== undefined && (!b.kdf || !isB64(b.ownerPassword, 1200))) ||
     !validExpiry(b.expiresAt ?? null, now) ||
     !validLimit(b.maxDownloads ?? null)
   ) {
@@ -137,6 +141,7 @@ export async function createFileShare(db: D1Database, bucket: R2Bucket, user: st
     owner_key: b.ownerKey ?? null,
     message: b.message ?? null,
     kdf: b.kdf ? JSON.stringify({ name: b.kdf.name, salt: b.kdf.salt, iterations: b.kdf.iterations }) : null,
+    owner_password: b.ownerPassword ?? null,
     expires_at: b.expiresAt ?? null,
     max_downloads: b.maxDownloads ?? null,
     downloads: 0,
@@ -147,10 +152,10 @@ export async function createFileShare(db: D1Database, bucket: R2Bucket, user: st
   }
   const res = await db
     .prepare(
-      `INSERT INTO file_shares (id, user_id, file_id, wrapped_key, owner_key, message, kdf, expires_at, max_downloads, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
+      `INSERT INTO file_shares (id, user_id, file_id, wrapped_key, owner_key, message, kdf, owner_password, expires_at, max_downloads, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
     )
-    .bind(row.id, user, row.file_id, row.wrapped_key, row.owner_key, row.message, row.kdf, row.expires_at, row.max_downloads, now)
+    .bind(row.id, user, row.file_id, row.wrapped_key, row.owner_key, row.message, row.kdf, row.owner_password, row.expires_at, row.max_downloads, now)
     .run()
   if (!res.meta.changes) return fail(409, 'conflict')
   return { status: 201, body: toFileShareInfo(row) }

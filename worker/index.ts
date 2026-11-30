@@ -14,7 +14,7 @@ import { isRateLimited, rateLimitedBody, RETRY_AFTER_S, type RateLimiter } from 
 import { fetchPictures, unfurl, UnfurlError } from './unfurl'
 import * as push from './push'
 import { addUsage, checkQuota, completeFile, createFile, deleteStored, getFile, keepRetired, maxUploadBytes, purgeRetired, purgeStaleUploads, putPart, recountUsage, retiredIds, retireStored, storageInfo, storageLimitBytes } from './files'
-import { countShareView, publicShare, purgeShares, revokeNoteShares, sharePage, sharePageHeaders, toShareInfo, type ShareRow } from './shares'
+import { checkShareFiles, countShareView, publicShare, purgeShares, revokeNoteShares, setShareFiles, SHARE_COLUMNS, shareFile, sharePage, sharePageHeaders, toShareInfo, type ShareRow } from './shares'
 import {
   browserFamily,
   createFileShare,
@@ -27,6 +27,7 @@ import {
   shareData,
   startDownload,
   updateFileShare,
+  validKdf,
   type Visit,
 } from './fileShares'
 import { FILE_SHARE_SW, fileSharePage } from './fileSharePage'
@@ -47,6 +48,7 @@ import {
   type CreateTokenBody,
   type CreateTokenResponse,
   type CreateShareBody,
+  type ReplaceShareBody,
   type ShareInfo,
   type UpdateShareBody,
   type EncryptedNote,
@@ -636,7 +638,7 @@ noteRoutes('/protected', 'protected_notes')
 
 api.get('/shares', sessionOnly, async (c) => {
   const { results } = await c.env.DB.prepare(
-    `SELECT id, note_id, expires_at, created_at, views, last_view_at, owner_key FROM shares
+    `SELECT ${SHARE_COLUMNS} FROM shares
      WHERE user_id = ? AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at DESC`,
   )
     .bind(c.get('user'), Date.now())
@@ -655,11 +657,17 @@ api.post('/shares', sessionOnly, async (c) => {
     !isB64(body.ciphertext, MAX_CIPHERTEXT) ||
     !isB64(body.iv, 24) ||
     !(SHARE_DAYS as readonly unknown[]).includes(body.days) ||
-    (body.ownerKey !== undefined && !isB64(body.ownerKey, 200))
+    (body.ownerKey !== undefined && !isB64(body.ownerKey, 200)) ||
+    (body.kdf !== undefined && !validKdf(body.kdf)) ||
+    (body.ownerPassword !== undefined && !isB64(body.ownerPassword, 1200)) ||
+    // A password link carries no key: there's nothing for the owner to keep of it.
+    (body.kdf !== undefined && body.ownerKey !== undefined)
   ) {
     return c.json({ error: 'bad_request' }, 400)
   }
   const user = c.get('user')
+  const files = await checkShareFiles(c.env.ATTACHMENTS, user, body.files).catch(() => null)
+  if (!files) return c.json({ error: 'bad_request', message: 'Pictures must be files of yours in the chunked format, at most 30, each at most 25 MB.' }, 400)
   const note = await getNote(c.env.DB, user, body.noteId)
   if (!note || note.trashed_at !== null) return c.json({ error: 'not_found' }, 404)
   // Expired links kept for their page don't count against the limit.
@@ -680,15 +688,44 @@ api.post('/shares', sessionOnly, async (c) => {
     views: 0,
     last_view_at: null,
     owner_key: body.ownerKey ?? null,
+    kdf: body.kdf ? JSON.stringify({ name: body.kdf.name, salt: body.kdf.salt, iterations: body.kdf.iterations }) : null,
+    owner_password: body.ownerPassword ?? null,
+    files: files.length,
   }
   const res = await c.env.DB.prepare(
-    `INSERT INTO shares (id, user_id, note_id, ciphertext, iv, expires_at, created_at, owner_key)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
+    `INSERT INTO shares (id, user_id, note_id, ciphertext, iv, expires_at, created_at, owner_key, kdf, owner_password)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
   )
-    .bind(row.id, user, row.note_id, row.ciphertext, row.iv, row.expires_at, row.created_at, row.owner_key)
+    .bind(row.id, user, row.note_id, row.ciphertext, row.iv, row.expires_at, row.created_at, row.owner_key, row.kdf, row.owner_password)
     .run()
   if (!res.meta.changes) return c.json({ error: 'conflict' }, 409)
+  if (files.length) await setShareFiles(c.env.DB, row.id, files)
   return c.json<ShareInfo>(toShareInfo(row), 201)
+})
+
+/**
+ * "Update link" (docs/PLAN.md section 19f): a new snapshot of the note under the same address and
+ * key, sealed in the browser. Only for a link that still works and a note that isn't in the trash.
+ */
+api.put('/shares/:id', sessionOnly, async (c) => {
+  const body = await c.req.json<ReplaceShareBody>().catch(() => null)
+  if (!body || !isB64(body.ciphertext, MAX_CIPHERTEXT) || !isB64(body.iv, 24)) return c.json({ error: 'bad_request' }, 400)
+  const user = c.get('user')
+  const id = c.req.param('id') ?? ''
+  const now = Date.now()
+  const live = await c.env.DB.prepare(
+    `SELECT s.note_id FROM shares s JOIN notes n ON n.user_id = s.user_id AND n.id = s.note_id
+     WHERE s.user_id = ? AND s.id = ? AND n.trashed_at IS NULL AND (s.expires_at IS NULL OR s.expires_at > ?)`,
+  )
+    .bind(user, id, now)
+    .first<{ note_id: string }>()
+  if (!live) return c.json({ error: 'not_found' }, 404)
+  const files = await checkShareFiles(c.env.ATTACHMENTS, user, body.files).catch(() => null)
+  if (!files) return c.json({ error: 'bad_request', message: 'Pictures must be files of yours in the chunked format, at most 30, each at most 25 MB.' }, 400)
+  await c.env.DB.prepare('UPDATE shares SET ciphertext = ?, iv = ?, updated_at = ? WHERE user_id = ? AND id = ?').bind(body.ciphertext, body.iv, now, user, id).run()
+  await setShareFiles(c.env.DB, id, files)
+  const row = await c.env.DB.prepare(`SELECT ${SHARE_COLUMNS} FROM shares WHERE id = ?`).bind(id).first<ShareRow>()
+  return c.json<ShareInfo>(toShareInfo(row!))
 })
 
 api.delete('/shares/:id', sessionOnly, async (c) => {
@@ -696,6 +733,7 @@ api.delete('/shares/:id', sessionOnly, async (c) => {
   const res = await c.env.DB.prepare('DELETE FROM shares WHERE user_id = ? AND id = ?').bind(c.get('user'), id).run()
   // Its visit log goes too (and the daily cron catches any left).
   if (res.meta.changes) await c.env.DB.prepare('DELETE FROM share_events WHERE share_id = ?').bind(id).run().catch(() => {})
+  if (res.meta.changes) await c.env.DB.prepare('DELETE FROM share_files WHERE share_id = ?').bind(id).run().catch(() => {})
   return res.meta.changes ? c.body(null, 204) : c.json({ error: 'not_found' }, 404)
 })
 
@@ -709,7 +747,7 @@ api.patch('/shares/:id', sessionOnly, async (c) => {
   const id = c.req.param('id') ?? ''
   const res = await c.env.DB.prepare('UPDATE shares SET expires_at = ? WHERE user_id = ? AND id = ?').bind(at, user, id).run()
   if (!res.meta.changes) return c.json({ error: 'not_found' }, 404)
-  const row = await c.env.DB.prepare('SELECT id, note_id, expires_at, created_at, views, last_view_at, owner_key FROM shares WHERE id = ?').bind(id).first<ShareRow>()
+  const row = await c.env.DB.prepare(`SELECT ${SHARE_COLUMNS} FROM shares WHERE id = ?`).bind(id).first<ShareRow>()
   return c.json<ShareInfo>(toShareInfo(row!))
 })
 
@@ -1228,7 +1266,7 @@ const app = new Hono<{ Bindings: Env; Variables: Vars }>()
 // The share host serves shared links and nothing else: not the app, its service worker or the
 // API, so a page there can never reach the vault, and Access needs no exceptions on the main host.
 const isShareHost = (c: Ctx) => !!c.env.SHARE_HOST && new URL(c.req.url).hostname === c.env.SHARE_HOST.toLowerCase()
-const PUBLIC_PATH = /^\/(?:f\/[A-Za-z0-9_-]{11}(?:\/(?:info|start|data))?|f\/sw\.js|s\/markdown\.js|s\/[A-Za-z0-9_-]{11,22}|api\/share\/[A-Za-z0-9_-]{11,22})$/
+const PUBLIC_PATH = /^\/(?:f\/[A-Za-z0-9_-]{11}(?:\/(?:info|start|data))?|f\/sw\.js|s\/markdown\.js|s\/[A-Za-z0-9_-]{11,22}|api\/share\/[A-Za-z0-9_-]{11,22}(?:\/files\/[0-9a-f-]{36})?)$/
 app.use('*', async (c, next) => {
   if (isShareHost(c) && !PUBLIC_PATH.test(c.req.path)) {
     return c.text('Not found', 404, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex, nofollow' })
@@ -1330,6 +1368,15 @@ app.get('/api/share/:id', async (c) => {
   if ('expired' in shared) return c.json({ error: 'expired', expiresAt: shared.expired }, 410)
   await countShareView(c.env.DB, id, visitOf(c)).catch(() => {}) // before the views column exists, still serve the link
   return c.json(shared.note)
+})
+
+// A picture of a shared note (19g): its ciphertext, only for a live link that lists it.
+app.get('/api/share/:id/files/:fileId', async (c) => {
+  c.header('Cache-Control', 'no-store')
+  if (await isRateLimited(c.env.SHARE_LIMITER, c.req.raw)) return tooMany(c)
+  const id = c.req.param('id')
+  const res = SHARE_ID_RE.test(id) ? await shareFile(c.env.DB, c.env.ATTACHMENTS, id, c.req.param('fileId').toLowerCase()).catch(() => null) : null
+  return res ?? c.json({ error: 'not_found' }, 404)
 })
 
 // The shared note page's Markdown renderer (src/share/markdown.ts, built to dist/share/markdown.js).

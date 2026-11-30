@@ -268,8 +268,16 @@ export interface ShareInfo {
   /** Times the page decrypted it (bots that only fetch the page don't count). */
   views: number
   lastViewAt: number | null
-  /** The link's key under the data key, so the owner can copy the link again (absent on older links). */
+  /** The link's key under the data key, so the owner can copy the link again (absent on older links and password links). */
   ownerKey?: string
+  /** Set when a password makes the link key; the link then carries no key. */
+  kdf?: ShareKdf
+  /** The password under the data key, AAD "sharepass:<id>", so the owner can copy link and password together. */
+  ownerPassword?: string
+  /** When Update link last replaced the snapshot. */
+  updatedAt?: number
+  /** How many pictures the link shows. */
+  files?: number
 }
 
 export interface CreateShareBody {
@@ -281,6 +289,19 @@ export interface CreateShareBody {
   days: 1 | 7 | 30 | null
   /** base64(iv || AES-GCM(data key, link key)), AAD "sharekey:<id>". Optional. */
   ownerKey?: string
+  /** A password makes the link key: the link carries no key, the page asks for the password. */
+  kdf?: ShareKdf
+  /** base64(iv || AES-GCM(data key, password)), AAD "sharepass:<id>". Optional. */
+  ownerPassword?: string
+  /** Ids of the stored pictures the snapshot shows (their keys are inside it). At most MAX_SHARE_FILES. */
+  files?: string[]
+}
+
+/** PUT /shares/:id ("Update link"): a new snapshot under the same address and key. */
+export interface ReplaceShareBody {
+  ciphertext: string
+  iv: string
+  files?: string[]
 }
 
 /** A change to a link: a new expiry (null = never) and, for a file link, a new download limit. */
@@ -321,6 +342,8 @@ export interface CreateFileShareBody {
   message?: string
   /** Set when the link key comes from a password; the link then carries no key. */
   kdf?: ShareKdf
+  /** The password under the data key, AAD "sharepass:<id>". Optional. */
+  ownerPassword?: string
   expiresAt: number | null
   maxDownloads: number | null
 }
@@ -337,6 +360,8 @@ export interface FileShareInfo {
   createdAt: number
   password: boolean
   ownerKey?: string
+  /** The password under the data key, AAD "sharepass:<id>" (see ShareInfo.ownerPassword). */
+  ownerPassword?: string
 }
 
 /** GET /f/:id/info: what the public page needs to show and decrypt the file. */
@@ -366,7 +391,13 @@ export interface SharedNote {
   ciphertext: string
   iv: string
   expiresAt: number | null
+  /** A password link: the page makes the key from the password with these. */
+  kdf?: ShareKdf
 }
+
+/** Pictures a note link may show (docs/PLAN.md section 19g): pictures only, each at most this large. */
+export const MAX_SHARE_FILES = 30
+export const MAX_SHARE_FILE_BYTES = 25 * 1024 * 1024
 
 export const SHARE_DAYS = [1, 7, 30, null] as const
 export const MAX_SHARES_PER_USER = 200

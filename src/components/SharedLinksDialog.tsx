@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { CalendarPlus, ChevronDown, Copy, Download, Eye, KeyRound, Paperclip, StickyNote, Trash2 } from 'lucide-react'
+import { CalendarPlus, ChevronDown, Copy, Download, Eye, KeyRound, Paperclip, RefreshCw, StickyNote, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Tooltip } from '@/components/ui/tooltip'
 import { api } from '@/lib/api'
 import { confirmRevokeLink } from './ConfirmDialog'
-import { fileShareUrl, openOwnerKey } from '@/lib/fileShare'
+import { fileShareUrl, openOwnerKey, openOwnerPassword } from '@/lib/fileShare'
+import { LinkTools } from './LinkTools'
+import { pictureKeys } from '@/lib/sharePictures'
 import type { Note } from '@/lib/notes'
-import { shareOrigin, shareUrl } from '@/lib/share'
+import { ownerSecret, shareOrigin, shareUrl, updateShareLink } from '@/lib/share'
 import { shortDate } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { useVault } from '@/lib/vault'
@@ -44,6 +46,9 @@ export function SharedLinksDialog({
   const [fileLinks, setFileLinks] = useState<FileShareInfo[]>([])
   const [openLog, setOpenLog] = useState<string | null>(null)
   const [events, setEvents] = useState<Record<string, ShareEvent[] | 'loading' | 'failed'>>({})
+  /** Each link's address and password, opened from the owner's copies with the data key. */
+  const [opened, setOpened] = useState<Record<string, { url: string; password?: string }>>({})
+  const [updating, setUpdating] = useState<string | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -69,20 +74,61 @@ export function SharedLinksDialog({
     [noteLinks, fileLinks, notes, fileNames, t],
   )
 
+  useEffect(() => {
+    if (!dek || !links.length) return
+    let live = true
+    const origin = shareOrigin()
+    void Promise.all(
+      links.map(async (l) => {
+        try {
+          if (l.kind === 'note') {
+            const secret = await ownerSecret(dek, l.info)
+            if (secret) return [l.info.id, { url: shareUrl(l.info.id, 'key' in secret ? secret.key : undefined, origin), ...('password' in secret && { password: secret.password }) }] as const
+            // A password link made before its password was kept: the address alone.
+            return l.info.kdf ? ([l.info.id, { url: shareUrl(l.info.id, undefined, origin) }] as const) : null
+          }
+          if (l.info.password) {
+            const password = l.info.ownerPassword ? await openOwnerPassword(dek, l.info.id, l.info.ownerPassword) : undefined
+            return [l.info.id, { url: fileShareUrl(origin, l.info.id), password }] as const
+          }
+          return l.info.ownerKey ? ([l.info.id, { url: fileShareUrl(origin, l.info.id, await openOwnerKey(dek, l.info.id, l.info.ownerKey)) }] as const) : null
+        } catch {
+          return null
+        }
+      }),
+    ).then((all) => live && setOpened(Object.fromEntries(all.filter((x) => x !== null))))
+    return () => {
+      live = false
+    }
+  }, [dek, links])
+
   const copyLink = async (l: Link) => {
+    const o = opened[l.info.id]
+    if (!o) return toast(t('links.cantCopy'))
     try {
-      const origin = shareOrigin()
-      let url: string
-      if (l.kind === 'file' && l.info.password) url = fileShareUrl(origin, l.info.id)
-      else if (!l.info.ownerKey || !dek) return toast(t('links.cantCopy'))
-      else {
-        const key = await openOwnerKey(dek, l.info.id, l.info.ownerKey)
-        url = l.kind === 'note' ? shareUrl(l.info.id, key, origin) : fileShareUrl(origin, l.info.id, key)
-      }
-      await navigator.clipboard.writeText(url)
-      toast(l.kind === 'file' && l.info.password ? t('links.copiedNoPassword') : t('share.copied'))
+      await navigator.clipboard.writeText(o.url)
+      toast((l.kind === 'note' ? !!l.info.kdf : l.info.password) ? t('links.copiedNoPassword') : t('share.copied'))
     } catch {
       toast.error(t('links.cantCopy'))
+    }
+  }
+
+  /** "Update link" (docs/PLAN.md section 19f): the note as it is now, at the same address. */
+  const updateNote = async (info: ShareInfo) => {
+    const note = notes.get(info.noteId)
+    if (!dek || !note) return
+    setUpdating(info.id)
+    try {
+      // Its pictures again if it showed some; older one-piece ones stay out (the note's share dialog converts them).
+      const pics = info.files ? await pictureKeys(dek, note.body) : null
+      const next = await updateShareLink(dek, info, note, { files: pics?.files })
+      if (!next) return void toast.error(t('share.cantUpdate'))
+      setNoteLinks((all) => all.map((s) => (s.id === next.id ? next : s)))
+      toast(t('share.updated'))
+    } catch {
+      toast.error(t('share.updateFailed'))
+    } finally {
+      setUpdating(null)
     }
   }
 
@@ -166,7 +212,7 @@ export function SharedLinksDialog({
                     <div className="min-w-0 flex-1">
                       <p className="flex items-center gap-1.5 truncate text-sm font-medium">
                         <span className="truncate">{l.name}</span>
-                        {l.kind === 'file' && l.info.password && <KeyRound className="size-3.5 shrink-0 text-muted-foreground" aria-label={t('links.password')} />}
+                        {(l.kind === 'file' ? l.info.password : !!l.info.kdf) && <KeyRound className="size-3.5 shrink-0 text-muted-foreground" aria-label={t('links.password')} />}
                       </p>
                       <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
                         {l.kind === 'file' && (
@@ -180,11 +226,20 @@ export function SharedLinksDialog({
                           {t('links.views', { n: l.info.views })}
                         </span>
                         <span>{l.info.expiresAt ? t('share.expiresOn', { date: shortDate(l.info.expiresAt) }) : t('share.noExpiry')}</span>
+                        {l.kind === 'note' && l.info.updatedAt && <span>{t('share.updatedOn', { date: shortDate(l.info.updatedAt) })}</span>}
                         {last && <span>{t('links.last', { date: shortDate(last) })}</span>}
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center">
                       {action(t('share.copy'), <Copy />, () => void copyLink(l))}
+                      {opened[l.info.id] && <LinkTools compact url={opened[l.info.id].url} password={opened[l.info.id].password} name={l.name} />}
+                      {l.kind === 'note' && opened[l.info.id] && notes.has(l.info.noteId) && (
+                        <Tooltip label={t('share.update')}>
+                          <Button variant="ghost" size="icon-sm" aria-label={t('share.update')} aria-busy={updating === l.info.id || undefined} disabled={updating !== null} onClick={() => void updateNote(l.info)}>
+                            <RefreshCw className={updating === l.info.id ? 'animate-spin' : undefined} />
+                          </Button>
+                        </Tooltip>
+                      )}
                       {action(t('links.extend'), <CalendarPlus />, () => void extend(l))}
                       {action(t('share.revoke'), <Trash2 />, () => void revoke(l))}
                       {action(

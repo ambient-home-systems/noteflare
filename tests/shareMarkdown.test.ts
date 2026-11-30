@@ -228,3 +228,26 @@ describe('Contents on a shared page', () => {
     expect(out.tags().filter((t) => !ALLOWED.has(t))).toEqual([])
   })
 })
+
+describe('pictures a link shares (docs/PLAN.md section 19g)', () => {
+  const ID = '0b0e5a3e-1c1d-4f6e-9a7b-2c3d4e5f6a7b'
+  const OTHER = '1b0e5a3e-1c1d-4f6e-9a7b-2c3d4e5f6a7b'
+  const draw = (md: string, shared: string[]) => (renderMarkdown(md, doc, { ...ENGLISH_LABELS, shared, loading: 'Loading picture…' }) as FakeNode).html()
+
+  it('gives a shared picture a placeholder naming its file, and nothing it could load', () => {
+    expect(draw(`![the view](/api/files/${ID.toUpperCase()}#w=4&h=3)`, [ID])).toBe(`<p><span class="img pic" data-file="${ID}">the view</span></p>`)
+    expect(draw(`![](/api/blobs/${ID})`, [ID])).toBe(`<p><span class="img pic" data-file="${ID}">Loading picture…</span></p>`)
+  })
+
+  it('leaves out pictures the link doesn’t list, videos, and anything that isn’t a stored file', () => {
+    const out = draw(`![a](/api/files/${OTHER}) ![b](/api/files/${ID}#video=1&t=${OTHER}) ![c](https://example.com/${ID}) ![d](/api/files/${ID}/../x)`, [ID])
+    expect(out).not.toContain('data-file')
+    expect(out).toContain('4 images not included in this link.')
+  })
+
+  it('adds only data-file to the attributes the page can get', () => {
+    const out = renderMarkdown(`# T\n\n![x](/api/files/${ID})\n\n[l](https://example.com)`, doc, { ...ENGLISH_LABELS, shared: [ID] }) as FakeNode
+    const names = (n: FakeNode): string[] => [...n.attrs.map(([k]) => k), ...n.children.flatMap(names)]
+    expect([...new Set(names(out))].sort()).toEqual(['data-file', 'href', 'rel', 'target'])
+  })
+})
