@@ -19,4 +19,11 @@ describe('noteActions', () => {
     expect(noteActions({ ...base, demo: true })).not.toContain('share')
     expect(noteActions({ ...base, canMove: false })).not.toContain('move')
   })
+  it('puts Version history in the editor menu only, after Archive, for a viewer too, never in the trash', () => {
+    expect(editorMoreActions({ ...base, history: true })).toEqual(['category', 'remind', 'move', 'share', 'copy', 'pin', 'archive', 'history', 'trash'])
+    expect(editorMoreActions({ ...base, readOnly: true, history: true })).toEqual(['share', 'copy', 'pin', 'archive', 'history'])
+    expect(editorMoreActions({ ...base, trashed: true, history: true })).toEqual(['restore', 'deleteForever'])
+    expect(noteActions({ ...base, history: true })).not.toContain('history')
+    expect(editorMoreActions(base)).not.toContain('history')
+  })
 })

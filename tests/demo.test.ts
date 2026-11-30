@@ -62,6 +62,28 @@ describe('demo backend', () => {
     expect(index.some((x) => x.id === note.id)).toBe(false)
   })
 
+  it('keeps earlier versions on a save with keep, at most every 5 minutes, and answers their routes', async () => {
+    const s = newServer()
+    const id = emptyNote().id
+    const body = (text: string) => ({ ciphertext: btoa(text), iv: 'aXZpdml2aXZpdml2', pinned: false, archived: false, trashedAt: null, position: 1 })
+    await s.handle('PUT', `/notes/${id}`, { ...body('a'), baseVersion: 0, keep: true })
+    await s.handle('PUT', `/notes/${id}`, { ...body('a'), pinned: true, baseVersion: 1 })
+    expect(await s.handle('GET', `/notes/${id}/revisions`)).toEqual([])
+    await s.handle('PUT', `/notes/${id}`, { ...body('b'), baseVersion: 2, keep: true })
+    await s.handle('PUT', `/notes/${id}`, { ...body('c'), baseVersion: 3, keep: true }) // within 5 minutes
+    const list = (await s.handle('GET', `/notes/${id}/revisions`)) as { version: number }[]
+    expect(list.map((r) => r.version)).toEqual([2])
+    expect(list[0]).not.toHaveProperty('ciphertext')
+    expect(await s.handle('GET', `/notes/${id}/revisions/2`)).toMatchObject({ version: 2, ciphertext: btoa('a') })
+    // Keep now: whatever the spacing; a wrong version is a conflict.
+    expect(await s.handle('POST', `/notes/${id}/revisions`, { version: 4 })).toMatchObject({ version: 4, ciphertext: btoa('c') })
+    await expect(s.handle('POST', `/notes/${id}/revisions`, { version: 9 })).rejects.toMatchObject({ status: 409 })
+    await s.handle('DELETE', `/notes/${id}/revisions/4`)
+    await expect(s.handle('GET', `/notes/${id}/revisions/4`)).rejects.toMatchObject({ status: 404 })
+    await s.handle('DELETE', `/notes/${id}/revisions`)
+    expect(await s.handle('GET', `/notes/${id}/revisions`)).toEqual([])
+  })
+
   it('reset brings the sample notes back and server-only calls fail cleanly', async () => {
     const s = newServer('vi')
     const before = (await s.handle('GET', '/notes/index')) as { id: string }[]

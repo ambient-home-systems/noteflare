@@ -3,7 +3,7 @@
  * ⋯ menu all ask here which actions show, and in what order. The components draw them; this says
  * when each applies (read-only notebooks, the trash, Protected, the demo, bookmarks).
  */
-export type NoteActionId = 'category' | 'remind' | 'move' | 'share' | 'copy' | 'pin' | 'archive' | 'trash' | 'restore' | 'deleteForever' | 'color'
+export type NoteActionId = 'category' | 'remind' | 'move' | 'share' | 'copy' | 'pin' | 'archive' | 'trash' | 'restore' | 'deleteForever' | 'color' | 'history'
 
 export interface ActionContext {
   /** In the trash: only Restore and Delete forever. */
@@ -16,6 +16,8 @@ export interface ActionContext {
   demo: boolean
   /** There's another notebook this note can move to (and it isn't a bookmark). */
   canMove: boolean
+  /** The editor's More menu only: this note has a Version history (saved, a note, versions kept where it is). */
+  history?: boolean
 }
 
 /** Every action that applies, in menu order (the most used first, Move to trash last). */
@@ -31,5 +33,9 @@ export function noteActions(ctx: ActionContext): NoteActionId[] {
   return out
 }
 
-/** The editor keeps Color on its toolbar; its More menu lists the rest that apply. */
-export const editorMoreActions = (ctx: ActionContext) => noteActions(ctx).filter((a) => a !== 'color')
+/** The editor keeps Color on its toolbar; its More menu lists the rest that apply, and Version history. */
+export function editorMoreActions(ctx: ActionContext): NoteActionId[] {
+  const out = noteActions(ctx).filter((a) => a !== 'color')
+  if (ctx.history && !ctx.trashed) out.splice(out.indexOf('archive') + 1, 0, 'history')
+  return out
+}

@@ -4,7 +4,7 @@
  * Only bundled when VITE_DEMO=1 (see src/lib/api.ts).
  */
 import { deleteDB, openDB, type DBSchema, type IDBPDatabase } from 'idb'
-import { DEFAULT_MAX_UPLOAD_BYTES, type BatchNoteItem, type BatchResult, type EncryptedNote, type MeResponse, type PutNoteBody, type VaultRecord } from '../../../shared/types'
+import { DEFAULT_MAX_UPLOAD_BYTES, REVISION_SPACING_MS, type BatchNoteItem, type NoteRevision, type NoteRevisionInfo, type BatchResult, type EncryptedNote, type MeResponse, type PutNoteBody, type VaultRecord } from '../../../shared/types'
 import type { VersionInfo } from '../../../shared/release'
 import { APP_VERSION } from '../../../shared/version'
 import { ApiError } from '../api'
@@ -12,9 +12,15 @@ import { createVault, encryptNote } from '../crypto'
 import { emptyNote, toPayload } from '../noteModel'
 import { DEMO_EMAIL, DEMO_PASSPHRASE, sampleNotes } from './content'
 
+/** An earlier version of a note, kept as the Worker keeps it (worker/revisions.ts), without the thinning. */
+interface StoredRevision extends NoteRevision {
+  noteId: string
+}
+
 interface Schema extends DBSchema {
   notes: { key: string; value: EncryptedNote }
   kv: { key: string; value: unknown }
+  revisions: { key: [string, number]; value: StoredRevision; indexes: { byNote: string } }
 }
 
 export const DEMO_SERVER_DB = 'noteflare-demo-server'
@@ -33,10 +39,13 @@ export function createDemoServer(name = DEMO_SERVER_DB, lang: () => string = () 
   const now = () => (clock = Math.max(clock + 1, Date.now()))
 
   const db = () =>
-    (dbp ??= openDB<Schema>(name, 1, {
-      upgrade(d) {
-        d.createObjectStore('notes', { keyPath: 'id' })
-        d.createObjectStore('kv')
+    (dbp ??= openDB<Schema>(name, 2, {
+      upgrade(d, oldVersion) {
+        if (oldVersion < 1) {
+          d.createObjectStore('notes', { keyPath: 'id' })
+          d.createObjectStore('kv')
+        }
+        if (oldVersion < 2) d.createObjectStore('revisions', { keyPath: ['noteId', 'version'] }).createIndex('byNote', 'noteId')
       },
       blocking(_c, _n, e) {
         ;(e.target as IDBDatabase).close()
@@ -76,6 +85,16 @@ export function createDemoServer(name = DEMO_SERVER_DB, lang: () => string = () 
         tx.done,
       ])
     })().finally(() => (seeding = null)))
+
+  const keepOf = (cur: EncryptedNote, t: number): StoredRevision => ({
+    noteId: cur.id,
+    version: cur.version,
+    ciphertext: cur.ciphertext,
+    iv: cur.iv,
+    size: cur.ciphertext.length + cur.iv.length,
+    savedAt: cur.updatedAt,
+    keptAt: t,
+  })
 
   const fail = (status: number, body: unknown = { error: 'not_in_demo' }): never => {
     throw new ApiError(status, body)
@@ -127,6 +146,35 @@ export function createDemoServer(name = DEMO_SERVER_DB, lang: () => string = () 
       }
       return out
     }
+    // Earlier versions, as the Worker answers them (newest first, no ciphertext in the list).
+    const rv = path.match(/^\/notes\/([^/]+)\/revisions(?:\/(\d+))?$/)
+    if (rv) {
+      const id = decodeURIComponent(rv[1])
+      const version = rv[2] ? Number(rv[2]) : null
+      const all = async () => (await d.getAllFromIndex('revisions', 'byNote', id)).sort((a, b) => b.version - a.version)
+      const info = ({ version, savedAt, keptAt, size }: StoredRevision): NoteRevisionInfo => ({ version, savedAt, keptAt, size })
+      const reply = ({ noteId: _, ...r }: StoredRevision): NoteRevision => r
+      if (version === null && method === 'GET') return (await all()).map(info)
+      if (version === null && method === 'DELETE') {
+        for (const r of await all()) await d.delete('revisions', [id, r.version])
+        return undefined
+      }
+      if (version === null && method === 'POST') {
+        const v = (body as { version?: number } | null)?.version
+        const kept = typeof v === 'number' ? await d.get('revisions', [id, v]) : undefined
+        if (kept) return reply(kept)
+        const cur = await d.get('notes', id)
+        if (!cur) return fail(404, { error: 'not_found' })
+        if (cur.version !== v) return fail(409, { error: 'conflict', version: cur.version })
+        const r = keepOf(cur, now())
+        await d.put('revisions', r)
+        return reply(r)
+      }
+      const r = version !== null ? await d.get('revisions', [id, version]) : undefined
+      if (!r) return fail(404, { error: 'not_found' })
+      if (method === 'GET') return reply(r)
+      if (method === 'DELETE') return void (await d.delete('revisions', [id, r.version]))
+    }
     const m = path.match(/^\/notes\/([^/]+)$/)
     if (m) {
       const id = decodeURIComponent(m[1])
@@ -135,6 +183,7 @@ export function createDemoServer(name = DEMO_SERVER_DB, lang: () => string = () 
       if (method === 'DELETE') {
         if (!cur || cur.trashedAt === null) return fail(404, { error: 'not_found' })
         await d.delete('notes', id)
+        for (const r of await d.getAllFromIndex('revisions', 'byNote', id)) await d.delete('revisions', [id, r.version])
         return undefined
       }
       if (method === 'PUT') {
@@ -142,6 +191,11 @@ export function createDemoServer(name = DEMO_SERVER_DB, lang: () => string = () 
         const ok = b.baseVersion === 0 ? !cur : !!cur && cur.version === b.baseVersion
         if (!ok) return cur ? fail(409, { error: 'conflict', current: cur }) : fail(404, { error: 'not_found' })
         const t = now()
+        // `keep`: the copy this save replaces, at most one every REVISION_SPACING_MS.
+        if (cur && b.keep === true) {
+          const newest = (await d.getAllFromIndex('revisions', 'byNote', id)).reduce((a, r) => (r.version > a.version ? r : a), { version: 0, keptAt: 0 })
+          if (newest.keptAt <= t - REVISION_SPACING_MS) await d.put('revisions', keepOf(cur, t))
+        }
         const row: EncryptedNote = {
           id,
           ciphertext: b.ciphertext,
