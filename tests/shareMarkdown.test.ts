@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ALLOWED_TAGS, renderMarkdown, safeHref, type MiniDocument, type MiniNode } from '../src/share/renderMarkdown'
+import { ALLOWED_TAGS, ENGLISH_LABELS, renderMarkdown, safeHref, type MiniDocument, type MiniNode } from '../src/share/renderMarkdown'
 
 /** A document that records what the renderer builds and prints it as HTML, escaping all text. */
 class FakeNode implements MiniNode {
@@ -167,5 +167,60 @@ describe('links to other notes on a shared page', () => {
       expect(out.html()).not.toContain('href')
       expect(out.textContent).toContain('See Trip plan today')
     }
+  })
+})
+
+describe('Contents on a shared page', () => {
+  const withContents = (md: string) => renderMarkdown(md, doc, { ...ENGLISH_LABELS, contents: 'Contents' }) as FakeNode
+  const buttons = (n: FakeNode): FakeNode[] => [...(n.tag === 'button' ? [n] : []), ...n.children.flatMap(buttons)]
+  const attr = (n: FakeNode, name: string) => n.attrs.find(([k]) => k === name)?.[1]
+
+  it('starts with a folded list of the headings, as buttons, indented by nesting', () => {
+    const out = withContents('# **Plan**\n\ntext\n\n### Detail\n\n# Later')
+    expect(out.html()).toMatch(/^<details class="toc"><summary>Contents<\/summary><ul>/)
+    expect(out.html()).toContain(
+      '<li class="d0"><button type="button" data-h="0">Plan</button></li><li class="d1"><button type="button" data-h="1">Detail</button></li><li class="d0"><button type="button" data-h="2">Later</button></li>',
+    )
+    expect(out.html()).toContain('</details><h2><strong>Plan</strong></h2>')
+  })
+
+  it('makes no list for two headings, or for a page that passes no label', () => {
+    expect(withContents('# A\n\n# B').tags()).not.toContain('details')
+    expect(render('# A\n\n# B\n\n# C').tags()).not.toContain('details')
+    expect(html('# A\n\n## B\n\n### C')).toBe('<h2>A</h2><h3>B</h3><h4>C</h4>')
+  })
+
+  it('lists only the top-level headings, numbered as the page finds them', () => {
+    const list = buttons(withContents('# A\n\n> # Quoted\n\n## B\n\n# C'))
+    expect(list.map((b) => [b.textContent, attr(b, 'data-h')])).toEqual([
+      ['A', '0'],
+      ['B', '1'],
+      ['C', '2'],
+    ])
+  })
+
+  it('leaves out a heading without text, and the later entries still point at their own headings', () => {
+    const list = buttons(withContents('# A\n\n# #\n\n# B\n\n# C'))
+    expect(list.map((b) => [b.textContent, attr(b, 'data-h')])).toEqual([
+      ['A', '0'],
+      ['B', '2'],
+      ['C', '3'],
+    ])
+  })
+
+  it('holds no links, makes only allowed elements, and sets no attributes beyond its own', () => {
+    const out = withContents('# One\n\n## Two\n\n# Three [x](https://example.com)\n\n5. c\n6. d\n\n- [x] done')
+    const details = out.children[0]
+    expect(details.tags()).not.toContain('a')
+    expect(details.html()).not.toContain('href')
+    expect(out.tags().filter((t) => !ALLOWED.has(t))).toEqual([])
+    const names = (n: FakeNode): string[] => [...n.attrs.map(([k]) => k), ...n.children.flatMap(names)]
+    expect([...new Set(names(out))].sort()).toEqual(['data-h', 'href', 'rel', 'start', 'target', 'type'])
+  })
+
+  it('shows a hostile heading in the list as the text it is', () => {
+    const out = withContents('# <img src=x onerror=alert(1)>\n\n# B\n\n# C')
+    expect(buttons(out)[0].textContent).toBe('<img src=x onerror=alert(1)>')
+    expect(out.tags().filter((t) => !ALLOWED.has(t))).toEqual([])
   })
 })

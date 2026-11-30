@@ -95,6 +95,7 @@ const STRINGS = {
     image: "Image not shared",
     imagesOne: "1 image not included in this link.",
     imagesMany: "{n} images not included in this link.",
+    contents: "Contents",
   },
   vi: {
     title: 'Ghi chú được chia sẻ',
@@ -107,6 +108,7 @@ const STRINGS = {
     image: "Hình ảnh không được chia sẻ",
     imagesOne: "1 hình ảnh không có trong liên kết này.",
     imagesMany: "{n} hình ảnh không có trong liên kết này.",
+    contents: "Mục lục",
   },
   es: {
     title: 'Nota compartida',
@@ -119,6 +121,7 @@ const STRINGS = {
     image: "Imagen no compartida",
     imagesOne: "1 imagen no incluida en este enlace.",
     imagesMany: "{n} imágenes no incluidas en este enlace.",
+    contents: "Índice",
   },
   fr: {
     title: 'Note partagée',
@@ -131,6 +134,7 @@ const STRINGS = {
     image: "Image non partagée",
     imagesOne: "1 image non incluse dans ce lien.",
     imagesMany: "{n} images non incluses dans ce lien.",
+    contents: "Sommaire",
   },
   de: {
     title: 'Geteilte Notiz',
@@ -143,6 +147,7 @@ const STRINGS = {
     image: "Bild nicht geteilt",
     imagesOne: "1 Bild ist in diesem Link nicht enthalten.",
     imagesMany: "{n} Bilder sind in diesem Link nicht enthalten.",
+    contents: "Inhalt",
   },
   pt: {
     title: 'Nota compartilhada',
@@ -155,6 +160,7 @@ const STRINGS = {
     image: "Imagem não compartilhada",
     imagesOne: "1 imagem não incluída neste link.",
     imagesMany: "{n} imagens não incluídas neste link.",
+    contents: "Sumário",
   },
 }
 
@@ -162,6 +168,9 @@ const STRINGS = {
  * The share page. The note's Markdown is shown formatted by /s/markdown.js (src/share/renderMarkdown.ts),
  * which builds the page from an allowlist of elements with textContent, never innerHTML, so a note
  * can't inject markup. If that script didn't load, the note shows as plain text (textContent).
+ * A note with three or more headings starts with a folded Contents list (the page passes its
+ * `contents` label; an older cached script ignores it). Its entries are buttons: one delegated
+ * listener scrolls to the heading and never touches the address, whose part after # is the key.
  * The decryption mirrors src/lib/share.ts: AES-256-GCM, AAD "share:<id>", JSON {title, body}.
  */
 export function sharePage(nonce: string): string {
@@ -203,6 +212,16 @@ export function sharePage(nonce: string): string {
   .md .align-center { text-align: center; } .md .align-right { text-align: right; }
   .md .img { color: var(--muted); font-style: italic; }
   .md p.img { margin-top: 1em; font-size: 0.9rem; }
+  .md .toc { margin: 0 0 1em; border: 1px solid var(--line); border-radius: 10px; padding: 0.5em 0.9em; }
+  .md .toc summary { cursor: pointer; font-weight: 600; }
+  .md .toc ul { list-style: none; margin: 0.4em 0 0.2em; padding: 0; }
+  .md .toc li { margin: 0; }
+  .md .toc li.d1 { padding-left: 1.1em; } .md .toc li.d2 { padding-left: 2.2em; }
+  .md .toc button { font: inherit; color: var(--link); background: none; border: 0; margin: 0; padding: 0.2em 0; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+  .md .toc button:hover { text-decoration: underline; }
+  .md .toc button:focus-visible, .md .toc summary:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 4px; }
+  @media (pointer: coarse) { .md .toc button { min-height: 44px; } }
+  .md h2, .md h3, .md h4 { scroll-margin-top: 12px; }
   #status { color: var(--muted); }
   footer { color: var(--muted); font-size: 0.85rem; margin-top: 20px; text-align: center; }
 </style>
@@ -243,10 +262,20 @@ export function sharePage(nonce: string): string {
     const body = typeof note.body === 'string' ? note.body : '';
     let formatted = false;
     if (typeof window.noteflareMarkdown === 'function') {
-      try { $('body').replaceChildren(window.noteflareMarkdown(body, { image: t.image, imagesOne: t.imagesOne, imagesMany: t.imagesMany })); $('body').className = 'md'; formatted = true; } catch {}
+      try { $('body').replaceChildren(window.noteflareMarkdown(body, { image: t.image, imagesOne: t.imagesOne, imagesMany: t.imagesMany, contents: t.contents })); $('body').className = 'md'; formatted = true; } catch {}
     }
     if (!formatted) $('body').textContent = body;
     $('status').remove();
+    // Contents: an entry scrolls to its heading. Never through the address: the part after # is the key.
+    $('body').addEventListener('click', (e) => {
+      const b = e.target && e.target.closest ? e.target.closest('button[data-h]') : null;
+      if (!b) return;
+      const h = $('body').querySelectorAll(':scope > h2, :scope > h3, :scope > h4')[Number(b.getAttribute('data-h'))];
+      if (!h) return;
+      h.setAttribute('tabindex', '-1');
+      h.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+      h.focus({ preventScroll: true });
+    });
   } catch { fail(t.bad); }
 })();
 </script>

@@ -352,6 +352,15 @@ describe('the shared note page shows Markdown formatted', () => {
     expect(html).not.toContain('innerHTML')
   })
 
+  it('offers Contents in every language, scrolling with buttons and never through the address', async () => {
+    const html = await (await get(env('built'), `http://notes.example.com/s/${'A'.repeat(22)}`)).text()
+    expect(html.match(/"contents":/g)).toHaveLength(6)
+    expect(html).toContain('button[data-h]')
+    expect(html).toContain('.toc')
+    expect(html).not.toContain('innerHTML')
+    expect(html).not.toMatch(/location\.hash\s*=[^=]|location\.(?:assign|replace)|history\.(?:push|replace)State|href="#/)
+  })
+
   it('serves the renderer from the build on the share host, and only that file of the build', async () => {
     const res = await get(env('built', 'share.example.com'), 'http://share.example.com/s/markdown.js')
     expect(res.status).toBe(200)
