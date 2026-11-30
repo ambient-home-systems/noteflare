@@ -24,8 +24,8 @@ function fakeDb() {
     // Earlier versions (worker/revisions.ts) aren't what these tests are about: none are kept.
     if (sql.includes('note_revisions') || sql.includes('storage_usage')) return { changes: 0, results: [], first: null }
     if (sql.startsWith('SELECT s.ciphertext')) {
-      const [id, now] = a as [string, number]
-      const s = shares.find((x) => x.id === id && (x.expiresAt === null || x.expiresAt > now))
+      const [id] = a as [string]
+      const s = shares.find((x) => x.id === id)
       const n = s && notes.find((x) => x.user === s.user && x.id === s.noteId && x.trashedAt === null)
       return { first: s && n ? { ciphertext: s.ciphertext, iv: s.iv, expires_at: s.expiresAt } : null }
     }
@@ -33,7 +33,8 @@ function fakeDb() {
       const n = notes.find((x) => x.user === a[0] && x.id === a[1])
       return { first: n ? noteRow(n) : null }
     }
-    if (sql.startsWith('SELECT COUNT(*) AS n FROM shares')) return { first: { n: shares.filter((s) => s.user === a[0]).length } }
+    if (sql.startsWith('SELECT COUNT(*) AS n FROM shares'))
+      return { first: { n: shares.filter((s) => s.user === a[0] && (s.expiresAt === null || s.expiresAt > (a[1] as number))).length } }
     if (sql.startsWith('SELECT id, note_id')) {
       const results = shares
         .filter((s) => s.user === a[0] && (s.expiresAt === null || s.expiresAt > (a[1] as number)))
@@ -216,7 +217,7 @@ describe('share routes', () => {
     }
   })
 
-  it('returns 404 for revoked, expired, trashed-note and unknown links', async () => {
+  it('returns 404 for revoked, trashed-note and unknown links', async () => {
     const db = fakeDb()
     const pub = (id: string) => call(devEnv(db), 'GET', `/api/share/${id}`)
 
@@ -224,19 +225,43 @@ describe('share routes', () => {
     expect((await call(devEnv(db), 'DELETE', `/api/shares/${revoked.sealed.body.id}`)).status).toBe(204)
     expect((await pub(revoked.sealed.body.id)).status).toBe(404)
 
-    const expiring = await create(db, 1)
-    vi.useFakeTimers({ now: Date.now() + 25 * 3600_000, toFake: ['Date'] })
-    expect((await pub(expiring.sealed.body.id)).status).toBe(404)
-    await purgeShares(db as never)
-    expect(db.shares.some((s) => s.id === expiring.sealed.body.id)).toBe(false)
-    vi.useRealTimers()
-
     const trashed = await create(db, null)
     db.notes[0].trashedAt = Date.now()
     expect((await pub(trashed.sealed.body.id)).status).toBe(404)
 
     expect((await pub('A'.repeat(22))).status).toBe(404)
     expect((await pub('bad')).status).toBe(404)
+  })
+
+  it('answers 410 with the date for an expired link, keeps it 30 days for that, then 404', async () => {
+    const db = fakeDb()
+    const pub = (id: string) => call(devEnv(db), 'GET', `/api/share/${id}`)
+    const expiring = await create(db, 1)
+    const at = db.shares[0].expiresAt!
+    vi.useFakeTimers({ now: at + 3600_000, toFake: ['Date'] })
+    const res = await pub(expiring.sealed.body.id)
+    expect(res.status).toBe(410)
+    const body = (await res.json()) as Record<string, unknown>
+    expect(body).toEqual({ error: 'expired', expiresAt: at })
+    // No ciphertext for an expired link, and it isn't counted as a view or listed for its owner.
+    expect(JSON.stringify(body)).not.toContain(db.shares[0].ciphertext)
+    expect(((await (await call(devEnv(db), 'GET', '/api/shares')).json()) as unknown[]).length).toBe(0)
+    await purgeShares(db as never)
+    expect(db.shares).toHaveLength(1)
+    vi.setSystemTime(at + 31 * 24 * 3600_000)
+    await purgeShares(db as never)
+    expect(db.shares).toHaveLength(0)
+    expect((await pub(expiring.sealed.body.id)).status).toBe(404)
+  })
+
+  it('doesn’t count expired links against the limit', async () => {
+    const db = fakeDb()
+    for (let i = 0; i < 3; i++) await create(db, 1)
+    vi.useFakeTimers({ now: Date.now() + 2 * 24 * 3600_000, toFake: ['Date'] })
+    const res = await call(devEnv(db), 'GET', '/api/shares')
+    expect(((await res.json()) as unknown[]).length).toBe(0)
+    const count = await db.prepare('SELECT COUNT(*) AS n FROM shares WHERE user_id = ? AND (expires_at IS NULL OR expires_at > ?)').bind(ME, Date.now()).first()
+    expect(count).toEqual({ n: 0 })
   })
 
   it('revokes a note’s links when it is deleted, and refuses links to trashed notes', async () => {
@@ -314,6 +339,17 @@ describe('share routes', () => {
     const html = await res.text()
     expect(html).toContain('textContent')
     expect(html).not.toContain('innerHTML')
+  })
+
+  it('tells an expired link from a revoked one, with the date, in every language', async () => {
+    const html = await (await call(accessEnv(fakeDb()), 'GET', `/s/${'A'.repeat(22)}`, undefined, 'notes.example.com')).text()
+    expect(html).toContain('res.status === 410')
+    const strings = JSON.parse(/const S = (\{.*?\});\n/s.exec(html)![1]) as Record<string, { expired: string; gone: string }>
+    expect(Object.keys(strings).sort()).toEqual(['de', 'en', 'es', 'fr', 'pt', 'vi'])
+    for (const [lang, t] of Object.entries(strings)) {
+      expect(t.expired, lang).toContain('{date}')
+      expect(t.gone, lang).not.toBe(t.expired)
+    }
   })
 })
 

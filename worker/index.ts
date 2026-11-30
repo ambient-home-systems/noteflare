@@ -662,7 +662,10 @@ api.post('/shares', sessionOnly, async (c) => {
   const user = c.get('user')
   const note = await getNote(c.env.DB, user, body.noteId)
   if (!note || note.trashed_at !== null) return c.json({ error: 'not_found' }, 404)
-  const count = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM shares WHERE user_id = ?').bind(user).first<{ n: number }>()
+  // Expired links kept for their page don't count against the limit.
+  const count = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM shares WHERE user_id = ? AND (expires_at IS NULL OR expires_at > ?)')
+    .bind(user, Date.now())
+    .first<{ n: number }>()
   if ((count?.n ?? 0) >= MAX_SHARES_PER_USER) {
     return c.json({ error: 'too_many_shares', message: `Revoke a link first (limit ${MAX_SHARES_PER_USER}).` }, 409)
   }
@@ -1323,8 +1326,10 @@ app.get('/api/share/:id', async (c) => {
   const id = c.req.param('id')
   const shared = SHARE_ID_RE.test(id) ? await publicShare(c.env.DB, id).catch(() => null) : null
   if (!shared) return c.json({ error: 'not_found' }, 404)
+  // Past its date, not revoked: the page says when it expired (kept 30 days for that, then purged).
+  if ('expired' in shared) return c.json({ error: 'expired', expiresAt: shared.expired }, 410)
   await countShareView(c.env.DB, id, visitOf(c)).catch(() => {}) // before the views column exists, still serve the link
-  return c.json(shared)
+  return c.json(shared.note)
 })
 
 // The shared note page's Markdown renderer (src/share/markdown.ts, built to dist/share/markdown.js).

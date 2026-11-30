@@ -37,17 +37,25 @@ export async function countShareView(db: D1Database, id: string, visit: { countr
   await db.prepare('INSERT INTO share_events (share_id, kind, at, country, browser) VALUES (?, ?, ?, ?, ?)').bind(id, 'view', now, visit.country, visit.browser).run()
 }
 
-/** The shared ciphertext, or null when the link is unknown, revoked, expired, or its note is in the trash or gone. */
-export async function publicShare(db: D1Database, id: string, now = Date.now()): Promise<SharedNote | null> {
+/** How long an expired link is kept, so its page can say it expired (and when) rather than "revoked". */
+export const EXPIRED_KEPT_MS = 30 * 24 * 60 * 60 * 1000
+
+/**
+ * The shared ciphertext; `expired` (with its date) for a link past its date, kept 30 days for that;
+ * null when the link is unknown or revoked, or its note is in the trash or gone.
+ */
+export async function publicShare(db: D1Database, id: string, now = Date.now()): Promise<{ note: SharedNote } | { expired: number } | null> {
   const row = await db
     .prepare(
       `SELECT s.ciphertext, s.iv, s.expires_at FROM shares s
        JOIN notes n ON n.user_id = s.user_id AND n.id = s.note_id
-       WHERE s.id = ? AND n.trashed_at IS NULL AND (s.expires_at IS NULL OR s.expires_at > ?)`,
+       WHERE s.id = ? AND n.trashed_at IS NULL`,
     )
-    .bind(id, now)
+    .bind(id)
     .first<Pick<ShareRow, 'ciphertext' | 'iv' | 'expires_at'>>()
-  return row ? { ciphertext: row.ciphertext, iv: row.iv, expiresAt: row.expires_at } : null
+  if (!row) return null
+  if (row.expires_at !== null && row.expires_at <= now) return { expired: row.expires_at }
+  return { note: { ciphertext: row.ciphertext, iv: row.iv, expiresAt: row.expires_at } }
 }
 
 /** Revoke every link to a note (it was trashed or deleted). */
@@ -55,9 +63,12 @@ export async function revokeNoteShares(db: D1Database, user: string, noteId: str
   await db.prepare('DELETE FROM shares WHERE user_id = ? AND note_id = ?').bind(user, noteId).run()
 }
 
-/** Daily cron: remove expired links and links whose note no longer exists (their visit log goes with purgeFileShares). */
+/**
+ * Daily cron: remove links 30 days past their expiry (until then their page says when they expired),
+ * and links whose note no longer exists (their visit log goes with purgeFileShares).
+ */
 export async function purgeShares(db: D1Database, now = Date.now()) {
-  await db.prepare('DELETE FROM shares WHERE expires_at IS NOT NULL AND expires_at <= ?').bind(now).run()
+  await db.prepare('DELETE FROM shares WHERE expires_at IS NOT NULL AND expires_at <= ?').bind(now - EXPIRED_KEPT_MS).run()
   await db
     .prepare('DELETE FROM shares WHERE NOT EXISTS (SELECT 1 FROM notes n WHERE n.user_id = shares.user_id AND n.id = shares.note_id)')
     .run()
@@ -87,7 +98,8 @@ const STRINGS = {
   en: {
     title: 'Shared note',
     loading: 'Decrypting…',
-    gone: 'This link has expired or was revoked.',
+    gone: 'This link was revoked, or its note was deleted.',
+    expired: 'This link expired on {date}.',
     noKey: 'This link is incomplete: the part after # is missing.',
     bad: "This note couldn't be decrypted. Check that you copied the whole link.",
     net: "Couldn't load the note. Try again in a moment.",
@@ -100,7 +112,8 @@ const STRINGS = {
   vi: {
     title: 'Ghi chú được chia sẻ',
     loading: 'Đang giải mã…',
-    gone: 'Liên kết này đã hết hạn hoặc đã bị thu hồi.',
+    gone: 'Liên kết này đã bị thu hồi, hoặc ghi chú của nó đã bị xóa.',
+    expired: 'Liên kết này đã hết hạn vào {date}.',
     noKey: 'Liên kết này bị thiếu phần sau dấu #.',
     bad: 'Không giải mã được ghi chú. Hãy kiểm tra bạn đã sao chép đủ cả liên kết.',
     net: 'Không tải được ghi chú. Thử lại sau giây lát.',
@@ -113,7 +126,8 @@ const STRINGS = {
   es: {
     title: 'Nota compartida',
     loading: 'Descifrando…',
-    gone: 'Este enlace ha caducado o se ha revocado.',
+    gone: 'Este enlace se revocó o su nota se eliminó.',
+    expired: 'Este enlace caducó el {date}.',
     noKey: 'Este enlace está incompleto: falta la parte después de #.',
     bad: 'No se pudo descifrar esta nota. Comprueba que copiaste el enlace completo.',
     net: 'No se pudo cargar la nota. Inténtalo de nuevo en un momento.',
@@ -126,7 +140,8 @@ const STRINGS = {
   fr: {
     title: 'Note partagée',
     loading: 'Déchiffrement…',
-    gone: 'Ce lien a expiré ou a été révoqué.',
+    gone: 'Ce lien a été révoqué, ou sa note a été supprimée.',
+    expired: 'Ce lien a expiré le {date}.',
     noKey: 'Ce lien est incomplet : il manque la partie après #.',
     bad: 'Impossible de déchiffrer cette note. Vérifiez que vous avez copié le lien en entier.',
     net: 'Impossible de charger la note. Réessayez dans un instant.',
@@ -139,7 +154,8 @@ const STRINGS = {
   de: {
     title: 'Geteilte Notiz',
     loading: 'Wird entschlüsselt…',
-    gone: 'Dieser Link ist abgelaufen oder wurde widerrufen.',
+    gone: 'Dieser Link wurde widerrufen oder seine Notiz gelöscht.',
+    expired: 'Dieser Link ist am {date} abgelaufen.',
     noKey: 'Dieser Link ist unvollständig: Der Teil nach # fehlt.',
     bad: 'Diese Notiz ließ sich nicht entschlüsseln. Prüfe, ob du den ganzen Link kopiert hast.',
     net: 'Die Notiz konnte nicht geladen werden. Versuche es gleich noch einmal.',
@@ -152,7 +168,8 @@ const STRINGS = {
   pt: {
     title: 'Nota compartilhada',
     loading: 'Descriptografando…',
-    gone: 'Este link expirou ou foi revogado.',
+    gone: 'Este link foi revogado ou a nota dele foi excluída.',
+    expired: 'Este link expirou em {date}.',
     noKey: 'Este link está incompleto: falta a parte depois do #.',
     bad: 'Não foi possível descriptografar esta nota. Verifique se você copiou o link inteiro.',
     net: 'Não foi possível carregar a nota. Tente de novo em instantes.',
@@ -250,6 +267,14 @@ export function sharePage(nonce: string): string {
   let res;
   try { res = await fetch('/api/share/' + id, { cache: 'no-store', credentials: 'omit' }); } catch { return fail(t.net); }
   if (res.status === 404) return fail(t.gone);
+  // Past its date: say when, in the reader's language.
+  if (res.status === 410) {
+    const info = await res.json().catch(() => null);
+    const at = info && Number.isSafeInteger(info.expiresAt) ? info.expiresAt : null;
+    let date = '';
+    try { date = at ? new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: 'long' }).format(at) : ''; } catch {}
+    return fail(date ? t.expired.replace('{date}', date) : t.gone);
+  }
   if (!res.ok) return fail(t.net);
   try {
     const data = await res.json();
