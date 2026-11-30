@@ -11,6 +11,7 @@ import { createLocalStore, type LocalStore } from '../src/lib/sync/localStore'
 import { NoteSync, PULL_PAGE, type SyncApi } from '../src/lib/sync/engine'
 import { isCategory, newCategory } from '../src/lib/categories'
 import { newBookmark } from '../src/lib/bookmarks'
+import { mergeNotes, undoMerge } from '../src/lib/mergeNotes'
 
 /** In-memory server with the same version semantics as worker/index.ts. */
 class FakeServer implements SyncApi {
@@ -453,6 +454,76 @@ describe('original dates of imported notes', () => {
     await a.sync()
     expect(a.getSnapshot().notes.get(got.id)?.body).toBe('edited')
     expect(a.getSnapshot().notes.get(got.id)?.importedUpdatedAt).toBeUndefined()
+  })
+})
+
+describe('merging notes', () => {
+  // What Notebook.tsx does: the merged note saved, the originals trashed; Undo puts them back and deletes it.
+  const merge = (e: NoteSync, ids: string[]) => {
+    const r = mergeNotes(ids.map((id) => e.getSnapshot().notes.get(id)!), 'Both')
+    e.upsert(r.note, { immediate: true })
+    for (const id of r.from) e.update(id, { trashedAt: Date.now() }, { immediate: true })
+    return r
+  }
+  const undo = (e: NoteSync, r: ReturnType<typeof mergeNotes>) =>
+    undoMerge(r, { update: e.update, destroy: e.destroy, sync: () => e.sync(), current: (id) => e.getSnapshot().notes.get(id), hasLocalWork: e.hasLocalWork })
+
+  it('saves one note, trashes the originals, and Undo puts everything back', async () => {
+    const e = newEngine()
+    await e.start()
+    const a = { ...emptyNote(), title: 'A', body: 'one' }
+    const b = { ...emptyNote(), title: 'B', body: 'two' }
+    e.upsert(a, { immediate: true })
+    e.upsert(b, { immediate: true })
+    await settle(e)
+    const r = merge(e, [a.id, b.id])
+    await settle(e)
+    expect(server.rows.size).toBe(3)
+    expect(e.getSnapshot().notes.get(r.note.id)?.body).toBe('## A\n\none\n\n---\n\n## B\n\ntwo')
+    expect([a.id, b.id].map((id) => !!e.getSnapshot().notes.get(id)?.trashedAt)).toEqual([true, true])
+    await undo(e, r)
+    await settle(e)
+    expect(e.getSnapshot().notes.has(r.note.id)).toBe(false)
+    expect(server.rows.has(r.note.id)).toBe(false)
+    expect([a.id, b.id].map((id) => e.getSnapshot().notes.get(id)?.trashedAt)).toEqual([null, null])
+    expect(e.getSnapshot().status.pending).toBe(0)
+  })
+
+  it('an Undo made offline after the merge reached the server leaves the merged note in the trash, not back on the board', async () => {
+    const e = newEngine()
+    await e.start()
+    const a = { ...emptyNote(), title: 'A', body: 'one' }
+    const b = { ...emptyNote(), title: 'B', body: 'two' }
+    e.upsert(a, { immediate: true })
+    e.upsert(b, { immediate: true })
+    await settle(e)
+    const r = merge(e, [a.id, b.id])
+    await settle(e)
+    server.mode = 'offline'
+    await undo(e, r)
+    server.mode = 'up'
+    await settle(e)
+    expect(e.getSnapshot().notes.get(r.note.id)?.trashedAt).toBeTruthy()
+    expect(server.rows.get(r.note.id)?.trashedAt).toBeTruthy()
+    expect([a.id, b.id].map((id) => e.getSnapshot().notes.get(id)?.trashedAt)).toEqual([null, null])
+  })
+
+  it('works offline, and an Undo before it was ever sent leaves nothing to send', async () => {
+    const e = newEngine()
+    await e.start()
+    const a = { ...emptyNote(), title: 'A', body: 'one' }
+    const b = { ...emptyNote(), title: 'B', body: 'two' }
+    e.upsert(a, { immediate: true })
+    e.upsert(b, { immediate: true })
+    await settle(e)
+    server.mode = 'offline'
+    const r = merge(e, [a.id, b.id])
+    await undo(e, r)
+    server.mode = 'up'
+    await settle(e)
+    expect(server.rows.has(r.note.id)).toBe(false)
+    expect([a.id, b.id].map((id) => e.getSnapshot().notes.get(id)?.trashedAt)).toEqual([null, null])
+    expect(e.getSnapshot().status.pending).toBe(0)
   })
 })
 

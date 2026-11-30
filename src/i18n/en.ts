@@ -1212,6 +1212,18 @@ export const en = {
   'tpl.st.recipe.body': "**Serves:** {{cursor}}\n**Time:** \n\n## Ingredients\n- \n\n## Steps\n1. \n\n## Notes\n",
   'tpl.st.journal.title': "Journal — {{date}}",
   'tpl.st.journal.body': "{{cursor}}\n\n**Grateful for:**\n- \n\n**Tomorrow:**\n- [ ] ",
+  'merge.button': "Merge",
+  'merge.needTwo': "Pick two or more notes to merge",
+  'merge.title': "Merge {n} notes",
+  'merge.what': "One new note gets each note's text in this order, under its title, with a line between them. Labels are combined; the folder and color are the first note's. The {n} notes go to the trash.",
+  'merge.titleLabel': "Title",
+  'merge.order': "In this order",
+  'merge.reminderKept': "The reminder for {when} is kept; the others are dropped.",
+  'merge.remindersPast': "Their reminders have passed, so the merged note has none.",
+  'merge.links': "Notes in the trash aren't shared, so the public links to these notes ({n}) will stop working.",
+  'merge.tooLarge': "Together these notes are too large for one note ({size}, {max} at most). Merge fewer of them.",
+  'merge.confirm': "Merge",
+  'merge.done': "Merged {n} notes",
 } as const
 
 export type MessageKey = keyof typeof en

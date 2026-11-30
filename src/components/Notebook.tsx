@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Archive, ArchiveRestore, Bell, BookCopy, Circle, CircleCheck, FileInput, FileUp, FolderTree, FunnelX, FolderUp, ImagePlus, Keyboard, LayoutGrid, LayoutTemplate, Lock, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Plus, RefreshCw, Rows3, Search, SearchX, Settings, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, BookCopy, Circle, CircleCheck, Combine, FileInput, FileUp, FolderTree, FunnelX, FolderUp, ImagePlus, Keyboard, LayoutGrid, LayoutTemplate, Lock, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Pin, PinOff, Plus, RefreshCw, Rows3, Search, SearchX, Settings, SquareCheckBig, StickyNote, Sun, Tag, Trash2, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -54,6 +54,7 @@ import { SaveIndicator, useSyncLabel } from './SaveIndicator'
 import type { AboutTab } from './AboutDialog'
 const AboutDialog = lazyDialog(() => import('./AboutDialog').then((m) => m.AboutDialog))
 const TemplatesDialog = lazyDialog(() => import('./TemplatesDialog').then((m) => m.TemplatesDialog))
+const MergeNotesDialog = lazyDialog(() => import('./MergeNotesDialog').then((m) => m.MergeNotesDialog))
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { InstallHelpDialog } from './InstallHelpDialog'
 import { RejectedChanges } from './RejectedChanges'
@@ -74,6 +75,7 @@ const CaptureDialog = lazyDialog(() => import('./CaptureDialog').then((m) => m.C
 const QuickSwitcher = lazyDialog(() => import('./QuickSwitcher').then((m) => m.QuickSwitcher))
 import { EmptyState } from './EmptyState'
 import { isBookmark, isCategory, isFiled, isNote, isTemplate } from '@/lib/kinds'
+import { canMerge, undoMerge, type MergeResult } from '@/lib/mergeNotes'
 import { liveTemplates, noteFromTemplate, starterTemplate, templateFromNote, type StarterId } from '@/lib/templates'
 import { copyBookmarkFiles, hasBookmarkFiles } from '@/lib/bookmarkSave'
 import { keepUsedAttachments } from '@/lib/keepAttachments'
@@ -1098,6 +1100,33 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     })
     toast(ids.length === 1 ? t('nb.movedToTrash') : t('nb.movedManyToTrash', { n: ids.length }), {
       action: { label: t('common.undo'), onClick: () => transition(() => ids.forEach((id) => update(id, { trashedAt: null }, { immediate: true }))) },
+    })
+  }
+  /**
+   * Merge the picked notes into one new note (docs/PLAN.md section 17): it's saved, the originals go
+   * to the trash, and one toast undoes both (the originals back, the merged note deleted).
+   */
+  const [mergeOpen, setMergeOpen] = useState(false)
+  const mergeButton = (
+    <Tooltip label={canMerge(picked) ? t('merge.button') : t('merge.needTwo')}>
+      <Button variant="ghost" size="icon-sm" aria-label={t('merge.button')} aria-haspopup="dialog" disabled={!canMerge(picked)} onClick={() => setMergeOpen(true)}>
+        <Combine />
+      </Button>
+    </Tooltip>
+  )
+  const mergeSelected = (r: MergeResult) => {
+    setMergeOpen(false)
+    const trashedAt = Date.now()
+    transition(() => {
+      upsert(r.note, { immediate: true })
+      for (const id of r.from) update(id, { trashedAt }, { immediate: true })
+      setSelected(null)
+    })
+    toast(t('merge.done', { n: r.from.length }), {
+      action: {
+        label: t('common.undo'),
+        onClick: () => transition(() => void undoMerge(r, { update, destroy, sync: () => store.sync(), current: store.current, hasLocalWork: store.hasLocalWork })),
+      },
     })
   }
   /** Add the label to every picked note, or take it off all of them when they all have it. One toast undoes the batch. */
@@ -2610,6 +2639,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             <Button variant="ghost" size="sm" onClick={selectAll}>
               {allPicked ? t('nb.selectNone') : t('nb.selectAll')}
             </Button>
+            {/* Phones: Merge sits up here, where there's room; the row below is full with eight. */}
+            {view.kind !== 'bookmarks' && !readOnly && <span className="sm:hidden">{mergeButton}</span>}
           </div>
           <div className="flex items-center gap-1 max-sm:w-full max-sm:justify-between max-sm:gap-0 max-sm:border-t max-sm:px-0 max-sm:pt-1.5">
             <LabelMenu value={commonLabels(picked)} allLabels={allLabels} onToggle={labelSelected} disabled={!picked.length} />
@@ -2653,6 +2684,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
+            {view.kind !== 'bookmarks' && !readOnly && <span className="max-sm:hidden">{mergeButton}</span>}
             <Button variant="outline" size="sm" className="max-sm:aspect-square max-sm:px-0" disabled={!picked.length} onClick={trashSelected}>
               <Trash2 /> <span className="max-sm:sr-only">{t('nb.trashSelected')}</span>
             </Button>
@@ -2753,6 +2785,13 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         onEditExisting={(id) => setBmDialog({ kind: 'edit', id })}
       />
       <CaptureDialog open={captureOpen} onOpenChange={setCaptureOpen} />
+      <MergeNotesDialog
+        open={mergeOpen && selecting && canMerge(picked)}
+        onOpenChange={setMergeOpen}
+        notes={picked}
+        checkLinks={!demo && !inProtected}
+        onMerge={mergeSelected}
+      />
       <TemplatesDialog
         open={templatesOpen}
         onOpenChange={setTemplatesOpen}
