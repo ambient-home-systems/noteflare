@@ -1,6 +1,6 @@
 # Feature plan
 
-Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Sections 9–19 were added on 2026-11-30: [version history](#9-version-history), [links between notes](#10-links-between-notes), [Outline](#11-outline), [find and replace](#12-find-and-replace), the [quick switcher](#13-quick-switcher), [sort and filter](#14-sort-and-filter), [diagrams and math](#15-diagrams-and-math), [templates](#16-templates) and [merge notes](#17-merge-notes) are built (2026-11-30), 18–19 are **open**; see [The next batch](#the-next-batch). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
+Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Sections 9–19 were added on 2026-11-30: [version history](#9-version-history), [links between notes](#10-links-between-notes), [Outline](#11-outline), [find and replace](#12-find-and-replace), the [quick switcher](#13-quick-switcher), [sort and filter](#14-sort-and-filter), [diagrams and math](#15-diagrams-and-math), [templates](#16-templates), [merge notes](#17-merge-notes) and [print and export](#18-print-pdf-and-single-note-export) are built (2026-11-30), 19 is **open**; see [The next batch](#the-next-batch). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
 
 | # | Feature | Size | Status |
 | --- | --- | --- | --- |
@@ -22,7 +22,7 @@ Status: **everything planned in sections 0–7 is built** (2026-11-24); [push re
 | 15 | [Diagrams and math](#15-diagrams-and-math) | S–M | Done |
 | 16 | [Templates](#16-templates) | S–M | Done |
 | 17 | [Merge notes](#17-merge-notes) | S | Done |
-| 18 | [Print, PDF and single-note export](#18-print-pdf-and-single-note-export) | S–M | **Open** |
+| 18 | [Print, PDF and single-note export](#18-print-pdf-and-single-note-export) | S–M | Done |
 | 19 | [Share link additions](#19-share-link-additions) | S each, pictures M | **Open** |
 
 Sizes are rough: S is a day or two, M about a week, L two to three weeks, XL a month or more of evenings.
@@ -990,7 +990,24 @@ The plan as written:
 
 ## 18. Print, PDF and single-note export
 
-**Open (2026-11-30).** Size S–M.
+**Done (2026-11-30).** Size S–M.
+
+**What was built.** **Print and export** in a note's More menu (after Copy; viewers and Protected too, never a template) opens a panel: **Print…** (Ctrl/⌘+P with a note open, listed under `?`), **Download Markdown**, **Download web page**, **Copy as Markdown**, **Copy with formatting**. With notes selected, **Download** in the selection bar gives one .zip (on phones in its top row, beside Merge). Printing draws the note into `#nf-print` at the end of the page with its pictures decoded first; the print styles hide everything else, undo a dialog's scroll lock so long notes run over several pages, print links with their address, and keep paper white with light code colors and the light diagram whatever the theme or note color. The page title isn't touched. A web page is one HTML file with its styles, its pictures as `data:` addresses and a policy that lets it load nothing (`default-src 'none'; style-src 'unsafe-inline'; img-src data:`); pictures over 20 MB are left out and listed at its end. Markdown is the full export's format: one .md file, or a .zip with the note in its folder and its files in `attachments/` when it has any. New: `src/lib/exportNote.ts` (the HTML, the web page, loading pictures, formulas, diagrams and the highlighter, Markdown files and the .zip writer, now also used by the full export), `src/lib/printNote.ts`. Changed: `src/lib/noteActions.ts`, `NoteActions.tsx` (the panel), `NoteEditor.tsx` (the actions, Ctrl/⌘+P), `Notebook.tsx` (Download in the selection bar), `BackupDialog.tsx` (the shared .zip writer), `src/lib/exportNotes.ts` (`safeName`, `firstLine` exported), `src/lib/mathRender.ts` (MathML only), `ShortcutsDialog.tsx`, `index.css` (print styles), i18n. No server change. Tests: `tests/exportNote.test.ts` (the web page loads nothing from outside, whatever the note holds; the Markdown reads back through the importer, alone and in a .zip; the title is untouched while printing and the copy goes after; the menu).
+
+**How it differs from the plan** (decided while building it):
+
+1. **One HTML builder for print, the web page and the clipboard**, made from the Markdown renderer's HTML output with hooks for pictures, files, note links, formulas and diagrams. It's pure, so what a page can load is decided in one place and tested without a browser. Raw HTML in a note stays text, as in the app.
+2. **Formulas in a downloaded page are MathML**, which browsers draw without KaTeX's styles or fonts; printing uses KaTeX's full output, already loaded in the app.
+3. **A picture from another site becomes a link**, in print too: printing never makes the browser contact a site the note mentions. A file is named (`📎 ticket.pdf (2 MB)`), never linked; a link to another note keeps its words.
+4. **Videos** print and export as their still frame; one without a still is named.
+5. **Copy with formatting** puts the HTML (formulas and diagrams as written) and the Markdown as plain text on the clipboard; the toast says how many pictures were left out. **Copy as Markdown** is the title as a `#` heading, then the text.
+6. **The export code is in the notebook's file**, not loaded on demand: a clipboard write has to start within the click that asked for it. Formulas, diagrams and the highlighter are still fetched only when a note needs them.
+7. **The page title stays the app's own** ("Notes · NoteFlare"), not "NoteFlare" exactly: what matters is that the note's title never goes in it.
+8. **Download for several notes** writes their links to each other as links between their files, as the full export does, and leaves files over 100 MB (500 MB in all) out, as it does.
+
+**Left for later:** headers and footers on paper (date, page numbers), a choice of paper size, PDF without the print dialog, exporting a whole folder, and Ctrl/⌘+P from the board for the selected notes.
+
+The plan as written:
 
 **What EdgeEver does.** A note prints through a page of its own, and exports as Markdown, as one self-contained HTML file, or as a PDF it builds from pictures of each page (so the text in it can't be selected).
 
