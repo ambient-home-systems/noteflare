@@ -77,6 +77,10 @@ interface Props {
 /**
  * Renders Markdown with TanStack Markdown. The library escapes raw HTML and drops
  * executable URLs (javascript:…) by default, so no extra sanitizing step is needed.
+ *
+ * `frontmatter` is off: left on (the library's default), a note whose first line is `---` is drawn
+ * without everything up to the next `---`. A note's body is all text to show, so a leading `---`
+ * is a rule like any other. src/lib/outline.ts and its test rely on the same setting.
  */
 export const NoteMarkdown = memo(function NoteMarkdown({ source, onToggleTask, className, images = true, preview = false }: Props) {
   const { t } = useI18n()
@@ -128,7 +132,7 @@ export const NoteMarkdown = memo(function NoteMarkdown({ source, onToggleTask, c
 
   return (
     <div className={cn('md', className)}>
-      <Markdown components={components} highlighter={code && hl ? hl : undefined}>
+      <Markdown frontmatter={false} components={components} highlighter={code && hl ? hl : undefined}>
         {source}
       </Markdown>
     </div>

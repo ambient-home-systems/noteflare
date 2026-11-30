@@ -71,6 +71,10 @@ describe('a shared note shows its Markdown', () => {
     expect(html('> quoted\n\n---\n\n```js\nconst a = "<b>"\n```')).toBe('<blockquote><p>quoted</p></blockquote><hr><pre><code>const a = &quot;&lt;b&gt;&quot;</code></pre>')
   })
 
+  it('with a first line of --- as a rule, the text under it kept (as in the app)', () => {
+    expect(html('---\n\n## one\n\ntext\n\n---\n\nmore')).toBe('<hr><h3>one</h3><p>text</p><hr><p>more</p>')
+  })
+
   it('with web and email links that open safely, and other addresses as plain text', () => {
     expect(html('[site](https://example.com/a?b=1) and [mail](mailto:me@example.com)')).toBe(
       '<p><a href="https://example.com/a?b=1" target="_blank" rel="noopener noreferrer nofollow">site</a> and ' +
