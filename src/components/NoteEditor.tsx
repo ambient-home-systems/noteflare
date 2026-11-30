@@ -729,6 +729,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
                 textarea={bodyRef.current}
                 from={picker.from}
                 container={bodyRef.current.closest<HTMLElement>('[data-note-editor]')}
+                confine={narrow}
                 notes={candidates}
                 query={linkQuery ?? ''}
                 active={picker.active}

@@ -14,6 +14,8 @@ interface Props {
   from: number
   /** The editor's dialog: the list is drawn inside it, since the dialog shuts out everything outside. */
   container: HTMLElement | null
+  /** Phones: keep the list inside the dialog, which fills the part of the screen the keyboard leaves. */
+  confine?: boolean
   /** The notes to offer, best first. */
   notes: Note[]
   query: string
@@ -39,7 +41,7 @@ export const pickerRowId = (listId: string, index: number) => `${listId}-${index
  * Esc closes it as the top layer, so the note stays open. Rows keep pointer down from taking focus,
  * so a tap picks without closing a phone's keyboard.
  */
-export function NoteLinkPicker({ textarea, from, container, notes, query, active, id, folderOf, onPick, createTitle, onCreate, onActive, onDismiss }: Props) {
+export function NoteLinkPicker({ textarea, from, container, confine, notes, query, active, id, folderOf, onPick, createTitle, onCreate, onActive, onDismiss }: Props) {
   const { t } = useI18n()
   // The caret's place in the text is measured once per `[[`: what's typed after it doesn't move it.
   // The textarea's own box is read each time, so the list follows the editor as it scrolls.
@@ -69,7 +71,7 @@ export function NoteLinkPicker({ textarea, from, container, notes, query, active
           align="start"
           sideOffset={4}
           collisionPadding={8}
-          collisionBoundary={container}
+          collisionBoundary={confine ? container : undefined}
           onOpenAutoFocus={(e) => e.preventDefault()}
           onCloseAutoFocus={(e) => e.preventDefault()}
           // A tap in the text moves the caret there; the list follows from what's then before it.
