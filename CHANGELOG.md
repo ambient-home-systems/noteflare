@@ -159,6 +159,7 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- A note open to read that's mostly diagrams and formulas could hardly be edited on a phone (there's no Edit switch there): only a tap on its words started editing. A tap on the empty space below the note now starts editing at the end, and a tap on a formula starts editing at its source. A tap on a diagram still opens it large.
 - On iPhone and iPad, picking a note in the list that **Link → Link to note…** (or `[[`) opens did nothing: the tap took focus from the text and the list closed before the pick. The list now stays for the tap and links the note where `[[` was.
 - In NoteFlare added to the Home Screen on iPhone or iPad, **Print…** did nothing: iOS doesn't let Home Screen apps print. It now says so and offers **Share as web page**, which can be printed from Files or Safari.
 - Print did nothing on iPhone and iPad (and in Safari): those browsers only print during the tap that asks for it, and the note was still being drawn. Opening **Print and export** now gets the note ready, so **Print…** prints at once; if it isn't ready yet, a **Ready to print** dialog appears and its **Print** button prints.

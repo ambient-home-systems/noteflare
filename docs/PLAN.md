@@ -851,7 +851,7 @@ The plan as written:
 7. **The time limit (10 s) gives up waiting**; Mermaid can't be stopped midway, so a slow diagram keeps the next one waiting until it ends. Drawings are cached (40, by source and theme), so a note opened again shows its diagrams at once.
 8. **Formulas are drawn on cards**, as the plan allowed by naming only diagrams: KaTeX loads with the first card that has one.
 9. **Text from outside the vault** (release notes from GitHub) draws neither, as it shows no pictures.
-10. **Find while reading skips drawn formulas and diagrams**, and a click on one doesn't start editing: their drawn text isn't the source. Find while editing, and search, look in the source.
+10. **Find while reading skips drawn formulas and diagrams**: their drawn text isn't the source. Find while editing, and search, look in the source. A click on a formula starts editing at its source; a click on a diagram opens it large; a click on the empty space below a note starts editing at the end (fixed after release: a note that was mostly drawn couldn't be edited on a phone).
 11. **The large view is a dialog of its own** with the source under a disclosure, not the Images and files viewer, which steps through attachments.
 12. **Limits.** A diagram's source of at most 20 KB (also Mermaid's own `maxTextSize`); a formula of at most 4,000 characters; KaTeX's `maxExpand` 500 and `maxSize` 40em.
 

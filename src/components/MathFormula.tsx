@@ -59,7 +59,8 @@ export function MathInline(props: Props) {
   const display = props['data-display'] !== undefined
   const drawn = useFormula(tex, false)
   const written = display ? `$$${tex}$$` : `$${tex}$`
-  if (drawn && 'html' in drawn) return <span className="math" data-drawn dangerouslySetInnerHTML={{ __html: drawn.html }} />
+  // data-tex: a tap on it starts editing at its source (NoteEditor).
+  if (drawn && 'html' in drawn) return <span className="math" data-drawn data-tex={tex} dangerouslySetInnerHTML={{ __html: drawn.html }} />
   return (
     <code className={drawn ? 'math-error' : undefined} title={drawn?.error}>
       {written}
@@ -71,7 +72,7 @@ export function MathInline(props: Props) {
 export function MathBlock(props: Props) {
   const tex = props['data-tex'] ?? ''
   const drawn = useFormula(tex, true)
-  if (drawn && 'html' in drawn) return <div className="math-block" data-drawn dangerouslySetInnerHTML={{ __html: drawn.html }} />
+  if (drawn && 'html' in drawn) return <div className="math-block" data-drawn data-tex={tex} dangerouslySetInnerHTML={{ __html: drawn.html }} />
   return (
     <div className="drawn-fallback">
       {drawn && <p className="drawn-error">{drawn.error}</p>}
