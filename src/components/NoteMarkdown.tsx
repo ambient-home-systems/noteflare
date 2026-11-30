@@ -31,7 +31,7 @@ function NoteLink({ to: target, href, children }: { to: NoteRef; href?: string; 
   return (
     <a href={BASE.slice(0, -1) + noteHref(target)} className="note-link" data-state={state} onClick={onClick}>
       {children}
-      {(state === 'trash' || state === 'gone') && <span className="note-link-state"> {t(state === 'trash' ? 'links.inTrash' : 'links.gone')}</span>}
+      {(state === 'trash' || state === 'gone') && <span className="note-link-state">{t(state === 'trash' ? 'links.inTrash' : 'links.gone')}</span>}
     </a>
   )
 }

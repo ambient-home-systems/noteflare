@@ -1,13 +1,16 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { Bold, Camera, Code, CloudUpload, Heading2, Italic, Link2, List, ListChecks, ListOrdered, Paperclip, Quote } from 'lucide-react'
+import { Bold, Camera, Code, CloudUpload, FileText, Globe, Heading2, Italic, Link2, List, ListChecks, ListOrdered, Paperclip, Quote } from 'lucide-react'
 import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Segmented } from '@/components/ui/segmented'
 import { Tooltip } from '@/components/ui/tooltip'
-import { continueList, formatEdit, formatShortcut, indentLines, insertTable, sourceOffset, tableCellJump, toggleChecklist, type Edit, type FormatAction } from '@/lib/editing'
+import { continueList, formatEdit, formatShortcut, indentLines, insertNoteLink, insertTable, noteLinkQuery, noteLinkTrigger, sourceOffset, tableCellJump, toggleChecklist, type Edit, type FormatAction } from '@/lib/editing'
+import { backlinks, HERE, inCode, linkCandidates, noteHref, noteLinkMarkdown, NoteLinksContext, parseNoteHref } from '@/lib/noteLinks'
+import { searchText } from '@/lib/search'
+import { isNote } from '@/lib/kinds'
 import { isEmptyNote, toggleTask, type Note, type NotePatch } from '@/lib/notes'
 import { contentChanged, noteSize } from '@/lib/noteModel'
 import { noteDates } from '@/lib/crypto'
@@ -16,6 +19,8 @@ import { dateLocale, useI18n } from '@/i18n'
 import { personName, useSpaceBoard } from '@/lib/spaces'
 import { useInProtected } from '@/lib/protected'
 import { NoteMarkdown } from './NoteMarkdown'
+import { NoteLinkPicker, pickerRowId } from './NoteLinkPicker'
+import { cardName } from './NoteCard'
 import { NoteActions, PinButton } from './NoteActions'
 import { ReminderMenu } from './ReminderMenu'
 import { LabelMenu } from './LabelMenu'
@@ -59,7 +64,19 @@ interface Props {
   live?: Omit<LiveTarget, 'current'> | null
   /** Always holds the newest draft, so the notebook can keep it if the editor fails (EditorBoundary). */
   draftSink?: { current: Note | null }
+  /** Links to other notes: where this note lives, what can be linked to, and how to make a note to link. Absent: no picker. */
+  links?: {
+    /** The router's notation: null (My notes), 'protected', or a shared notebook's id. */
+    notebook: string | null
+    /** This notebook's notes. */
+    notes: readonly Note[]
+    /** Make and save a note with this title (in this folder) to link to; absent for a viewer. */
+    create?: (title: string, category?: string) => Note
+  }
 }
+
+/** "Linked from" shows this many before "Show all". */
+const BACKLINKS_SHOWN = 5
 
 /**
  * Existing notes with text open in reading mode, as their card shows them (the card grows into the
@@ -68,7 +85,7 @@ interface Props {
  */
 const opensInPreview = (note: Note | null) => !!note?.body && note.version > 0
 
-export function NoteEditor({ note, transitionName, allLabels, categories, onCreateCategory, saveState, onSave, onClose, onDeleteForever, onCopy, startWith, current, conflictCopy, live: liveTarget, draftSink }: Props) {
+export function NoteEditor({ note, transitionName, allLabels, categories, onCreateCategory, saveState, onSave, onClose, onDeleteForever, onCopy, startWith, current, conflictCopy, live: liveTarget, draftSink, links }: Props) {
   const { t } = useI18n()
   const [draft, setDraft] = useState<Note | null>(note)
   const [previewState, setPreview] = useState(() => opensInPreview(note))
@@ -83,11 +100,18 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   // DOM when the view transition captures the new state, or the backdrop isn't its
   // own layer and the header and cards show through it while the editor opens.
   const [draftId, setDraftId] = useState(note?.id)
+  // The `[[` picker: where its `[[` starts, the row highlighted, and the caret (the query runs from the brackets to it).
+  const [picker, setPicker] = useState<{ from: number; active: number; caret: number } | null>(null)
+  const [allBacklinks, setAllBacklinks] = useState(false)
   if (note?.id !== draftId) {
     setDraftId(note?.id)
     setDraft(note)
     setPreview(opensInPreview(note))
+    setPicker(null)
+    setAllBacklinks(false)
   }
+  const linking = useContext(NoteLinksContext)
+  const pickerId = useId()
   const bodyRef = useRef<HTMLTextAreaElement>(null)
   const titleRef = useRef<HTMLInputElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -295,6 +319,20 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   const onBodyKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     const el = e.currentTarget
     if (e.nativeEvent.isComposing) return
+    // The `[[` picker has ↑ ↓ Enter and Tab while it's open (Esc is its own: it closes as the top layer).
+    if (pickerOpen && picker && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        if (!pickerRows) return
+        const step = e.key === 'ArrowDown' ? 1 : -1
+        return setPicker({ ...picker, active: (picker.active + step + pickerRows) % pickerRows })
+      }
+      if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey && pickerRows) {
+        e.preventDefault()
+        const n = candidates[picker.active]
+        return n ? pickNote(n) : createAndLink()
+      }
+    }
     const mod = e.metaKey || e.ctrlKey
     if (mod && e.key === 'Enter') {
       e.preventDefault()
@@ -330,6 +368,85 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   // Measured a beat behind typing: a long note is re-serialized to see how close it is to the limit.
   const measured = useDeferredValue(draft)
   const size = useMemo(() => (measured ? noteSize(measured) : null), [measured])
+
+  // ------------------------------------------------------------ links to notes
+
+  const linkQuery = picker && links && draft && !preview && !locked ? noteLinkQuery(draft.body, picker.from, picker.caret) : null
+  const candidates = useMemo(
+    () => (linkQuery === null || !links || !draft ? [] : linkCandidates(links.notes, linkQuery, draft.id, (n) => cardName(n, ''))),
+    [linkQuery, links, draft?.id], // eslint-disable-line react-hooks/exhaustive-deps
+  )
+  const createTitle = useMemo(() => {
+    const title = linkQuery?.trim()
+    if (!title || !links?.create) return null
+    const folded = searchText(title).trim()
+    const taken = links.notes.some((n) => isNote(n) && !n.trashedAt && searchText(cardName(n, '')).trim() === folded)
+    return taken ? null : title
+  }, [linkQuery, links])
+  const pickerRows = candidates.length + (createTitle ? 1 : 0)
+  const pickerOpen = linkQuery !== null
+  const backs = useMemo(
+    () => (links && draft && draft.version > 0 ? backlinks(links.notes, links.notebook, draft.id) : []),
+    [links, draft?.id, draft?.version], // eslint-disable-line react-hooks/exhaustive-deps
+  )
+
+  /** The caret moved or the text changed: the picker follows, or closes when what's before the caret isn't `[[…` any more. */
+  const followPicker = (el: HTMLTextAreaElement) => {
+    if (!picker) return
+    const caret = el.selectionStart
+    if (el.selectionEnd !== caret || noteLinkQuery(el.value, picker.from, caret) === null) return setPicker(null)
+    if (caret !== picker.caret) setPicker({ ...picker, caret, active: 0 })
+  }
+
+  /** Put a link to `n` in place of the `[[…` typed so far (and `]]` right after, if typed too). */
+  const pickNote = (n: Note) => {
+    const el = bodyRef.current
+    if (!el || !picker || !links) return
+    const caret = el.selectionStart
+    const to = el.value.slice(caret, caret + 2) === ']]' ? caret + 2 : caret
+    setPicker(null)
+    applyTo(el, insertNoteLink(el.value, picker.from, to, noteHref({ notebook: links.notebook, id: n.id }), cardName(n, t('card.untitled'))))
+  }
+  const createAndLink = () => {
+    if (!createTitle || !links?.create || !draft) return
+    pickNote(links.create(createTitle, draft.category))
+  }
+
+  /** The format bar's Link to note…: `[[` (and the selected words, as what to look for) at the caret, and the picker open. */
+  const linkToNote = () => {
+    const el = bodyRef.current
+    if (!el) return
+    const { value, selectionStart: a, selectionEnd: b } = el
+    const selection = value.slice(a, b)
+    const text = '[[' + (selection.includes('\n') ? '' : selection)
+    applyTo(el, { from: a, to: b, text, selStart: a + text.length, selEnd: a + text.length })
+    setPicker({ from: a, active: 0, caret: a + text.length })
+  }
+
+  /**
+   * A NoteFlare note's address pasted into the text: a link with the note's title (or the selected
+   * words). Inside a link's `](` it goes in as the address, written the way links are kept.
+   */
+  const pasteNoteLink = (el: HTMLTextAreaElement, pasted: string): boolean => {
+    const text = pasted.trim()
+    if (!text || /\s/.test(text)) return false
+    const ref = parseNoteHref(text, HERE)
+    const { value, selectionStart: a, selectionEnd: b } = el
+    if (!ref || inCode(value, a)) return false
+    const href = noteHref(ref)
+    if (value.slice(a - 2, a) === '](') {
+      applyTo(el, { from: a, to: b, text: href, selStart: a + href.length, selEnd: a + href.length })
+      return true
+    }
+    // Only a note that can be read now: never a closed Protected's, nor one from a notebook you're not in.
+    const target = linking?.find(ref)
+    if (!target) return false
+    const selection = value.slice(a, b)
+    const title = selection.trim() && !selection.includes('\n') ? selection : cardName(target, t('card.untitled'))
+    const md = noteLinkMarkdown(title, href)
+    applyTo(el, { from: a, to: b, text: md, selStart: a + md.length, selEnd: a + md.length })
+    return true
+  }
 
   if (!draft) return null
   const isNew = draft.version === 0
@@ -575,21 +692,65 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               onKeyDown={onBodyKey}
               onPaste={(e) => {
                 const images = imagesOf(e.clipboardData.files)
-                if (!canAttach || !images.length) return
-                e.preventDefault()
-                void addFiles(images)
+                if (canAttach && images.length) {
+                  e.preventDefault()
+                  return void addFiles(images)
+                }
+                if (pasteNoteLink(e.currentTarget, e.clipboardData.getData('text/plain'))) e.preventDefault()
               }}
+              onBlur={() => setPicker(null)}
+              {...(pickerOpen && {
+                'aria-expanded': true,
+                'aria-controls': pickerId,
+                'aria-autocomplete': 'list' as const,
+                ...(picker && picker.active < pickerRows && { 'aria-activedescendant': pickerRowId(pickerId, picker.active) }),
+              })}
               aria-keyshortcuts="Control+Enter Meta+Enter Control+Shift+L Meta+Shift+L Control+B Meta+B Control+I Meta+I Control+K Meta+K"
               value={draft.body}
-              onChange={(e) => change({ body: e.target.value })}
-              onSelect={(e) => selected('body', e.currentTarget)}
+              onChange={(e) => {
+                const el = e.currentTarget
+                change({ body: el.value })
+                if (!links) return
+                const at = noteLinkTrigger(el.value, el.selectionStart, (e.nativeEvent as InputEvent).data ?? null)
+                if (at !== null) setPicker({ from: at, active: 0, caret: el.selectionStart })
+                else followPicker(el)
+              }}
+              onSelect={(e) => {
+                selected('body', e.currentTarget)
+                followPicker(e.currentTarget)
+              }}
               placeholder={t('ed.body')}
               spellCheck
               className="field-sizing-content min-h-36 w-full resize-none bg-transparent font-mono text-[0.875rem] leading-[1.7] outline-none placeholder:font-sans placeholder:text-muted-foreground animate-in fade-in-0 duration-200"
             />
             {live.active && <LiveCarets textarea={bodyRef} cursors={live.cursors} self={live.self} />}
+            {pickerOpen && picker && bodyRef.current && (
+              <NoteLinkPicker
+                textarea={bodyRef.current}
+                from={picker.from}
+                container={bodyRef.current.closest<HTMLElement>('[data-note-editor]')}
+                notes={candidates}
+                query={linkQuery ?? ''}
+                active={picker.active}
+                id={pickerId}
+                folderOf={(n) => (n.category ? (categories.byId.get(n.category)?.title ?? null) : null)}
+                onPick={pickNote}
+                createTitle={createTitle}
+                onCreate={createAndLink}
+                onActive={(active) => setPicker({ ...picker, active })}
+                onDismiss={() => setPicker(null)}
+              />
+            )}
             <AttachmentStrip body={draft.body} onChange={(body) => change({ body })} readOnly={locked} />
             </div>
+          )}
+          {backs.length > 0 && links && (
+            <LinkedFrom
+              notes={allBacklinks ? backs : backs.slice(0, BACKLINKS_SHOWN)}
+              total={backs.length}
+              onShowAll={() => setAllBacklinks(true)}
+              onOpen={(n) => linking?.open({ notebook: links.notebook, id: n.id })}
+            />
           )}
         </div>
 
@@ -700,7 +861,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         )}
 
         {/* Editing: Bold, Italic, Heading, lists, Quote, Link and Code, so nobody needs to know Markdown (ED-02). */}
-        {!preview && !locked && !draft.trashedAt && <FormatBar onFormat={format} narrow={narrow} />}
+        {!preview && !locked && !draft.trashedAt && <FormatBar onFormat={format} narrow={narrow} onLinkToNote={links ? linkToNote : undefined} />}
 
         <div
           // One row on every screen: the everyday buttons, More, and Close at the end (Done, at the top, on phones).
@@ -815,26 +976,90 @@ const FORMAT_BUTTONS: { action: FormatAction; icon: typeof Bold; label: 'fmt.bol
  * prevented), so the selection they act on stays. Phones get 44px targets that share the width;
  * Checklist is on the toolbar below, so it isn't here twice.
  */
-function FormatBar({ onFormat, narrow }: { onFormat: (a: FormatAction) => void; narrow: boolean }) {
+function FormatBar({ onFormat, narrow, onLinkToNote }: { onFormat: (a: FormatAction) => void; narrow: boolean; onLinkToNote?: () => void }) {
   const { t } = useI18n()
+  // The Link menu's choice, acted on once the menu has let go of focus (as Insert table does in More).
+  const chosen = useRef<'web' | 'note' | null>(null)
+  const buttonClass = cn('text-muted-foreground hover:text-foreground', narrow && 'size-11 min-w-0 shrink')
   return (
     <div role="toolbar" aria-label={t('fmt.bar')} aria-orientation="horizontal" className={cn('flex items-center gap-0.5 px-3 pb-1', narrow && 'justify-between border-t border-foreground/10 pt-1')}>
-      {FORMAT_BUTTONS.map(({ action, icon: Icon, label, keys }) => (
-        <Tooltip key={action} label={t(label)}>
-          <Button
-            variant="ghost"
-            size={narrow ? 'icon' : 'icon-sm'}
-            className={cn('text-muted-foreground hover:text-foreground', narrow && 'size-11 min-w-0 shrink')}
-            aria-label={t(label)}
-            aria-keyshortcuts={keys}
-            onPointerDown={(e) => e.preventDefault()}
-            onClick={() => onFormat(action)}
-          >
-            <Icon />
-          </Button>
-        </Tooltip>
-      ))}
+      {FORMAT_BUTTONS.map(({ action, icon: Icon, label, keys }) =>
+        action === 'link' && onLinkToNote ? (
+          // Link: a web address (Ctrl/⌘+K, as before) or another note. Pointer down isn't prevented
+          // here (the menu wouldn't open); the text keeps its selection while it's blurred.
+          <DropdownMenu key={action}>
+            <Tooltip label={t(label)}>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size={narrow ? 'icon' : 'icon-sm'} className={buttonClass} aria-label={t(label)} aria-keyshortcuts={keys}>
+                  <Icon />
+                </Button>
+              </DropdownMenuTrigger>
+            </Tooltip>
+            <DropdownMenuContent
+              align="start"
+              onCloseAutoFocus={(e) => {
+                const choice = chosen.current
+                chosen.current = null
+                if (!choice) return
+                e.preventDefault()
+                if (choice === 'web') onFormat('link')
+                else onLinkToNote()
+              }}
+            >
+              <DropdownMenuItem onSelect={() => (chosen.current = 'web')}>
+                <Globe /> {t('links.webAddress')}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => (chosen.current = 'note')}>
+                <FileText /> {t('links.toNote')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <Tooltip key={action} label={t(label)}>
+            <Button
+              variant="ghost"
+              size={narrow ? 'icon' : 'icon-sm'}
+              className={buttonClass}
+              aria-label={t(label)}
+              aria-keyshortcuts={keys}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => onFormat(action)}
+            >
+              <Icon />
+            </Button>
+          </Tooltip>
+        ),
+      )}
     </div>
+  )
+}
+
+/** Under an open note: the notes in this notebook that link to it. Quiet, so it doesn't compete with the text. */
+function LinkedFrom({ notes, total, onShowAll, onOpen }: { notes: Note[]; total: number; onShowAll: () => void; onOpen: (n: Note) => void }) {
+  const { t } = useI18n()
+  const untitled = t('card.untitled')
+  return (
+    <section aria-label={t('links.linkedFrom')} className="mt-6 border-t border-foreground/10 pt-2 pb-1">
+      <h2 className="text-xs font-medium text-muted-foreground">{t('links.linkedFrom')}</h2>
+      <ul className="mt-0.5">
+        {notes.map((n) => (
+          <li key={n.id}>
+            <button
+              type="button"
+              className="block max-w-full truncate py-1 text-left text-sm text-foreground/80 underline-offset-2 hover:text-foreground hover:underline [@media(pointer:coarse)]:min-h-11"
+              onClick={() => onOpen(n)}
+            >
+              {cardName(n, untitled)}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {total > notes.length && (
+        <button type="button" className="py-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline [@media(pointer:coarse)]:min-h-11" onClick={onShowAll}>
+          {t('links.showAll', { n: total })}
+        </button>
+      )}
+    </section>
   )
 }
 

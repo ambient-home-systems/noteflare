@@ -1103,4 +1103,13 @@ export const vi: Record<MessageKey, string> = {
   'vh.moveConfirm': "Di chuyển",
   'links.inTrash': "(trong thùng rác)",
   'links.gone': "(không còn nữa)",
+  'links.pickerLabel': "Ghi chú để liên kết",
+  'links.archived': "Đã lưu trữ",
+  'links.create': "Tạo ghi chú có tiêu đề “{title}”",
+  'links.noMatch': "Không có ghi chú nào có tiêu đề đó",
+  'links.nothing': "Chưa có ghi chú nào khác để liên kết",
+  'links.webAddress': "Địa chỉ web",
+  'links.toNote': "Liên kết đến ghi chú…",
+  'links.linkedFrom': "Được liên kết từ",
+  'links.showAll': "Hiện tất cả ({n})",
 }

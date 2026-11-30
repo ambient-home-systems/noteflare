@@ -241,6 +241,7 @@
   text-decoration-style: dashed;
 }
 .md .note-link-state {
+  margin-left: 0.3em;
   font-size: 0.85em;
   text-decoration: none;
   display: inline-block;

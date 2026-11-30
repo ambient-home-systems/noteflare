@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyEdit, continueList, formatEdit, formatShortcut, indentLines, insertLink, insertTable, sourceOffset, tableCellJump, toggleChecklist, toggleLinePrefix, toggleWrap, type Edit } from '../src/lib/editing'
+import { applyEdit, continueList, formatEdit, formatShortcut, indentLines, insertLink, insertNoteLink, insertTable, noteLinkQuery, noteLinkTrigger, sourceOffset, tableCellJump, toggleChecklist, toggleLinePrefix, toggleWrap, type Edit } from '../src/lib/editing'
 
 /** Runs an edit on text with "|" marking the cursor (or two "|" a selection) and returns the result with markers. */
 function run(marked: string, fn: (v: string, s: number, e: number) => Edit | null) {
@@ -247,5 +247,46 @@ describe('the format bar (ED-02)', () => {
     expect(k('*', { shiftKey: true, code: 'Digit8' })).toBe('bullet')
     expect(k('L', { shiftKey: true })).toBe('checklist')
     expect(formatShortcut({ key: 'b', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false })).toBeNull()
+  })
+})
+
+describe('links to notes', () => {
+  it('opens the picker on the second [', () => {
+    expect(noteLinkTrigger('See [[', 6, '[')).toBe(4)
+    expect(noteLinkTrigger('[[', 2, '[')).toBe(0)
+    // Not on a third bracket, not after !, not when something else was typed.
+    expect(noteLinkTrigger('[[[', 3, '[')).toBeNull()
+    expect(noteLinkTrigger('![[', 3, '[')).toBeNull()
+    expect(noteLinkTrigger('See [[', 6, null)).toBeNull()
+    expect(noteLinkTrigger('See [[x', 7, 'x')).toBeNull()
+    expect(noteLinkTrigger('See [', 5, '[')).toBeNull()
+  })
+
+  it('opens nothing inside code', () => {
+    const fence = '```sh\nif [['
+    expect(noteLinkTrigger(fence, fence.length, '[')).toBeNull()
+    const inline = 'Run `[['
+    expect(noteLinkTrigger(inline, inline.length, '[')).toBeNull()
+    const after = '```\ncode\n```\n[['
+    expect(noteLinkTrigger(after, after.length, '[')).toBe(after.length - 2)
+  })
+
+  it('reads the query and knows when to close', () => {
+    expect(noteLinkQuery('a [[trip', 2, 8)).toBe('trip')
+    expect(noteLinkQuery('a [[', 2, 4)).toBe('')
+    expect(noteLinkQuery('a [[trip\nx', 2, 10)).toBeNull()
+    expect(noteLinkQuery('a [[tr]ip', 2, 9)).toBeNull()
+    expect(noteLinkQuery('a [[trip', 2, 3)).toBeNull()
+    expect(noteLinkQuery('a [trip', 2, 7)).toBeNull()
+    expect(noteLinkQuery('[[' + 'x'.repeat(81), 0, 83)).toBeNull()
+  })
+
+  it('inserts the link with its title escaped, the caret after it', () => {
+    const value = 'See [[tri and more'
+    const e = insertNoteLink(value, 4, 9, '/notes/note/abc', 'Trip [v2]')
+    const out = applyEdit(value, e)
+    expect(out).toBe('See [Trip \\[v2\\]](/notes/note/abc) and more')
+    expect(out.slice(0, e.selStart)).toBe('See [Trip \\[v2\\]](/notes/note/abc)')
+    expect(e.selEnd).toBe(e.selStart)
   })
 })

@@ -1103,4 +1103,13 @@ export const de: Record<MessageKey, string> = {
   'vh.moveConfirm': "Verschieben",
   'links.inTrash': "(im Papierkorb)",
   'links.gone': "(nicht mehr vorhanden)",
+  'links.pickerLabel': "Notizen zum Verlinken",
+  'links.archived': "Archiviert",
+  'links.create': "Notiz mit dem Titel „{title}“ erstellen",
+  'links.noMatch': "Keine Notiz hat diesen Titel",
+  'links.nothing': "Noch keine anderen Notizen zum Verlinken",
+  'links.webAddress': "Webadresse",
+  'links.toNote': "Mit Notiz verlinken…",
+  'links.linkedFrom': "Verlinkt von",
+  'links.showAll': "Alle anzeigen ({n})",
 }

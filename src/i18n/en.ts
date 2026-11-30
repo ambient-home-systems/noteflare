@@ -1101,6 +1101,15 @@ export const en = {
   'vh.moveConfirm': "Move",
   'links.inTrash': "(in the trash)",
   'links.gone': "(no longer here)",
+  'links.pickerLabel': "Notes to link to",
+  'links.archived': "Archived",
+  'links.create': "Create a note titled “{title}”",
+  'links.noMatch': "No note has that title",
+  'links.nothing': "No other notes to link to yet",
+  'links.webAddress': "Web address",
+  'links.toNote': "Link to note…",
+  'links.linkedFrom': "Linked from",
+  'links.showAll': "Show all ({n})",
 } as const
 
 export type MessageKey = keyof typeof en

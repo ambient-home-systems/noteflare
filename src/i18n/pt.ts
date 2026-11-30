@@ -1103,4 +1103,13 @@ export const pt: Record<MessageKey, string> = {
   'vh.moveConfirm': "Mover",
   'links.inTrash': "(na lixeira)",
   'links.gone': "(não existe mais)",
+  'links.pickerLabel': "Notas para vincular",
+  'links.archived': "Arquivada",
+  'links.create': "Criar uma nota com o título “{title}”",
+  'links.noMatch': "Nenhuma nota tem esse título",
+  'links.nothing': "Ainda não há outras notas para vincular",
+  'links.webAddress': "Endereço da web",
+  'links.toNote': "Vincular a uma nota…",
+  'links.linkedFrom': "Vinculada em",
+  'links.showAll': "Mostrar todas ({n})",
 }

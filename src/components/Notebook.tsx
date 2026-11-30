@@ -1543,6 +1543,18 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     pendingNote.current = { notebook: ref.notebook, id: ref.id }
     pickNotebook(ref.notebook)
   }
+  /** "Create a note titled …" in the picker: saved at once here, in the folder of the note being edited. */
+  const createLinked = (title: string, category?: string): Note => {
+    const n: Note = { ...emptyNote(), title: title.slice(0, 300), ...(category && { category }) }
+    upsert(n, { immediate: true })
+    return n
+  }
+  const editorLinks = useMemo(
+    () => ({ notebook: routeNotebook, notes: store.notes, ...(!readOnly && { create: (title: string, category?: string) => createLinkedRef.current(title, category) }) }),
+    [routeNotebook, store.notes, readOnly],
+  )
+  const createLinkedRef = useRef(createLinked)
+  createLinkedRef.current = createLinked
   const openLinkRef = useRef(openLink)
   openLinkRef.current = openLink
   const linking = useMemo<NoteLinking>(() => {
@@ -2279,6 +2291,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       <NoteEditor
         note={editing}
         draftSink={editorDraft}
+        links={editorLinks}
         transitionName={editing ? (isNewDraft ? 'composer' : vtName(editing.id)) : undefined}
         allLabels={allLabels}
         categories={cats}
