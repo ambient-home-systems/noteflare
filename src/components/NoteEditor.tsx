@@ -715,13 +715,12 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               <Button
                 variant="ghost"
                 size="sm"
-                className="-my-1 shrink-0 gap-1.5 px-2 text-muted-foreground hover:text-foreground max-sm:size-11 max-sm:px-0"
-                aria-label={t('outline.contents')}
+                className="-my-1 shrink-0 gap-1.5 px-2 text-muted-foreground hover:text-foreground max-sm:h-11"
                 {...(wide ? { 'aria-expanded': column, 'aria-controls': column ? outlineId : undefined } : { 'aria-haspopup': 'dialog' as const })}
                 onClick={() => (wide ? setOutlineOpen((open) => !open) : setOutlineSheet(true))}
               >
                 <TableOfContents />
-                <span className="max-sm:hidden">{t('outline.contents')}</span>
+                <span>{t('outline.contents')}</span>
               </Button>
             )}
             {!locked && (
