@@ -173,7 +173,8 @@ export function QuickSwitcher({ open, onOpenChange, onPick, ...input }: Props) {
                     // The field keeps focus, so typing goes on after a click elsewhere in the list.
                     onPointerDown={(e) => e.preventDefault()}
                     onPointerMove={() => i !== current && setActive(i)}
-                    onClick={(e) => pick(hit, e.ctrlKey || e.metaKey)}
+                    // On a Mac a Ctrl-click is a right-click (the browser's menu), so only ⌘ opens a new tab there.
+                    onClick={(e) => pick(hit, isMac ? e.metaKey : e.ctrlKey || e.metaKey)}
                   >
                     <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                     <span className="flex min-w-0 flex-1 flex-col">

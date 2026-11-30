@@ -152,8 +152,9 @@ async function staticAsset(req, url) {
   const hit = await caches.match(req, { ignoreSearch: true })
   if (hit) return hit
   const res = await fetch(req)
-  // Hashed build files never change, so they're safe to cache on first use.
-  if (res.ok && res.type === 'basic' && url.pathname.startsWith('/assets/')) {
+  // Hashed build files never change, so they're safe to cache on first use. Never a page served in
+  // a missing file's place (an older version's file after a deploy): it would fail every time after.
+  if (res.ok && res.type === 'basic' && url.pathname.startsWith('/assets/') && !(res.headers.get('Content-Type') || '').startsWith('text/html')) {
     const cache = await caches.open(CACHE)
     void cache.put(req, res.clone())
   }

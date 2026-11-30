@@ -8,6 +8,7 @@ import { lazy, Suspense } from 'react'
 
 import { loadNotebook } from '@/lib/lazy'
 import { DEPLOY_GUIDE_URL } from '@/lib/links'
+import { AppBoundary } from '@/components/AppBoundary'
 
 const DemoBanner = import.meta.env.VITE_DEMO === '1' ? lazy(() => import('@/lib/demo').then((m) => ({ default: m.DemoBanner }))) : null
 
@@ -103,7 +104,10 @@ export default function App() {
             <DemoBanner />
           </Suspense>
         )}
-        <Gate />
+        {/* Never a blank page: a part that fails to load (often after a deploy) reloads once, else says so. */}
+        <AppBoundary>
+          <Gate />
+        </AppBoundary>
       </VaultProvider>
       <Toaster />
       <ConfirmHost />

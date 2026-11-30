@@ -159,6 +159,8 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- After an update, NoteFlare could open to a blank page: a piece of the app that had moved was answered with the page itself, which the browser refused, and the offline copy could keep that answer. A missing piece now gets a plain "not found", is never kept offline, and the app reloads once to fetch the new version; if it still can't load, it says so with a **Reload** button instead of a blank page.
+- On a Mac, Ctrl-clicking a row in the quick switcher opened the browser's menu (Ctrl-click is a right-click there). ⌘-click opens it in a new tab, as ⌘+Enter does.
 - In Safari (Mac, iPhone and iPad), notes on the board could go blank and the columns jump (five became three) as the pointer moved over them. Safari took cards in the later columns for off-screen ones and skipped drawing them; it now draws every card, as other browsers still skip only cards far off screen.
 - A note open to read that's mostly diagrams and formulas could hardly be edited on a phone (there's no Edit switch there): only a tap on its words started editing. A tap on the empty space below the note now starts editing at the end, and a tap on a formula starts editing at its source. A tap on a diagram still opens it large.
 - On iPhone and iPad, picking a note in the list that **Link → Link to note…** (or `[[`) opens did nothing: the tap took focus from the text and the list closed before the pick. The list now stays for the tap and links the note where `[[` was.

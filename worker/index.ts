@@ -1450,7 +1450,17 @@ app.all('/__download/*', (c) => c.text('Not found', 404))
 
 // Everything else is the app itself (the Worker runs first for every path, so the share host
 // above can refuse it). Without an ASSETS binding (tests), there is nothing to serve.
-app.all('*', (c) => (c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : c.notFound()))
+app.all('*', async (c) => {
+  if (!c.env.ASSETS) return c.notFound()
+  const res = await c.env.ASSETS.fetch(c.req.raw)
+  // A build file that isn't there (an older version's, after a deploy) is a 404, never the app's page:
+  // served as a script, the page fails in a way the app can't tell from a broken network, and the
+  // service worker would keep it under the file's name.
+  if (c.req.path.startsWith('/assets/') && (res.headers.get('Content-Type') ?? '').startsWith('text/html')) {
+    return c.text('Not found', 404, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
+  }
+  return res
+})
 
 app.onError((err, c) => {
   console.error(err)
