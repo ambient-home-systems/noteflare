@@ -1,4 +1,4 @@
-import { useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { Bold, Camera, Code, CloudUpload, FileText, Globe, Heading2, Italic, Link2, List, ListChecks, ListOrdered, Paperclip, Quote, TableOfContents } from 'lucide-react'
 import { toast } from 'sonner'
@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Segmented } from '@/components/ui/segmented'
 import { Tooltip } from '@/components/ui/tooltip'
-import { continueList, formatEdit, formatShortcut, indentLines, insertNoteLink, insertTable, noteLinkQuery, noteLinkTrigger, sourceOffset, tableCellJump, toggleChecklist, type Edit, type FormatAction } from '@/lib/editing'
+import { continueList, formatEdit, formatShortcut, indentLines, insertNoteLink, insertTable, noteLinkQuery, noteLinkTrigger, replaceAllMatches, replaceMatch, sourceOffset, tableCellJump, toggleChecklist, type Edit, type FormatAction } from '@/lib/editing'
 import { backlinks, HERE, inCode, linkCandidates, noteHref, noteLinkMarkdown, NoteLinksContext, parseNoteHref } from '@/lib/noteLinks'
 import { searchText } from '@/lib/search'
 import { isNote } from '@/lib/kinds'
@@ -41,6 +41,8 @@ import { ResumeMismatchError, unfinishedHeader, UploadGate } from '@/lib/files'
 import { forgetUpload, rememberUpload, unfinishedFor, type UnfinishedUpload } from '@/lib/unfinishedUploads'
 import { cn } from '@/lib/utils'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
+import { isMac } from '@/lib/platform'
+import { FindBar, FindMarks, useFind } from './FindBar'
 
 interface Props {
   note: Note | null
@@ -75,10 +77,23 @@ interface Props {
     /** Make and save a note with this title (in this folder) to link to; absent for a viewer. */
     create?: (title: string, category?: string) => Note
   }
+  /** The board's search when this note was opened from it: the note opens with it in the find bar. */
+  findQuery?: string
 }
 
 /** "Linked from" shows this many before "Show all". */
 const BACKLINKS_SHOWN = 5
+
+/** Find in note: the bar, what's typed in it, and the replace row. */
+interface FindState {
+  open: boolean
+  query: string
+  replacement: string
+  replacing: boolean
+  /** Opened with a search carried in from the board: closed again quietly if the text has none of it. */
+  seeded: boolean
+}
+const startFind = (q?: string): FindState => ({ open: !!q, query: q ?? '', replacement: '', replacing: false, seeded: !!q })
 
 /** Nothing folded in Contents: one Set for every note, so the rows' memo holds. */
 const NO_FOLDS: ReadonlySet<string> = new Set()
@@ -90,7 +105,7 @@ const NO_FOLDS: ReadonlySet<string> = new Set()
  */
 const opensInPreview = (note: Note | null) => !!note?.body && note.version > 0
 
-export function NoteEditor({ note, transitionName, allLabels, categories, onCreateCategory, saveState, onSave, onClose, onDeleteForever, onCopy, startWith, current, conflictCopy, live: liveTarget, draftSink, links }: Props) {
+export function NoteEditor({ note, transitionName, allLabels, categories, onCreateCategory, saveState, onSave, onClose, onDeleteForever, onCopy, startWith, current, conflictCopy, live: liveTarget, draftSink, links, findQuery }: Props) {
   const { t } = useI18n()
   const [draft, setDraft] = useState<Note | null>(note)
   const [previewState, setPreview] = useState(() => opensInPreview(note))
@@ -113,6 +128,10 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   const [outlineSheet, setOutlineSheet] = useState(false)
   // What's folded, per note id, as hashes (never the headings' words); in memory until NoteFlare locks.
   const [folds, setFolds] = useState<ReadonlyMap<string, ReadonlySet<string>>>(() => new Map())
+  // Find in note (docs/PLAN.md section 12). In memory only: never stored, never in the address.
+  const [find, setFind] = useState<FindState>(() => startFind(findQuery))
+  // Aa stays as set from note to note, until NoteFlare locks.
+  const [findExact, setFindExact] = useState(false)
   if (note?.id !== draftId) {
     setDraftId(note?.id)
     setDraft(note)
@@ -120,6 +139,8 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
     setPicker(null)
     setAllBacklinks(false)
     setOutlineSheet(false)
+    // Every note starts with its own bar, so nothing typed in a Protected note's shows outside it.
+    setFind(startFind(findQuery))
   }
   const linking = useContext(NoteLinksContext)
   const pickerId = useId()
@@ -128,6 +149,9 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   const scrollRef = useRef<HTMLDivElement>(null)
   // The reading-mode wrapper around NoteMarkdown, where Contents finds the drawn headings.
   const textRef = useRef<HTMLDivElement>(null)
+  const findBar = useRef<HTMLDivElement>(null)
+  const findInput = useRef<HTMLInputElement>(null)
+  const replaceInput = useRef<HTMLInputElement>(null)
   // The heading picked in the sheet, gone to once the sheet has closed and let go of focus.
   const pickedHeading = useRef<Heading | null>(null)
   const outlineId = useId()
@@ -398,6 +422,107 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   const section = useSectionInView({ enabled: !!draft && preview && (column || sheet), scroller: scrollRef, text: textRef, headings: outline })
   const marked = markedRow(outlineList, section.active)?.key ?? null
 
+  // One function for the note's life, so the drawn note isn't rebuilt each time the editor renders
+  // (its links and checkboxes would be new nodes, and the find bar's marks would point at nothing).
+  const toggleRef = useRef<(i: number) => void>(() => {})
+  toggleRef.current = (i) => change({ body: toggleTask((draftRef.current ?? draft)?.body ?? '', i) })
+  const onToggleTask = useCallback((i: number) => toggleRef.current(i), [])
+
+  // ------------------------------------------------------------ find in note (docs/PLAN.md section 12)
+
+  const canReplace = !locked
+  const replaceRow = find.open && canReplace && !preview && (narrow || find.replacing)
+  const finder = useFind({ open: find.open, query: find.query, exact: findExact, preview, body: draft?.body ?? '', noteId: draftId, bodyRef, textRef, scrollRef })
+
+  // A search carried in: shown with its first match in view, or not at all when the text has none of it. Nothing takes focus.
+  useEffect(() => {
+    if (!find.seeded || !finder.ready) return
+    setFind((f) => (f.seeded ? { ...f, open: finder.count > 0, seeded: false } : f))
+  }, [find.seeded, finder.ready, finder.count])
+
+  /** Opens the bar (with the replace row), starting from what's selected on one line, and puts focus in it. */
+  const openFind = (replace = false) => {
+    let selected = ''
+    const el = bodyRef.current
+    if (!preview && el && document.activeElement === el) selected = el.value.slice(el.selectionStart, el.selectionEnd)
+    else if (preview) {
+      const sel = window.getSelection()
+      if (sel && !sel.isCollapsed && sel.anchorNode && textRef.current?.contains(sel.anchorNode)) selected = sel.toString()
+    }
+    const query = selected && !selected.includes('\n') && selected.length <= 200 ? selected : find.query
+    flushSync(() => {
+      if (replace && preview && canReplace) setPreview(false)
+      setFind((f) => ({ ...f, open: true, seeded: false, query, replacing: f.replacing || replace }))
+    })
+    const field = replace && query && replaceInput.current ? replaceInput.current : findInput.current
+    field?.focus()
+    field?.select()
+  }
+
+  /** Closes the bar. Editing, the text gets focus with the current match selected; reading, the note keeps the keyboard. */
+  const closeFind = () => {
+    const el = bodyRef.current
+    if (!preview && el) {
+      const now = finder.currentNow()
+      const m = now.matches[now.index]
+      el.focus({ preventScroll: true })
+      if (m) el.setSelectionRange(m.start, m.end)
+    } else findBar.current?.closest<HTMLElement>('[data-note-editor]')?.focus({ preventScroll: true })
+    setFind((f) => ({ ...f, open: false, seeded: false }))
+  }
+
+  /**
+   * Ctrl/⌘+F opens the bar; Ctrl+H (⌘⌥F on a Mac, where ⌘H hides the app) opens it to replace. A second
+   * Ctrl/⌘+F with focus in the bar is the browser's own find. Menus and other dialogs keep their keys.
+   */
+  const findKeyRef = useRef<(e: globalThis.KeyboardEvent) => void>(() => {})
+  findKeyRef.current = (e) => {
+    if (e.defaultPrevented || e.isComposing) return
+    const isFind = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f'
+    const isReplace = canReplace && (isMac ? e.metaKey && e.altKey && !e.ctrlKey && e.code === 'KeyF' : e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && e.key.toLowerCase() === 'h')
+    if (!isFind && !isReplace) return
+    const el = e.target instanceof Element ? e.target : document.activeElement
+    if (el?.closest('[role=menu]')) return
+    if (el?.closest('[role=dialog], [role=alertdialog]') && !el.closest('[data-note-editor]')) return
+    if (isFind && findBar.current?.contains(el)) return
+    e.preventDefault()
+    openFind(isReplace)
+  }
+  useEffect(() => {
+    if (!draftId) return
+    const onKey = (e: globalThis.KeyboardEvent) => findKeyRef.current(e)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [draftId])
+
+  /** Replace the current match, found again in the text as it is now, and go on to the next. */
+  const replaceOne = () => {
+    const el = bodyRef.current
+    if (!el || !canReplace) return
+    const now = finder.currentNow()
+    const m = now.matches[now.index]
+    if (!m || now.words) return
+    const back = document.activeElement as HTMLElement | null
+    applyTo(el, replaceMatch(m, find.replacement))
+    // Not the same match again when the new text holds the old.
+    finder.continueFrom(m.start + find.replacement.length)
+    back?.focus()
+  }
+  /** Every match replaced as one edit: one Undo takes it back. */
+  const replaceAll = () => {
+    const el = bodyRef.current
+    if (!el || !canReplace) return
+    const now = finder.currentNow()
+    if (now.words) return
+    const edit = replaceAllMatches(el.value, now.matches, find.replacement)
+    if (!edit) return
+    const back = document.activeElement as HTMLElement | null
+    applyTo(el, edit)
+    finder.continueFrom(edit.selStart)
+    back?.focus()
+    toast(t('find.replaced', { n: now.matches.length }))
+  }
+
   // ------------------------------------------------------------ links to notes
 
   const linkQuery = picker && links && draft && !preview && !locked ? noteLinkQuery(draft.body, picker.from, picker.caret) : null
@@ -664,6 +789,13 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
             : null),
         }}
         data-note-editor=""
+        onEscapeKeyDown={(e) => {
+          // The find bar is the top layer only while focus is in it; otherwise Esc closes the note, as always.
+          if (find.open && findBar.current?.contains(document.activeElement)) {
+            e.preventDefault()
+            closeFind()
+          }
+        }}
         onOpenAutoFocus={(e) => {
           // A new note starts at its title; an existing one opens to read, with nothing focused.
           e.preventDefault()
@@ -739,6 +871,30 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           </div>
         )}
         {(live.status || live.others.length > 0) && <LivePresence status={live.status} others={live.others} self={live.self} typing={live.typing} />}
+        {find.open && (
+          <FindBar
+            barRef={findBar}
+            inputRef={findInput}
+            replaceRef={replaceInput}
+            query={find.query}
+            onQuery={(query) => setFind((f) => ({ ...f, query, seeded: false }))}
+            exact={findExact}
+            onExact={setFindExact}
+            count={finder.count}
+            index={finder.index}
+            words={finder.words}
+            onNext={finder.next}
+            onPrev={finder.prev}
+            onClose={closeFind}
+            canReplace={canReplace}
+            replaceRow={replaceRow}
+            onToggleReplace={() => (replaceRow ? setFind((f) => ({ ...f, replacing: false })) : openFind(true))}
+            replacement={find.replacement}
+            onReplacement={(replacement) => setFind((f) => ({ ...f, replacement }))}
+            onReplace={replaceOne}
+            onReplaceAll={replaceAll}
+          />
+        )}
 
         {/* Always here, so the scrolling box and the textarea are never remounted when Contents opens. Phones: not a box at all. */}
         <div className="min-w-0 max-sm:contents sm:flex sm:min-h-0">
@@ -774,13 +930,13 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               onClick={editAt}
             >
               {draft.body ? (
-                <NoteMarkdown source={draft.body} onToggleTask={locked ? undefined : (i) => change({ body: toggleTask(draft.body, i) })} />
+                <NoteMarkdown source={draft.body} onToggleTask={locked ? undefined : onToggleTask} />
               ) : (
                 <p className="text-muted-foreground">{t('ed.noContent')}</p>
               )}
             </div>
           ) : (
-            <div key="edit" className="relative">
+            <div key="edit" className="relative isolate">
             <textarea
               ref={bodyRef}
               onKeyDown={onBodyKey}
@@ -799,7 +955,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
                 'aria-autocomplete': 'list' as const,
                 ...(picker && picker.active < pickerRows && { 'aria-activedescendant': pickerRowId(pickerId, picker.active) }),
               })}
-              aria-keyshortcuts="Control+Enter Meta+Enter Control+Shift+L Meta+Shift+L Control+B Meta+B Control+I Meta+I Control+K Meta+K"
+              aria-keyshortcuts="Control+Enter Meta+Enter Control+Shift+L Meta+Shift+L Control+B Meta+B Control+I Meta+I Control+K Meta+K Control+F Meta+F"
               value={draft.body}
               onChange={(e) => {
                 const el = e.currentTarget
@@ -817,6 +973,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               spellCheck
               className="field-sizing-content min-h-36 w-full resize-none bg-transparent font-mono text-[0.875rem] leading-[1.7] outline-none placeholder:font-sans placeholder:text-muted-foreground animate-in fade-in-0 duration-200"
             />
+            {find.open && <FindMarks textarea={bodyRef} matches={finder.matches} current={finder.index} body={draft.body} />}
             {live.active && <LiveCarets textarea={bodyRef} cursors={live.cursors} self={live.self} />}
             {pickerOpen && picker && bodyRef.current && (
               <NoteLinkPicker
@@ -957,7 +1114,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         )}
 
         {/* Editing: Bold, Italic, Heading, lists, Quote, Link and Code, so nobody needs to know Markdown (ED-02). */}
-        {!preview && !locked && !draft.trashedAt && <FormatBar onFormat={format} narrow={narrow} onLinkToNote={links ? linkToNote : undefined} />}
+        {!preview && !locked && !draft.trashedAt && !(narrow && find.open) && <FormatBar onFormat={format} narrow={narrow} onLinkToNote={links ? linkToNote : undefined} />}
 
         <div
           // One row on every screen: the everyday buttons, More, and Close at the end (Done, at the top, on phones).
@@ -1036,6 +1193,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
             categories={categories}
             onCreateCategory={onCreateCategory}
             onInsertTable={addTable}
+            onFind={() => openFind()}
             onChange={(p) => change(p, 'trashedAt' in p || 'archived' in p)}
             onDeleteForever={() => onDeleteForever(draft.id)}
             onCopy={() => onCopy(draft)}

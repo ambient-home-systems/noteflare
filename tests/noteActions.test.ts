@@ -38,3 +38,13 @@ describe('Copy link to note', () => {
     expect(noteActions(base)).not.toContain('copyLink')
   })
 })
+
+describe('Find in note', () => {
+  it('comes first in the editor menu when asked for, for a viewer too, never in the trash or on cards', () => {
+    expect(editorMoreActions({ ...base, find: true })[0]).toBe('find')
+    expect(editorMoreActions({ ...base, readOnly: true, find: true })).toEqual(['find', 'share', 'copy', 'pin', 'archive'])
+    expect(editorMoreActions({ ...base, trashed: true, find: true })).toEqual(['restore', 'deleteForever'])
+    expect(noteActions({ ...base, find: true })).not.toContain('find')
+    expect(editorMoreActions(base)).not.toContain('find')
+  })
+})

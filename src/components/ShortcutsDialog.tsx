@@ -1,7 +1,7 @@
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useI18n, type MessageKey } from '@/i18n'
+import { isMac } from '@/lib/platform'
 
-const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 const MOD = isMac ? '⌘' : 'Ctrl'
 
 const GROUPS: { title: MessageKey; rows: [string[], MessageKey][] }[] = [
@@ -19,6 +19,8 @@ const GROUPS: { title: MessageKey; rows: [string[], MessageKey][] }[] = [
     rows: [
       [[MOD, 'Enter'], 'kb.close'],
       [['Esc'], 'kb.esc'],
+      [[MOD, 'F'], 'kb.find'],
+      [isMac ? ['⌘', '⌥', 'F'] : ['Ctrl', 'H'], 'kb.replace'],
       [['Enter'], 'kb.continue'],
       [['Tab'], 'kb.indent'],
       [['Tab'], 'kb.table'],

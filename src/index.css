@@ -49,6 +49,14 @@
   --note-rose: #f3dada;
   --note-clay: #efdcc8;
   --note-slate: #dfe3e7;
+
+  /* Find in note. Reading: the highlight sets its own ink, so one pair serves both themes. */
+  --find: #ffe066;
+  --find-current: #ff9632;
+  --find-ink: #1c1b1a;
+  /* Editing: marks sit under the textarea's text, which keeps the theme's color. */
+  --find-under: #ffe066;
+  --find-under-current: #ffb561;
 }
 
 .dark {
@@ -81,6 +89,9 @@
   --note-rose: #42292c;
   --note-clay: #423024;
   --note-slate: #2b3136;
+
+  --find-under: #6f5c00;
+  --find-under-current: #8a4500;
 }
 
 /*
@@ -736,4 +747,14 @@ select,
 textarea,
 [role='button'] {
   touch-action: manipulation;
+}
+
+/* Find in note while reading (src/components/FindBar.tsx): drawn over the text, which stays as React made it. */
+::highlight(nf-find) {
+  background-color: var(--find);
+  color: var(--find-ink);
+}
+::highlight(nf-find-current) {
+  background-color: var(--find-current);
+  color: var(--find-ink);
 }
