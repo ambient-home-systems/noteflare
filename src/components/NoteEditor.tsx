@@ -309,17 +309,37 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
 
   /**
    * A click on the text in reading mode: start editing with the caret where the click was, the
-   * clicked line kept where it was on screen. Links, checkboxes, pictures and files keep their own
-   * click, and a drag that selected text stays a selection. The textarea is rendered and focused
-   * within the click, so phones open the keyboard.
+   * clicked line kept where it was on screen. Links, checkboxes, pictures, files and diagrams keep
+   * their own click, and a drag that selected text stays a selection. A drawn formula starts editing
+   * at its source. The textarea is rendered and focused within the click, so phones open the keyboard.
    */
   const editAt = (e: MouseEvent<HTMLDivElement>) => {
     if (locked || e.button !== 0) return
-    if ((e.target as HTMLElement).closest('a, input, button, label, summary, img, video, audio, [data-media], [data-drawn]')) return
+    const target = e.target as HTMLElement
+    const formula = target.closest<HTMLElement>('[data-tex]')
+    if (!formula && target.closest('a, input, button, label, summary, img, video, audio, [data-media], [data-drawn]')) return
     if (!window.getSelection()?.isCollapsed) return
+    const body = draft?.body ?? ''
+    // A formula: its source in the text (the first with that TeX), the caret after it.
+    const tex = formula?.dataset.tex
+    const at = tex ? (body.indexOf(tex) >= 0 ? body.indexOf(tex) + tex.length : null) : previewOffset(e.currentTarget, e.clientX, e.clientY, body)
+    startEditing(at, e.clientY)
+  }
+
+  /**
+   * The empty space under a note open to read: a tap there starts editing at the end. A note mostly
+   * drawn (a diagram, formulas) has little text to tap, and on phones there's no Edit switch.
+   */
+  const editBelow = (e: MouseEvent<HTMLDivElement>) => {
+    if (!preview || locked || e.button !== 0 || e.target !== e.currentTarget) return
+    if (!window.getSelection()?.isCollapsed) return
+    startEditing(null, e.clientY)
+  }
+
+  /** Switch to editing within this click, the caret at `at` (or the end), the line at `clientY` kept where it was. */
+  const startEditing = (at: number | null, clientY: number) => {
     const scroller = scrollRef.current
-    const fromTop = scroller ? e.clientY - scroller.getBoundingClientRect().top : 0
-    const at = previewOffset(e.currentTarget, e.clientX, e.clientY, draft?.body ?? '')
+    const fromTop = scroller ? clientY - scroller.getBoundingClientRect().top : 0
     flushSync(() => setPreview(false))
     const el = bodyRef.current
     if (!el) return
@@ -1083,7 +1103,8 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         )}
         <div
           ref={scrollRef}
-          className="min-h-40 min-w-0 overflow-y-auto overscroll-contain px-5 py-2 max-sm:min-h-0 max-sm:flex-1 sm:max-h-[60vh] sm:flex-1"
+          className={cn('min-h-40 min-w-0 overflow-y-auto overscroll-contain px-5 py-2 max-sm:min-h-0 max-sm:flex-1 sm:max-h-[60vh] sm:flex-1', preview && !locked && 'cursor-text')}
+          onClick={editBelow}
           onDragOver={(e) => {
             if (canAttach && Array.from(e.dataTransfer.types).includes('Files')) e.preventDefault()
           }}
