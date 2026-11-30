@@ -1,6 +1,6 @@
 # Feature plan
 
-Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Sections 9–19 were added on 2026-11-30 and are **open**: see [The next batch](#the-next-batch). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
+Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Sections 9–19 were added on 2026-11-30: [version history](#9-version-history) is built (2026-11-30), 10–19 are **open**; see [The next batch](#the-next-batch). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
 
 | # | Feature | Size | Status |
 | --- | --- | --- | --- |
@@ -13,7 +13,7 @@ Status: **everything planned in sections 0–7 is built** (2026-11-24); [push re
 | 6 | [Protected notes](#6-protected-notes) | M | Done |
 | 7 | [Navigation](#7-navigation) | S | Done |
 | 8 | [Reminders that ring when NoteFlare is closed](#8-push-reminders) | M–L | **Open** |
-| 9 | [Version history](#9-version-history) | M | **Open** |
+| 9 | [Version history](#9-version-history) | M | Done |
 | 10 | [Links between notes, and backlinks](#10-links-between-notes) | S–M | **Open** |
 | 11 | [Outline](#11-outline) | S | **Open** |
 | 12 | [Find and replace in a note](#12-find-and-replace) | S | **Open** |
@@ -535,7 +535,25 @@ Suggested order: 9 first, because it is the only one that protects data. Then 10
 
 ## 9. Version history
 
-**Open (2026-11-30).** Size M.
+**Done (2026-11-30).** Size M.
+
+**What was built.** As planned below: **Version history…** in the editor's More menu (your notes, Protected, shared notebooks, viewers too, and the demo) lists versions by day and time, shows one as it was or as **Changes** against the note now (lines removed since in red with `−`, added since with `+`, long unchanged runs folded), and offers **Restore this version** (with Undo), **Copy to a new note**, **Delete this version** and **Delete all earlier versions**. Server: `migrations/0018_revisions.sql`, `worker/revisions.ts` (the copy on save, the routes, deletes, the daily thinning and recount), with thin call sites in `worker/index.ts` and `worker/spaces.ts`. App: `keep` in `src/lib/sync/engine.ts`, `src/lib/revisions.ts`, `src/lib/textDiff.ts`, `src/components/VersionHistoryDialog.tsx` (its own chunk). Storage → "Earlier versions of notes". Tests: `tests/revisions.test.ts` (in `test:critical`), and additions to the sync, shared-notebook sync, demo and note-actions tests.
+
+**How it differs from the plan** (decided while building it):
+
+1. **A version is identified by the note version it holds** (the copy of a row at version 7 has id 7), not a random id. Keeping one is idempotent: a primary-key conflict means it is already kept.
+2. **A "keep now" route**, `POST …/revisions { version }`, copies the current row whatever the 5-minute spacing. Restore calls it first, so the text a restore replaces is always kept; the restore itself is still an ordinary save.
+3. **Thinning keeps the first version kept on each UTC day, not the last.** A version holds the note as it was *before* a save, so the first one kept on a day is the note as the previous day's editing left it; keeping the last would drop up to the final five minutes of each day. What you see is what was decided: one version a day, the note's last state that day. The cron thins the three whole days that ended at least a day ago, so a missed run heals itself.
+4. **Two timestamps per version.** `saved_at` is when that content was last saved (the dialog shows it); `created_at` is when it was kept, by the server's clock (spacing, thinning and expiry use it).
+5. **Two people per shared version.** `saved_by` (who saved that content, shown in the list) and `kept_by` (whose save kept it, whose storage it counts toward).
+6. **`keep` is decided in the engine without decrypting anything**, from the title and text before the edits not yet queued, rather than from the outbox's `base`. Notes only, never bookmarks or folders; typing something and deleting it before the save sends none.
+7. **Moving into or out of Protected asks first, only when the note has versions.** That move had no confirmation (a toast with Undo), so "the confirmation says so" became a confirm dialog shown only when there is history to lose. Moving several notes asks once.
+8. **Storage for versions is its own column**, `storage_usage.revision_bytes`, beside the attachment count, because that count is rebuilt from an R2 listing and would overwrite it. `GET /storage` reports it as `versions`; `used` stays attachments.
+9. **In a shared notebook the "who" shows once a version is decrypted** (the newest 50 open in the background), because a save by a live session's writer shows no name, and whether a save was live is inside the ciphertext.
+
+**Left for later:** versions in backups, `keep` from the SDK and the CLI (their saves keep nothing yet), and the menu entry on cards.
+
+The plan as written:
 
 **What EdgeEver does.** On a save, its server keeps the note as it was before, at most once every 5 minutes, and shows a timeline with a line-by-line comparison against the note today. Restoring keeps the replaced state too.
 

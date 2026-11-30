@@ -63,6 +63,7 @@ The Deploy workflow runs the same checks on every pull request and before every 
 | `backups`, `export` | A backup or export can't be restored |
 | `attachments` | Images and files are lost, or served to someone else |
 | `sdkUnknownFields` | An SDK edit deletes note fields added by a newer version |
+| `revisions` | A save or a delete fails, or earlier versions of notes leak to another person, outlive their note, or are lost |
 
 A new test file joins `test:critical` in `package.json` only when it guards one of these.
 
