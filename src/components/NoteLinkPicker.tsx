@@ -30,6 +30,8 @@ interface Props {
   onCreate: () => void
   onActive: (index: number) => void
   onDismiss: () => void
+  /** A row is being pressed: the text may lose focus before the click (iPhone, iPad), and the list stays. */
+  onPickStart?: () => void
 }
 
 /** A row's id, for aria-activedescendant. */
@@ -41,7 +43,7 @@ export const pickerRowId = (listId: string, index: number) => `${listId}-${index
  * Esc closes it as the top layer, so the note stays open. Rows keep pointer down from taking focus,
  * so a tap picks without closing a phone's keyboard.
  */
-export function NoteLinkPicker({ textarea, from, container, confine, notes, query, active, id, folderOf, onPick, createTitle, onCreate, onActive, onDismiss }: Props) {
+export function NoteLinkPicker({ textarea, from, container, confine, notes, query, active, id, folderOf, onPick, createTitle, onCreate, onActive, onDismiss, onPickStart }: Props) {
   const { t } = useI18n()
   // The caret's place in the text is measured once per `[[`: what's typed after it doesn't move it.
   // The textarea's own box is read each time, so the list follows the editor as it scrolls.
@@ -73,6 +75,9 @@ export function NoteLinkPicker({ textarea, from, container, confine, notes, quer
           collisionPadding={8}
           collisionBoundary={confine ? container : undefined}
           onOpenAutoFocus={(e) => e.preventDefault()}
+          // Focus leaving the text isn't a reason to close: on iPhone and iPad a tap on a row moves it
+          // before the row's click arrives. The editor closes the list when the caret leaves the `[[…`.
+          onFocusOutside={(e) => e.preventDefault()}
           onCloseAutoFocus={(e) => e.preventDefault()}
           // A tap in the text moves the caret there; the list follows from what's then before it.
           onInteractOutside={(e) => {
@@ -90,7 +95,10 @@ export function NoteLinkPicker({ textarea, from, container, confine, notes, quer
                   role="option"
                   aria-selected={i === active}
                   className={cn(row, i === active && 'bg-accent text-accent-foreground')}
-                  onPointerDown={(e) => e.preventDefault()}
+                  onPointerDown={(e) => {
+                    e.preventDefault()
+                    onPickStart?.()
+                  }}
                   onPointerMove={() => i !== active && onActive(i)}
                   onClick={() => onPick(n)}
                 >
@@ -106,7 +114,10 @@ export function NoteLinkPicker({ textarea, from, container, confine, notes, quer
                 role="option"
                 aria-selected={active === notes.length}
                 className={cn(row, active === notes.length && 'bg-accent text-accent-foreground', notes.length > 0 && 'mt-1')}
-                onPointerDown={(e) => e.preventDefault()}
+                onPointerDown={(e) => {
+                    e.preventDefault()
+                    onPickStart?.()
+                  }}
                 onPointerMove={() => active !== notes.length && onActive(notes.length)}
                 onClick={onCreate}
               >
