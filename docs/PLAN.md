@@ -1,6 +1,6 @@
 # Feature plan
 
-Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Sections 9–19 were added on 2026-11-30: [version history](#9-version-history), [links between notes](#10-links-between-notes), [Outline](#11-outline), [find and replace](#12-find-and-replace), the [quick switcher](#13-quick-switcher), [sort and filter](#14-sort-and-filter), [diagrams and math](#15-diagrams-and-math), [templates](#16-templates), [merge notes](#17-merge-notes) and [print and export](#18-print-pdf-and-single-note-export) are built (2026-11-30), 19 is **open**; see [The next batch](#the-next-batch). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
+Status: **everything planned in sections 0–7 is built** (2026-11-24); [push reminders](#8-push-reminders) are open (2026-11-25). Sections 9–19 were added on 2026-11-30: [version history](#9-version-history), [links between notes](#10-links-between-notes), [Outline](#11-outline), [find and replace](#12-find-and-replace), the [quick switcher](#13-quick-switcher), [sort and filter](#14-sort-and-filter), [diagrams and math](#15-diagrams-and-math), [templates](#16-templates), [merge notes](#17-merge-notes), [print and export](#18-print-pdf-and-single-note-export) and the [share link additions](#19-share-link-additions) are built (2026-11-30): everything in the next batch is built; see [The next batch](#the-next-batch). Written 2026-11-23 against version 0.10.0 as a plan; each section now starts with what was built, how it differs from the plan, and what's still left. The rest of each section is the plan as written, kept for the reasoning behind it.
 
 | # | Feature | Size | Status |
 | --- | --- | --- | --- |
@@ -23,7 +23,7 @@ Status: **everything planned in sections 0–7 is built** (2026-11-24); [push re
 | 16 | [Templates](#16-templates) | S–M | Done |
 | 17 | [Merge notes](#17-merge-notes) | S | Done |
 | 18 | [Print, PDF and single-note export](#18-print-pdf-and-single-note-export) | S–M | Done |
-| 19 | [Share link additions](#19-share-link-additions) | S each, pictures M | **Open** |
+| 19 | [Share link additions](#19-share-link-additions) | S each, pictures M | Done |
 
 Sizes are rough: S is a day or two, M about a week, L two to three weeks, XL a month or more of evenings.
 
@@ -1035,7 +1035,32 @@ The plan as written:
 
 ## 19. Share link additions
 
-**Open (2026-11-30).** Each is separate and can ship on its own. Size S each, except pictures (M).
+**Done (2026-11-30).** All six, a–g (e came with section 11). Size S each, pictures M.
+
+**What was built.**
+
+- **a. QR code.** A QR icon beside every link the owner can see (the new link in both share dialogs, each existing link there, and each row of Shared links) opens the code with **Download PNG**. It's drawn in the browser by a small MIT library (`uqr`, loaded with the dialog), always black on white with the four-module border, at error correction M. A keyed link's dialog says "Anyone who scans this can open the note: the code holds the link's key"; a password link's says the password is still needed.
+- **b. Copy link and password.** File and note links with a password keep it for their owner, sealed under the data key (`ownerPassword`, AAD `sharepass:<id>`); one button copies the address and `Password: …` on two lines, from the share dialogs and Shared links.
+- **c. A password on note links.** An optional password in the share dialog: the key is made from it with PBKDF2-SHA256 (600,000 rounds, as file links), the link carries no key, and the page asks for it, says when it's wrong, and lets you try again. The server refuses weak settings and a password link that also sends a key copy.
+- **d. Expired is not revoked.** The public route answers 410 with the date for a link past its date and 404 for a revoked one (or a trashed or deleted note); the page says "This link expired on 24 November 2025" in the reader's language. Expired rows are kept 30 days, don't count against the 200-link limit, and aren't listed for their owner.
+- **f. Shared on, and Update link.** The snapshot carries `sharedAt` inside the ciphertext and the page shows "Shared on …" under the title. **Update link** (in the share dialog and Shared links) seals the note as it is now under the same id and key, from the owner's copy of the key, or of the password for a password link; its pictures again when it had some. The row then says "Updated …".
+- **g. Pictures in shared notes.** **Include pictures (n)**, on by default, in the share dialog. Each picture's file key goes inside the snapshot (so under the link key); the server keeps which files the link lists (`share_files`) and serves a picture's ciphertext, with its encrypted header, only for a live link that lists it. The page fetches each one, decrypts header and chunks in the browser, checks it's a PNG, JPEG, GIF, WebP or AVIF of at most 25 MB, and shows it from a `blob:` address; its policy allows `img-src blob:` and nothing else. At most 30 a link; videos and files stay "not shared". Pictures in the one-piece format are saved again first and the note points at the new files, as for file links.
+
+New: `migrations/0019_share_additions.sql`, `src/lib/qr.ts`, `src/lib/sharePictures.ts`, `src/components/LinkTools.tsx` (copy link and password, the QR dialog). Changed: `src/lib/share.ts` (password links, the snapshot's date and pictures, the owner's secret, Update link), `src/lib/fileShare.ts` (the kept password), `src/share/renderMarkdown.ts` (a shared picture's placeholder), `worker/shares.ts` (410, the 30 days, the owner's columns, pictures, the page: its password form, date, pictures and strings in six languages), `worker/index.ts` (`PUT /api/shares/:id`, `GET /api/share/:id/files/:fileId`, the share host's paths), `worker/fileShares.ts`, `packages/client/src/protocol.ts`, `ShareDialog.tsx`, `FileShareDialog.tsx`, `SharedLinksDialog.tsx`, `NoteActions.tsx`, i18n, `docs/API.md`. Tests: in `tests/shares.test.ts` (critical) a password link without the password yields nothing, an expired link answers 410 and a revoked one 404, an updated link opens with the old address, a picture is served only for a live link that lists it (not another file, not after revoking, expiry or trashing), and the page's policy; in `tests/fileShares.test.ts` the kept password; `tests/shareMarkdown.test.ts` (placeholders, attributes); `tests/sharePictures.test.ts` (which pictures, the limits, saving older ones again; QR codes).
+
+**How it differs from the plan** (decided while building it):
+
+1. **Copy link and password works for note links too**, now that they can have a password.
+2. **The picture keys are the file keys themselves, inside the snapshot**: the snapshot is already sealed under the link key, so each key is under it without a second wrapping, and Update link replaces them with the text.
+3. **A password link's owner keeps the password, not the derived key**: it's what Copy link and password needs, and Update link derives the key from it again. An older link with neither copy can't be updated: the dialog says to make a new one.
+4. **Update link from Shared links never saves pictures again** (it can't change the note from there); a one-piece picture stays "not shared" until the note's own share dialog is used.
+5. **The QR code is a small library**, not written here: a QR encoder is easy to get subtly wrong, and this one is MIT and tiny. A code downloaded from the app was checked to decode to the exact link, key included.
+6. **"This link was revoked, or its note was deleted"** replaces "has expired or was revoked" for a 404.
+7. **The page asks for the password before anything is decrypted**, and checks the server's PBKDF2 settings (100,000 to 10,000,000 rounds), so a changed row can't make it hang.
+
+**Left for later:** pictures in links to a shared notebook's notes (only your own notes can be shared by link), a QR code on the file page itself, and showing which pictures a link shows in Shared links.
+
+The plan as written:
 
 **What EdgeEver does.** Its share dialog has a QR code, "copy link and password", an expiry, a view count, a contents list on the page, and a page that tells an expired link from a revoked one. Its shared notes show their pictures. Its links are live views of the note, since its server reads notes.
 

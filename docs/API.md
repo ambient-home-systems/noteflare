@@ -225,10 +225,12 @@ Reminder notifications are web-app only too (tokens get `403`; see `worker/push.
 
 Shared links are managed by the web app only (`/api/shares`, `/api/file-shares`, `/api/share-events`; Access session; tokens get `403`). Their public side is on the share host and needs no auth:
 
-- `GET /api/share/{id}` returns only `{ ciphertext, iv, expiresAt }` for a note link, or `404` when it is revoked, expired or its note is in the trash.
+- `GET /api/share/{id}` returns only `{ ciphertext, iv, expiresAt, kdf? }` for a note link (`kdf` for a password link: the page makes the key from the password with it). It answers `410` with `{ error: "expired", expiresAt }` for a link past its date (kept 30 days for that, then purged), and `404` when it is revoked or unknown, or its note is in the trash or gone.
+- `GET /api/share/{id}/files/{fileId}` returns one picture of a note link, still encrypted (the stored file, with its encrypted header in `X-File-Header`); only a file the link lists, and only while the link works. The file key is inside the link's snapshot.
+- The owner replaces a note link's snapshot with `PUT /api/shares/{id}` `{ ciphertext, iv, files? }` ("Update link": same address and key). `POST /api/shares` also takes `kdf` (a password link, then no `ownerKey`), `ownerPassword` (the password sealed under the data key) and `files` (the ids of the pictures the snapshot shows: at most 30 of your chunked files, each at most 25 MB). `POST /api/file-shares` takes `ownerPassword` too, with `kdf`.
 - A file link has `GET /f/{id}/info`, `POST /f/{id}/start` (counts a download and returns `{ ticket, downloadsLeft }`) and `GET /f/{id}/data?t=<ticket>`. They answer `410` with `expired` or `used_up` when the link can no longer be used.
 
-The format is in `src/lib/fileShare.ts`.
+The formats are in `src/lib/share.ts` (note links) and `src/lib/fileShare.ts` (file links).
 
 A note as stored on the server:
 
