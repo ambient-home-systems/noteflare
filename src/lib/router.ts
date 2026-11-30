@@ -12,10 +12,13 @@
  *   ?q=<search>                         the search box
  *   ?tab=files                          Media's Files tab
  *   ?f=archived | ?f=unread             Bookmarks' filter
+ *   ?color=sage&has=tasks,files&nolabel=1   the board's filters (src/lib/noteFilters.ts), not on Bookmarks or Media
  *
  * Ids are random and say nothing about a note. The page title is never a note's title.
  * Everything here is pure, so it's tested without a browser (tests/router.test.ts).
  */
+
+import { hasFilters, readFilters, writeFilters, type NoteFilters } from './noteFilters'
 
 export const PLACES = ['notes', 'bookmarks', 'media', 'reminders', 'archive', 'trash'] as const
 export type RoutePlace = (typeof PLACES)[number]
@@ -43,6 +46,8 @@ export interface Route {
   files?: boolean
   /** Bookmarks: a filter other than all of them. */
   filter?: 'archived' | 'unread'
+  /** The board's filters (Notes, a label, Reminders, Archive, Trash). */
+  filters?: NoteFilters
   /** A note open in the editor. */
   note?: string
   /** Settings is open, on this tab. */
@@ -111,9 +116,16 @@ export function parseRoute(pathname: string, search = ''): Route | null {
   if (place === 'media' && (params.get('tab') === 'files' || params.get('media') === 'files')) route.files = true
   const f = params.get('f')
   if (place === 'bookmarks' && (f === 'archived' || f === 'unread')) route.filter = f
+  if (boardPlace(place)) {
+    const filters = readFilters(params)
+    if (hasFilters(filters)) route.filters = filters
+  }
   if (note) route.note = note
   return route
 }
+
+/** Places that list notes as cards, where the board's filters apply. */
+const boardPlace = (p: RoutePlace) => p !== 'bookmarks' && p !== 'media'
 
 /** Write an address for a route (below the base, which the caller adds). Settings ignores the rest. */
 export function routePath(r: Route): string {
@@ -125,6 +137,7 @@ export function routePath(r: Route): string {
   if (r.label && r.place === 'notes') params.set('l', r.label)
   if (r.place === 'media' && r.files) params.set('tab', 'files')
   if (r.place === 'bookmarks' && r.filter) params.set('f', r.filter)
+  if (r.filters && boardPlace(r.place)) writeFilters(r.filters, params)
   if (r.query) params.set('q', r.query)
   const qs = params.toString()
   return qs ? `${path}?${qs}` : path

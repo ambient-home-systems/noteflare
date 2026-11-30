@@ -43,6 +43,8 @@ export function mergeNotes(base: MergeSide, ours: MergeSide, theirs: MergeSide):
     // Always present (maybe undefined), so spreading the result over a copy also clears them.
     importedCreatedAt: pick(base.importedCreatedAt, ours.importedCreatedAt, theirs.importedCreatedAt),
     importedUpdatedAt: pick(base.importedUpdatedAt, ours.importedUpdatedAt, theirs.importedUpdatedAt),
+    // When the text was last edited: the later of the two, so a merge never makes a note look older.
+    editedAt: later(ours.editedAt, theirs.editedAt),
     // An item's kind never changes; its category, icon and parent are small flags: the edit made here wins.
     kind: pick(base.kind, ours.kind, theirs.kind),
     category: pick(base.category, ours.category, theirs.category),
@@ -87,6 +89,11 @@ function mergeValue<T>(base: T, ours: T, theirs: T): T | typeof CONFLICT {
 
 function pick<T>(base: T, ours: T, theirs: T): T {
   return ours === base ? theirs : ours
+}
+
+/** The later of two optional times. */
+function later(a: number | undefined, b: number | undefined): number | undefined {
+  return a === undefined ? b : b === undefined ? a : Math.max(a, b)
 }
 
 /** Labels added on either side are kept; labels removed on either side are removed. */

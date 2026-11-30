@@ -42,6 +42,8 @@ import { EmptyState } from './EmptyState'
 import { NOTE_DRAG_TYPE } from './NoteCard'
 import { PageCopyDialog } from './PageCopyDialog'
 import { SpaceIcon } from './SpaceDialogs'
+import { SortMenu } from './SortFilterMenus'
+import { sortNotes, type NoteSort } from '@/lib/sortNotes'
 
 type Layout = 'list' | 'cards'
 const LAYOUT_KEY = 'noteflare:bookmarkLayout'
@@ -77,11 +79,14 @@ interface Props {
   /** Put a bookmark in another's place, or one place earlier or later, among those the list shows. */
   onReorder?: (id: string, targetId: string) => void
   onMove?: (id: string, delta: -1 | 1) => void
+  /** The order the list is in (src/lib/sortNotes.ts): Your order by default, chosen on this device. */
+  sort?: NoteSort
+  onSort?: (sort: NoteSort) => void
 }
 
 /** The bookmark list: newest first, with read-later, archive, tags, sites and search, as rows or cards. */
-export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit, onChange, onTrash, onCapture, onShown, selection, onClearSearch, filter, onFilter: setFilter, onReorder, onMove }: Props) {
-  const { t } = useI18n()
+export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit, onChange, onTrash, onCapture, onShown, selection, onClearSearch, filter, onFilter: setFilter, onReorder, onMove, sort = 'manual', onSort }: Props) {
+  const { t, lang } = useI18n()
   const [tag, setTag] = useState<string | undefined>()
   const [site, setSite] = useState<string | undefined>()
   const [layout, setLayoutState] = useState<Layout>(readLayout)
@@ -99,7 +104,10 @@ export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit
   const order: BookmarkOrder | undefined = onReorder && onMove ? { dragId, overId, setDrag, setOver, onReorder, onMove } : undefined
   const tools = useBookmarkTools(bookmarks, onChange, setReading)
   const tags = useMemo(() => [...new Set(bookmarks.filter((b) => !b.archived || filter === 'archived').flatMap((b) => b.labels))].sort((a, b) => a.localeCompare(b)), [bookmarks, filter])
-  const shown = useMemo(() => filterBookmarks(bookmarks, { filter, tag, site, query, categories }), [bookmarks, filter, tag, site, query, categories])
+  const shown = useMemo(() => {
+    const found = filterBookmarks(bookmarks, { filter, tag, site, query, categories })
+    return sort === 'manual' ? found : sortNotes(found, sort, lang)
+  }, [bookmarks, filter, tag, site, query, categories, sort, lang])
   useEffect(() => onShown?.(shown), [shown]) // eslint-disable-line react-hooks/exhaustive-deps
   const unread = useMemo(() => bookmarks.filter((b) => !b.archived && b.bookmark?.unread).length, [bookmarks])
   const [showLegend, setShowLegend] = useState(() => {
@@ -158,7 +166,8 @@ export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit
             { value: 'cards', label: <LayoutGrid className="mx-auto size-4" />, ariaLabel: t('bm.layoutCards') },
           ]}
         />
-        <Button variant="ghost" size="sm" className="ml-auto text-muted-foreground" onClick={onCapture}>
+        {onSort && <SortMenu sort={sort} onSort={onSort} pinned={false} className="ml-auto" />}
+        <Button variant="ghost" size="sm" className={cn('text-muted-foreground', !onSort && 'ml-auto')} onClick={onCapture}>
           <MousePointerClick /> {t('bm.capture')}
         </Button>
       </div>

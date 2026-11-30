@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { ChevronRight } from 'lucide-react'
+import { Check, ChevronRight } from 'lucide-react'
 import { DropdownMenu as DM } from 'radix-ui'
 import { cn } from '@/lib/utils'
 
@@ -39,6 +39,46 @@ function DropdownMenuItem({
       )}
       {...props}
     />
+  )
+}
+
+const DropdownMenuRadioGroup = DM.RadioGroup
+
+const checkableItem =
+  "relative flex cursor-pointer items-center gap-2 rounded-control py-1.5 pr-2 pl-8 text-sm [@media(pointer:coarse)]:py-2.5 outline-none select-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+
+/** One of several choices: a check marks the one chosen. */
+function DropdownMenuRadioItem({ className, children, ...props }: React.ComponentProps<typeof DM.RadioItem>) {
+  return (
+    <DM.RadioItem className={cn(checkableItem, className)} {...props}>
+      <span className="absolute left-2 flex size-4 items-center justify-center">
+        <DM.ItemIndicator>
+          <Check className="size-4" />
+        </DM.ItemIndicator>
+      </span>
+      {children}
+    </DM.RadioItem>
+  )
+}
+
+/** A choice that's on or off; the menu stays open so several can be set. */
+function DropdownMenuCheckboxItem({ className, children, onSelect, ...props }: React.ComponentProps<typeof DM.CheckboxItem>) {
+  return (
+    <DM.CheckboxItem
+      className={cn(checkableItem, className)}
+      onSelect={(e) => {
+        e.preventDefault()
+        onSelect?.(e)
+      }}
+      {...props}
+    >
+      <span className="absolute left-2 flex size-4 items-center justify-center">
+        <DM.ItemIndicator>
+          <Check className="size-4" />
+        </DM.ItemIndicator>
+      </span>
+      {children}
+    </DM.CheckboxItem>
   )
 }
 
@@ -90,6 +130,9 @@ export {
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuCheckboxItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuSub,
