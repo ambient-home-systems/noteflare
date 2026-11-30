@@ -499,7 +499,9 @@ Every space request checks membership in the same query. Viewers can read but th
 
 ## 8. Push reminders
 
-**Open (2026-11-25).** Reminders only ring while NoteFlare is open in a tab or window (`src/lib/reminders.ts` checks the notes on the device every so often). The reminder menu and the empty Reminders view say so. Nothing is built for this yet.
+**Open (2026-11-25); not decided (2026-11-30).** Reminders only ring while NoteFlare is open in a tab or window (`src/lib/reminders.ts` checks the notes on the device every so often). The reminder menu and the empty Reminders view say so.
+
+Whether NoteFlare should do this at all hasn't been decided. Code for the first way below came in with the UX review fixes (`worker/push.ts`, migration `0016_push.sql`, a cron every minute). It does nothing until the `VAPID_*` secrets are set, and they haven't been, so it isn't in use. If the answer is no, that code and its table can come out.
 
 **Why it isn't simple.** A reminder's time is inside the note's ciphertext, so the server can't see when one is due, and so can't send a push at the right moment. That's the same promise as everything else: the server doesn't learn what you're doing with your notes.
 
@@ -556,19 +558,22 @@ Suggested order: 9 first, because it is the only one that protects data. Then 10
 - `note_revisions`: user, scope (`notes` or `protected`), note id, revision id, ciphertext, iv, created time. Indexed by note and by time.
 - `space_item_revisions`: the same, plus the key version and who saved it. After a key rotation, remaining members read older versions through the key chain they already have.
 - Routes, web session only at first: list a note's versions (id, time, size, and who in a shared notebook), fetch one, delete one or all. The same under `/protected` and `/spaces/<id>/items/<item>`. Restoring is a normal save from the app, with no route of its own.
-- **Kept for:** every version for a day, then the last of each day for 90 days. Versions go when their note is deleted for good. The daily cron does the thinning by time range, looking only at the day that just turned 24 hours old, so it never scans the whole table (D1 bills rows read).
+- **Kept for** (decided 2026-11-30): every version for a day, then the last of each day for 90 days. Versions go when their note is deleted for good. The daily cron does the thinning by time range, looking only at the day that just turned 24 hours old, so it never scans the whole table (D1 bills rows read).
 - **Protected.** Moving a note into or out of Protected deletes its versions: the two sides use different additional data, and history left outside would defeat the move. The confirmation says so.
 - **Move to another notebook** makes a copy there, so the history stays with the original in the trash.
 - **Live editing.** A note edited live is saved back to its item by the writer, with `keep` like any save. Those versions are shown without a name, since the writer isn't always who typed.
+- **Storage** (decided 2026-11-30): versions count toward a person's storage, beside their attachments.
+  - Each row records its size. The person's total (`storage_usage`) goes up when a version is kept and is counted again once a day by the cron, after thinning, so nothing is summed on every request.
+  - In a shared notebook a version counts for whoever's save kept it, as a file there counts for whoever added it.
+  - A save is never refused over the limit, and neither is keeping a version: the history is the safety net. Being over the limit refuses new uploads, as today.
+  - Settings → Your data → Storage shows "Earlier versions" as a line of its own.
 - **Not in backups** at first: the daily and downloaded backups stay the size they are. The history is a safety net beside the backup, not part of it.
 - **Offline.** Versions aren't kept on the device. The dialog needs a connection and says so.
 - **Older apps, the SDK and the CLI** don't send `keep`, so their saves keep nothing until the SDK sets it.
 
 **What the server learns.** Which saves changed a note's text, and how many versions of a note exist, how large and when. Never what changed. `SECURITY.md` gets a row.
 
-**Files.** New: `migrations/0018_revisions.sql`, `worker/revisions.ts`, `src/components/VersionHistoryDialog.tsx`, `src/lib/textDiff.ts` (a line diff). Changed: `worker/index.ts` (the save route, Protected moves, deletes, the daily cron), `worker/spaces.ts`, `packages/client/src/protocol.ts` (`keep`), `src/lib/sync/engine.ts`, `src/lib/sync/spaces.ts`, `src/lib/noteActions.ts`, `src/lib/demo/server.ts`, i18n, `SECURITY.md`. Tests: kept on a text change and not on a pin; the 5-minute spacing; a conflict keeps nothing; deleted with the note; a Protected move deletes them; a viewer reads but can't restore; versions under an older notebook key still open.
-
-**To decide.** The retention numbers above, and whether versions should count toward a person's storage limit (they're in D1, not R2).
+**Files.** New: `migrations/0018_revisions.sql`, `worker/revisions.ts`, `src/components/VersionHistoryDialog.tsx`, `src/lib/textDiff.ts` (a line diff). Changed: `worker/index.ts` (the save route, Protected moves, deletes, the daily cron), `worker/spaces.ts`, `worker/files.ts` (storage counts versions), `packages/client/src/protocol.ts` (`keep`), `src/lib/sync/engine.ts`, `src/lib/sync/spaces.ts`, `src/lib/noteActions.ts`, `src/components/StorageDialog.tsx`, `src/lib/demo/server.ts`, i18n, `SECURITY.md`. Tests: kept on a text change and not on a pin; the 5-minute spacing; a conflict keeps nothing; deleted with the note; a Protected move deletes them; a viewer reads but can't restore; versions under an older notebook key still open; versions add to the storage total, and going over it refuses an upload but never a save.
 
 ---
 
@@ -679,13 +684,11 @@ Suggested order: 9 first, because it is the only one that protects data. Then 10
 - Commands follow your role: a viewer of a shared notebook is offered no New note there.
 - No new library: a list with one moving highlight, loaded when first opened.
 
-**The shortcut.** Ctrl/⌘+K is already **Link** while typing in a note's text, and stays that there. Everywhere else it opens the switcher. The search box shows the hint, and `?` lists it.
+**The shortcut** (decided 2026-11-30). Ctrl/⌘+K is already **Link** while typing in a note's text, and stays that there. Everywhere else it opens the switcher. There is no second key for it inside a note's text: Esc leaves the text first. The search box shows the hint, and `?` lists it.
 
 **What the server learns.** Nothing.
 
 **Files.** New: `src/components/QuickSwitcher.tsx`, `src/lib/switcher.ts` (what to list, in what order). Changed: `src/components/Notebook.tsx` (the key, beside `/`, `C` and `?`), `src/components/ShortcutsDialog.tsx`, i18n. Tests: the order of results, Protected left out, commands by role.
-
-**To decide.** Whether the shortcut should also work from inside a note's text, under another key.
 
 ---
 
@@ -894,6 +897,14 @@ Suggested order: 9 first, because it is the only one that protects data. Then 10
 5. **Upload cap:** 250 MB per file, with a storage meter in Account that warns as the free 10 GB fills.
 6. **Shared notes:** merge on save first, real-time co-editing later. Storage and the live path are designed so real-time needs no migration (see section 5).
 7. **No import from linkding.** Bookmarks start fresh.
+
+## Decisions (2026-11-30)
+
+1. **The next batch** is sections 9–19. Shrinking pictures before upload and more importers were left out.
+2. **Version history** keeps every version for a day, then the last of each day for 90 days.
+3. **Versions count toward a person's storage limit.** Going over it refuses uploads, never a save.
+4. **The quick switcher** has one shortcut, Ctrl/⌘+K, and none of its own inside a note's text.
+5. **Push reminders** aren't decided. The code is in and off (see [section 8](#8-push-reminders)).
 
 ## UX review fixes (review of v0.10.0)
 
