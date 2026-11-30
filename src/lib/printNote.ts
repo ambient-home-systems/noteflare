@@ -18,6 +18,7 @@
  */
 import { loadAssets, NOTE_CSS, noteHtml, type NoteAssets } from './exportNote'
 import type { Note } from './noteModel'
+import { isWebKit } from './platform'
 
 export const PRINT_ROOT_ID = 'nf-print'
 
@@ -32,12 +33,7 @@ const browser = (): PrintEnv => ({ doc: document, win: window })
  * True where print() must be called during the user's tap or key press: WebKit, which is every
  * browser on iPhone and iPad and Safari on a Mac. Chromium and Firefox print after an await too.
  */
-export function printNeedsGesture(ua = typeof navigator === 'undefined' ? '' : navigator.userAgent): boolean {
-  if (/iPhone|iPad|iPod/.test(ua)) return true
-  // iPadOS asks for desktop pages as a Mac; a touch screen gives it away.
-  if (/Macintosh/.test(ua) && typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1) return true
-  return /AppleWebKit/.test(ua) && !/(?:Chrome|Chromium|CriOS|Edg|OPR|Firefox|FxiOS)\//.test(ua)
-}
+export const printNeedsGesture = (ua?: string): boolean => isWebKit(ua)
 
 /**
  * True in a web app added to the Home Screen on iPhone or iPad: there iOS offers no printing at all

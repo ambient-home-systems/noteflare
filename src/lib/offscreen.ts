@@ -4,14 +4,24 @@
  * out at the size the browser last saw, so a card is only skipped once it has been
  * laid out for real (`data-sized`) and is measured again when its width or content
  * changes — otherwise the masonry columns would jump while scrolling.
+ *
+ * Not in Safari (WebKit, on Mac, iPhone and iPad): inside the masonry's columns it takes cards in
+ * the later columns for off-screen ones and skips drawing them, so they show blank, and their
+ * stand-in heights rebalance the columns (5 became 3) as the pointer moves over the board. There
+ * every card is drawn, as before this was added.
  */
+import { isWebKit } from './platform'
+
 const SIZED = 'data-sized'
+/** Whether cards may skip their rendering at all here. */
+const skipping = !isWebKit()
 
 const pending = new Set<Element>()
 let scheduled = false
 
 /** Lay the card out in full for a frame, then let it be skipped again. */
 export function remeasure(el: Element) {
+  if (!skipping) return
   el.removeAttribute(SIZED)
   pending.add(el)
   if (scheduled) return
@@ -31,7 +41,7 @@ let observer: ResizeObserver | undefined
 
 /** Start skipping the card while it is off-screen. Returns the cleanup. */
 export function skipWhenOffscreen(el: Element) {
-  if (typeof ResizeObserver === 'undefined') return () => {}
+  if (!skipping || typeof ResizeObserver === 'undefined') return () => {}
   observer ??= new ResizeObserver((entries) => {
     for (const e of entries) {
       // A skipped card keeps reporting its width, the one thing that changes its height from outside.
