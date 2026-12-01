@@ -17,7 +17,8 @@ import { useTheme } from '@/hooks/useTheme'
 import { usePullToSync } from '@/hooks/usePullToSync'
 import { PullIndicator } from './PullIndicator'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
-import { PHONE_QUERY } from '@/lib/phone'
+import { PHONE_QUERY, TABBAR_QUERY } from '@/lib/phone'
+import { TabBar } from './TabBar'
 import { isStandalone, setInstallHelpOpen, useInstallHelpOpen, useInstallPrompt } from '@/lib/pwa'
 import { cardName, NOTE_DRAG_TYPE, NoteCard, type ReorderHandlers } from './NoteCard'
 import { Masonry } from './Masonry'
@@ -2249,6 +2250,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const wide = useMediaQuery('(min-width: 1024px)')
   // Phones get a selection bar of labelled buttons and More (M-08).
   const phone = useMediaQuery(PHONE_QUERY)
+  // The bottom tab bar (M-09): a phone held upright, except while selecting, when the selection bar takes its place.
+  const tabBar = useMediaQuery(TABBAR_QUERY) && !selecting
   const navLabel = wide ? (sidebar ? t('nav.hideSidebar') : t('nav.showSidebar')) : t('nav.menu')
 
   return (
@@ -2387,7 +2390,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       </header>
 
       <div className="mx-auto flex max-w-[120rem] gap-8 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] desk:pr-[max(1.5rem,env(safe-area-inset-right))] desk:pl-[max(1.5rem,env(safe-area-inset-left))]">
-      {sidebar && (
+      {sidebar && wide && (
         <aside
           className="sticky hidden w-56 shrink-0 self-start overflow-y-auto overscroll-contain pt-6 pb-8 lg:block"
           style={{ top: headerHeight, maxHeight: `calc(100dvh - ${headerHeight}px)` }}
@@ -2399,7 +2402,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         {sidebarContent(false)}
       </NavDrawer>
       {/* Room at the bottom so the last card scrolls clear of the New note button, and of the selection bar (two rows on phones). */}
-      <main id="main" tabIndex={-1} data-toast-board className={cn("min-w-0 flex-1 pt-6 pb-[calc(8.5rem+env(safe-area-inset-bottom))] outline-none lg:pb-16", selecting && phone && "pb-[calc(10.5rem+env(safe-area-inset-bottom))]")}>
+      <main id="main" tabIndex={-1} data-toast-board className={cn("min-w-0 flex-1 pt-6 pb-[calc(8.5rem+env(safe-area-inset-bottom))] outline-none lg:pb-16", selecting && phone && "pb-[calc(10.5rem+env(safe-area-inset-bottom))]", tabBar && "pb-[calc(11.75rem+env(safe-area-inset-bottom))]")}>
         {/* The rows above the notes line up with them: centred like the list, or the bookmarks, on wide screens. */}
         <div className={cn(view.kind === 'bookmarks' ? 'mx-auto max-w-3xl' : layout === 'list' && view.kind !== 'images' && 'mx-auto max-w-2xl')}>
         {activeSpace && (
@@ -2813,6 +2816,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             'focus-visible:ring-2 focus-visible:ring-ring',
             isNewDraft && 'opacity-0',
             fabCompact && 'phone:w-14 phone:justify-center phone:px-0',
+            // Above the tab bar (57 px and the home indicator), 12 px clear of it (M-09).
+            tabBar && 'bottom-[calc(4.3125rem+env(safe-area-inset-bottom))]',
             // Wide screens write from the "Take a note…" bar at the top instead (FAB-01).
             'lg:hidden',
             // Out of the way while typing on a phone (search box, dialogs).
@@ -2822,6 +2827,19 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           <Plus className="size-5 shrink-0 transition-transform duration-300 ease-[var(--ease-spring)] group-hover:rotate-90" />
           <span className={cn(fabCompact && 'phone:sr-only')}>{view.kind === 'bookmarks' ? t('bm.new') : t('nb.newNote')}</span>
         </button>
+      )}
+
+      {tabBar && (
+        <TabBar
+          place={place}
+          drawerOpen={drawerOpen}
+          onPlace={goPlace}
+          onSearch={() => {
+            // Straight from the tap, so iOS opens the keyboard.
+            setDrawerOpen(false)
+            searchRef.current?.focus()
+          }}
+        />
       )}
 
       <ImportDropzone

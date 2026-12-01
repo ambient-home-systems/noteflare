@@ -418,6 +418,8 @@ export const fr: Record<MessageKey, string> = {
   'nav.places': "Rubriques",
   'nav.bins': "Archives et corbeille",
   'nav.drawer': 'Rubriques, carnets et dossiers',
+  'nav.tabs': "Sections principales",
+  'tab.search': "Rechercher",
   'menu.data': "Vos données",
   'menu.security': "Sécurité",
   'pr.title': "Protégées",

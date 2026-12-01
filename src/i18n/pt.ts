@@ -646,6 +646,8 @@ export const pt: Record<MessageKey, string> = {
   'nav.places': "Seções",
   'nav.bins': "Arquivo e lixeira",
   'nav.drawer': 'Seções, cadernos e pastas',
+  'nav.tabs': "Seções principais",
+  'tab.search': "Buscar",
   'menu.data': "Seus dados",
   'menu.security': "Segurança",
   'pr.title': "Protegidas",

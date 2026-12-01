@@ -141,3 +141,18 @@ Not checked anywhere but a real iPhone, and worth checking there:
 - M-16: that cancelling touchmove stops Safari's pull to reload in the browser (the most important one: a reload locks
   the notebook), that the installed app doesn't bounce oddly with `overscroll-behavior` set, and that a pull that
   starts on a card doesn't start iOS's drag of the card.
+
+# Mobile review fixes, phase 5: bottom tab bar (M-09)
+
+Measured as in phases 1 to 4: the demo build in Chromium emulating an iPhone 15 (`devices['iPhone 15']`, 393×793 with a
+34 px home indicator inset; also 360×640, 375×647 and 852×393), against a build of `main` at eb530df. **Nothing here has
+been checked in Safari on a real iPhone.** Screenshots at 2×: `docs/ux-audit/mobile/m09-*` (board, board scrolled to the
+end, an open note, selection mode, the drawer, a toast).
+
+| ID | Status | What changed | Checked by |
+| --- | --- | --- | --- |
+| M-09 | done | `src/components/TabBar.tsx`: Notes, Bookmarks, Reminders (the drawer's places, through the same `goPlace`) and Search (focuses the header's search box from the tap, so iOS opens the keyboard), each `<Button size="tab">` with its name under the icon, the current one in the link color. Shown on a phone held upright only (`TABBAR_QUERY` in `src/lib/phone.ts`: under 640 px wide and portrait); a phone on its side keeps the drawer alone, having too little height. 57 px plus the home indicator's inset, padded for the notch sides, `keyboard:hidden`, `data-toast-clear` (so M-07's toasts stack above it), left out while selecting, when the selection bar takes its place. The New note button moves 12 px above it (`bottom: 4.3125rem + inset`) and the board's bottom padding grows by the same (11.75rem + inset). One `aria-current="page"`: the tab marks the place only while the drawer is closed (`currentTab` in `src/lib/tabBar.ts`), and the wide-screen sidebar, which was in the page on phones hidden by CSS, is rendered only at 1024 px and up. The drawer is unchanged (it still lists Notes, Bookmarks and Reminders, for a phone on its side) | `tests/tabBar.test.ts`. Playwright at 393×793: bar 702–793, four tabs 91×56; New note button 634–690 (12 px above); a toast after Archive 566–622, 12 px above the button; scrolled to the end, the last card ends 95 px above the button (92 on `main`); simulated keyboard: bar hidden; selecting: no bar, selection bar where it was; Bookmarks, Reminders and Notes tabs go to `/bookmarks`, `/reminders`, `/notes`; Search focuses the search box. `aria-current="page"` in the DOM: 1 on the board, 1 with the drawer open (it was 2 on `main`: the hidden sidebar and the drawer), 1 with a note open; on Images, Archive and Trash no tab is marked, as no place was visibly marked on a phone before. 360×640 and 375×647: tabs 83 and 87 wide, `scrollWidth == clientWidth`. 852×393, 768×1024 and 1440×900: pixel-identical to `main` |
+
+Not checked anywhere but a real iPhone, and worth checking there: that the bar sits on the home indicator's inset in the
+installed app and in Safari (where Safari's own toolbar is below the page), that it hides cleanly as the keyboard opens and
+closes, and that the backdrop blur under it doesn't cost scrolling smoothness on older iPhones.

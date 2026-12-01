@@ -416,6 +416,8 @@ export const en = {
   'nav.places': "Places",
   'nav.bins': "Archive and trash",
   'nav.drawer': 'Places, notebooks and folders',
+  'nav.tabs': "Main places",
+  'tab.search': "Search",
   'menu.data': "Your data",
   'menu.security': "Security",
   'pr.title': "Protected",

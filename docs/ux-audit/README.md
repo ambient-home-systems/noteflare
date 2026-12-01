@@ -29,3 +29,7 @@ with a simulated keyboard).
 Phase 4 (M-12 to M-16) adds `m12-*` to `m16-*`: demo builds of `main` at 2b151d8 and the branch, in Chromium emulating
 an iPhone 15 at 2× (393×793 with a 34 px home indicator inset), with `navigator.share`, `Notification` and
 `navigator.standalone` stubbed to stand in for iOS, and touch drags sent through CDP.
+
+Phase 5 (M-09) adds `m09-*`: demo builds of `main` at eb530df and the branch, in Chromium emulating an iPhone 15 at 2×
+(393×793 with a 34 px home indicator inset): the board, the board scrolled to its end, an open note, selection mode, the
+drawer and a toast.

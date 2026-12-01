@@ -418,6 +418,8 @@ export const vi: Record<MessageKey, string> = {
   'nav.places': "Mục",
   'nav.bins': "Lưu trữ và thùng rác",
   'nav.drawer': 'Mục, sổ ghi chú và thư mục',
+  'nav.tabs': "Mục chính",
+  'tab.search': "Tìm kiếm",
   'menu.data': "Dữ liệu của bạn",
   'menu.security': "Bảo mật",
   'pr.title': "Được bảo vệ",

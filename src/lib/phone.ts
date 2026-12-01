@@ -20,3 +20,9 @@ export const isPhone = () => typeof matchMedia === 'function' && matchMedia(PHON
  * (a strike-through that says "click removes this") need a visible control here instead (M-04).
  */
 export const TOUCH_ONLY_QUERY = 'not all and (any-pointer: fine)'
+
+/**
+ * The bottom tab bar (M-09): a phone held upright. Not a phone on its side, which has too little height
+ * to give 57 px of it to a bar; there the drawer is the way around, as before.
+ */
+export const TABBAR_QUERY = `${PHONE_NARROW} and (orientation: portrait)`
