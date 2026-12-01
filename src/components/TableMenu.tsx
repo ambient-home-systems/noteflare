@@ -61,7 +61,8 @@ export function TableGrid({ onChoose }: { onChoose: (cols: number, rows: number)
               onFocus={() => setSize({ cols, rows: Math.max(2, rows) })}
               onClick={() => onChoose(cols, Math.max(2, rows))}
               className={cn(
-                'size-6 rounded-[4px] border outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:size-8',
+                // Touch: 40px cells 4px apart, each taking taps over 44×44 (its ::after), so the targets tile without a gap (M-11). The ::after is placed from inside the 1px border.
+                'relative size-6 rounded-[4px] border outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:size-10 [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-[3px]',
                 on ? (header ? 'border-primary bg-primary/60' : 'border-primary bg-primary/25') : 'border-input/60 bg-surface',
               )}
             />

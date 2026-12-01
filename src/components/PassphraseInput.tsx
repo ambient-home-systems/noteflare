@@ -73,7 +73,7 @@ export function PassphraseInput({ className, repeatOf, ...props }: Props) {
           // Keep the caret in the field.
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => setShown((s) => !s)}
-          className="absolute top-1/2 right-1 grid size-9 -translate-y-1/2 place-items-center rounded-md text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4 [@media(pointer:coarse)]:size-10"
+          className="absolute top-1/2 right-1 grid size-9 -translate-y-1/2 place-items-center rounded-md text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4 [@media(pointer:coarse)]:size-11 [@media(pointer:coarse)]:right-0"
         >
           {shown ? <EyeOff /> : <Eye />}
         </button>

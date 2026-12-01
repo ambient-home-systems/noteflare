@@ -17,3 +17,7 @@ deleted once that's merged too.
 `mobile/` holds before/after pairs for phase 1 of the mobile review (M-01 to M-21): demo builds (`build:demo`) of
 `main` at f8fe7df and the branch, in Chromium emulating an iPhone 15 at 2× (375×647, 393×793 and 852×393, with
 safe-area insets and a simulated keyboard). It can be deleted once that's merged too.
+
+Phase 2 of the mobile review (M-04, M-05, M-11, M-20, M-21) adds its pairs to `mobile/` too (`m04-*`, `m11-*`, `m20-*`,
+`m21-*`): demo builds of `main` at f5a05b8 and the branch, in Chromium emulating an iPhone 15 at 2× (393×793, and
+360×640 for the format bar).

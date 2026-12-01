@@ -642,17 +642,25 @@ html.reduce-motion *::after {
   position: absolute;
   inset: -5px -0.5em -5px -5px;
 }
+/* Touch: a 44×44 target centred on the box (M-11), and rows tall enough that two targets don't overlap.
+   It reaches a few pixels over the start of the item's text, which still opens the card or edits. */
 @media (pointer: coarse) {
   .md li:has(> input[type='checkbox']),
   .md li:has(> p > input[type='checkbox']) {
-    padding-block: 0.6rem;
+    padding-block: 0.7rem;
   }
   .md li:has(> input[type='checkbox']) + li,
   .md li:has(> p > input[type='checkbox']) + li {
     margin-top: 0;
   }
   .md input[type='checkbox']:not(:disabled)::before {
-    inset: -0.85rem -0.5em -0.85rem -0.85rem;
+    inset: auto;
+    top: 50%;
+    left: 50%;
+    width: 44px;
+    height: 44px;
+    /* 2px right of centre: on the board the box sits 13px inside the card, whose edge would cut the target. */
+    translate: calc(-50% + 2px) -50%;
   }
 }
 .md input[type='checkbox']:not(:disabled):active {
@@ -816,6 +824,34 @@ html.reduce-motion .dropzone-icon { animation: none; }
 /* ===================================================================
  * Touch devices
  * =================================================================== */
+
+/* A touch target of at least 44×44 around a smaller control (M-11): an invisible ::after centred on it.
+   The element must be positioned (relative or absolute) and must not clip (no overflow: hidden). */
+@utility touch-hit {
+  @media (pointer: coarse) {
+    &::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      translate: -50% -50%;
+    }
+  }
+}
+
+/* A long press on a card picks it (NoteCard). On touch screens nothing else may claim that press: no text
+   selection and no callout (Save image, link preview) on the board's cards (M-05). A tap on a link or a
+   checkbox still works; an open note is not a card, so its text stays selectable. */
+@media (pointer: coarse) {
+  article[data-note],
+  article[data-note] :not(input, textarea, [contenteditable='true']) {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+}
 
 /* iOS zooms into any field with text under 16px when it gets focus. Unlayered, so it beats utilities. */
 @media (pointer: coarse) {

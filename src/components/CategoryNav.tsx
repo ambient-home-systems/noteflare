@@ -187,7 +187,7 @@ export function CategorySidebar({ categories, counts, counting, scope, scopeAppl
         <button
           type="button"
           onClick={() => onNew()}
-          className="mt-1 flex items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="mt-1 flex items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-muted-foreground [@media(pointer:coarse)]:min-h-11 outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <FolderPlus className="size-4 shrink-0" />
           {t('cat.new')}

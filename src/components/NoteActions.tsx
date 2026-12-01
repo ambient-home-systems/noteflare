@@ -1,3 +1,4 @@
+import { cn } from '@/lib/utils'
 import { useContext, useRef, useState, type ReactNode } from 'react'
 import { useCardTabIndex } from '@/lib/cardFocus'
 import { Archive, ArchiveRestore, Bell, BellPlus, BookCopy, Palette, Check, ChevronLeft, ChevronRight, ClipboardCopy, Copy, Download, Ellipsis, FileCode2, FileText, History, LayoutTemplate, Printer, Link2, Lock, Pin, PinOff, RotateCcw, Search, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
@@ -463,7 +464,8 @@ function EditorMore({
         align="end"
         side="top"
         collisionPadding={8}
-        className="max-h-[min(30rem,var(--radix-dropdown-menu-content-available-height))] w-64 overflow-y-auto"
+        // Touch: the table grid's 44px cells need a little more than w-64 (M-11).
+        className={cn('max-h-[min(30rem,var(--radix-dropdown-menu-content-available-height))] w-64 overflow-y-auto', panel === 'table' && '[@media(pointer:coarse)]:w-auto')}
         onCloseAutoFocus={(e) => {
           if (pendingFind.current && onFind) {
             pendingFind.current = false

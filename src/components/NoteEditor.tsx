@@ -28,6 +28,7 @@ import { NoteActions, PinButton, type ExportKind } from './NoteActions'
 import { ReminderMenu } from './ReminderMenu'
 import { LabelMenu } from './LabelMenu'
 import { CategoryIcon } from './CategoryIcon'
+import { RemovableChip } from './RemovableChip'
 import { categoryPath, type Categories } from '@/lib/categories'
 import { loadAssets, noteFileName, noteHtml, noteMarkdown, noteMarkdownFile, noteNeeds, webPage } from '@/lib/exportNote'
 import { downloadFile } from '@/lib/exportNotes'
@@ -1020,10 +1021,10 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
             maxLength={300}
             enterKeyHint="next"
             className={cn(
-              'field-sizing-content min-w-0 flex-1 resize-none bg-transparent py-1 text-lg font-semibold phone:leading-snug outline-none placeholder:text-muted-foreground [overflow-wrap:anywhere]',
+              'field-sizing-content min-w-0 flex-1 resize-none bg-transparent py-1 text-lg font-semibold phone:min-h-11 phone:py-2.5 phone:leading-snug outline-none placeholder:text-muted-foreground [overflow-wrap:anywhere]',
               'desk:h-9 desk:[field-sizing:fixed] desk:overflow-hidden desk:whitespace-pre',
               // Typing in the text with the keyboard up: the title's first line only, for room (M-01).
-              'phone:keyboard:not-focus:max-h-9 phone:keyboard:not-focus:overflow-hidden',
+              'phone:keyboard:not-focus:max-h-11 phone:keyboard:not-focus:overflow-hidden',
             )}
           />
           <PinButton note={draft} onChange={(p) => change(p)} />
@@ -1183,7 +1184,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               }}
               placeholder={t('ed.body')}
               spellCheck
-              className="field-sizing-content min-h-36 w-full resize-none bg-transparent font-mono text-[0.875rem] leading-[1.7] outline-none placeholder:font-sans placeholder:text-muted-foreground animate-in fade-in-0 duration-200"
+              className="field-sizing-content min-h-36 w-full resize-none bg-transparent font-mono text-[0.875rem] [@media(pointer:coarse)]:font-sans leading-[1.7] outline-none placeholder:font-sans placeholder:text-muted-foreground animate-in fade-in-0 duration-200"
             />
             {find.open && <FindMarks textarea={bodyRef} matches={finder.matches} current={finder.index} body={draft.body} />}
             {live.active && <LiveCarets textarea={bodyRef} cursors={live.cursors} self={live.self} />}
@@ -1208,22 +1209,22 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
             )}
             <AttachmentStrip body={draft.body} onChange={(body) => change({ body })} readOnly={locked} />
             {offerTemplates && (
-              <div role="group" aria-label={t('tpl.startFrom')} className="flex flex-wrap items-center gap-1.5 pt-2 pb-1">
+              <div role="group" aria-label={t('tpl.startFrom')} className="flex flex-wrap items-center gap-1.5 pt-2 pb-1 [@media(pointer:coarse)]:gap-y-3.5">
                 <LayoutTemplate aria-hidden className="mr-0.5 size-4 text-muted-foreground" />
                 {templates!.slice(0, CHIPS).map((tpl) => (
                   <button
                     key={tpl.id}
                     type="button"
-                    className="max-w-48 truncate rounded-full border border-foreground/15 px-2.5 py-1 text-xs font-medium hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none phone:py-1.5"
+                    className="touch-hit relative max-w-48 rounded-full border border-foreground/15 px-2.5 py-1 text-xs font-medium hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none phone:py-1.5"
                     onClick={() => startFrom(tpl)}
                   >
-                    {templateName(tpl) || t('tpl.untitled')}
+                    <span className="block truncate">{templateName(tpl) || t('tpl.untitled')}</span>
                   </button>
                 ))}
                 {onAllTemplates && (
                   <button
                     type="button"
-                    className="rounded-full px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none phone:py-1.5"
+                    className="touch-hit relative rounded-full px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none phone:py-1.5"
                     onClick={onAllTemplates}
                   >
                     {t('tpl.all')}
@@ -1251,35 +1252,23 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         )}
 
         {(draft.labels.length > 0 || (draft.category && categories.byId.has(draft.category))) && (
-          <ul className="flex flex-wrap gap-1.5 px-5 pb-2 phone:keyboard:hidden">
+          <ul className="flex flex-wrap gap-1.5 px-5 pb-2 phone:keyboard:hidden touch-only:gap-y-3">
             {draft.category && categories.byId.has(draft.category) && (() => {
               const c = categories.byId.get(draft.category)!
               return (
                 <li className="max-w-full">
-                  <button
-                    type="button"
-                    disabled={locked}
-                    className="flex max-w-full items-center gap-1 rounded-full bg-foreground/[0.07] py-0.5 pr-2 pl-0.5 text-xs font-medium enabled:hover:line-through"
-                    title={locked ? c.title : t('cat.removeFrom', { name: c.title })}
-                    onClick={() => change({ category: undefined })}
-                  >
-                    <CategoryIcon icon={c.icon} color={c.color} className="size-4 rounded-full [&_svg]:size-2.5" />
+                  <RemovableChip removeLabel={t('cat.removeFrom', { name: c.title })} title={c.title} disabled={locked} onRemove={() => change({ category: undefined })} className="pl-0.5 font-medium touch-only:pl-1.5">
+                    <CategoryIcon icon={c.icon} color={c.color} className="size-4 shrink-0 rounded-full [&_svg]:size-2.5" />
                     <span className="truncate">{c.title}</span>
-                  </button>
+                  </RemovableChip>
                 </li>
               )
             })()}
             {draft.labels.map((l) => (
               <li key={l} className="max-w-full">
-                <button
-                  type="button"
-                  disabled={locked}
-                  className="block max-w-full truncate rounded-full bg-foreground/[0.07] px-2 py-0.5 text-xs enabled:hover:line-through"
-                  title={locked ? l : t('ed.removeLabel', { l })}
-                  onClick={() => change({ labels: draft.labels.filter((x) => x !== l) })}
-                >
-                  {l}
-                </button>
+                <RemovableChip removeLabel={t('ed.removeLabel', { l })} title={l} disabled={locked} onRemove={() => change({ labels: draft.labels.filter((x) => x !== l) })}>
+                  <span className="truncate">{l}</span>
+                </RemovableChip>
               </li>
             ))}
           </ul>
@@ -1561,6 +1550,9 @@ function FormatBar({ onFormat, narrow, onLinkToNote }: { onFormat: (a: FormatAct
     <div role="toolbar" aria-label={t('fmt.bar')} aria-orientation="horizontal" className={cn(
         'flex items-center gap-0.5 px-3 pb-1',
         narrow && 'justify-between border-t border-foreground/10 pt-1 phone:keyboard:shrink-0 phone:keyboard:justify-start phone:keyboard:border-t-0 phone:keyboard:p-0',
+        // Eight 44px buttons need 352px: on a 360px screen the sides give way (12px down to 4px), so no
+        // button shrinks under 44 (M-11). From 376px up it looks as before; justify-between spaces them.
+        narrow && 'gap-0 px-[clamp(0.25rem,(100%_-_22rem)/2,0.75rem)]',
       )}
     >
       {FORMAT_BUTTONS.map(({ action, icon: Icon, label, keys }) =>
@@ -1714,3 +1706,4 @@ function previewOffset(root: HTMLElement, x: number, y: number, source: string):
   }
   return index === -1 ? null : sourceOffset(source, texts, index, offset)
 }
+

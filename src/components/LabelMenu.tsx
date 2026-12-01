@@ -68,7 +68,7 @@ export function LabelMenu({ value, allLabels, onChange, onToggle, disabled, text
             enterKeyHint="done"
             value={query}
             placeholder={t('labels.search')}
-            className="h-8"
+            className="h-8 [@media(pointer:coarse)]:h-11"
             maxLength={40}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {

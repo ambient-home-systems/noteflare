@@ -19,7 +19,7 @@ export function ColorPicker({ value, onChange, disabled }: { value: NoteColor; o
           </Button>
         </DropdownMenuTrigger>
       </Tooltip>
-      <DropdownMenuContent className="flex w-[11.5rem] flex-wrap gap-1.5 p-2" onClick={(e) => e.stopPropagation()}>
+      <DropdownMenuContent className="flex w-[11.5rem] flex-wrap gap-1.5 p-2 [@media(pointer:coarse)]:w-[13.25rem]" onClick={(e) => e.stopPropagation()}>
         {NOTE_COLORS.map((c) => (
           <button
             key={c}
@@ -28,7 +28,7 @@ export function ColorPicker({ value, onChange, disabled }: { value: NoteColor; o
             aria-label={t(`color.${c}`)}
             aria-pressed={value === c}
             onClick={() => onChange(c)}
-            className="grid size-8 place-items-center rounded-full border-2 border-transparent outline-none transition-transform duration-150 hover:scale-110 focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-foreground/60"
+            className="grid size-8 place-items-center rounded-full [@media(pointer:coarse)]:size-11 border-2 border-transparent outline-none transition-transform duration-150 hover:scale-110 focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-foreground/60"
             style={{ background: colorVar(c), boxShadow: 'inset 0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent)' }}
           >
             {value === c && <Check className="size-4" />}

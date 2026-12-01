@@ -34,7 +34,7 @@ function DropdownMenuItem({
     <DM.Item
       data-variant={variant}
       className={cn(
-        "relative flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-sm [@media(pointer:coarse)]:py-2.5 outline-none select-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[variant=destructive]:text-destructive [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-sm [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-2.5 outline-none select-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[variant=destructive]:text-destructive [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}
@@ -45,7 +45,7 @@ function DropdownMenuItem({
 const DropdownMenuRadioGroup = DM.RadioGroup
 
 const checkableItem =
-  "relative flex cursor-pointer items-center gap-2 rounded-control py-1.5 pr-2 pl-8 text-sm [@media(pointer:coarse)]:py-2.5 outline-none select-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+  "relative flex cursor-pointer items-center gap-2 rounded-control py-1.5 pr-2 pl-8 text-sm [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-2.5 outline-none select-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
 
 /** One of several choices: a check marks the one chosen. */
 function DropdownMenuRadioItem({ className, children, ...props }: React.ComponentProps<typeof DM.RadioItem>) {
@@ -96,7 +96,7 @@ function DropdownMenuSubTrigger({ className, children, ...props }: React.Compone
   return (
     <DM.SubTrigger
       className={cn(
-        "flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-sm [@media(pointer:coarse)]:py-2.5 outline-none select-none focus:bg-accent focus:text-accent-foreground data-[state=open]:bg-accent data-[state=open]:text-accent-foreground [&_svg:not([class*='size-'])]:size-4",
+        "flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-sm [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-2.5 outline-none select-none focus:bg-accent focus:text-accent-foreground data-[state=open]:bg-accent data-[state=open]:text-accent-foreground [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}

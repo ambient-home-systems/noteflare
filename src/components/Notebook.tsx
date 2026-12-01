@@ -2237,7 +2237,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     <div className="min-h-dvh">
       {/* Clear of the notch on a phone on its side (M-03): the edges keep at least the safe-area insets. */}
       <header ref={headerRef} className="sticky top-0 z-30 border-b bg-background/85 pt-[env(safe-area-inset-top)] backdrop-blur-md" style={{ viewTransitionName: 'site-header' }}>
-        <div className="mx-auto flex h-16 max-w-[120rem] items-center gap-3 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] desk:pr-[max(1.5rem,env(safe-area-inset-right))] desk:pl-[max(1.5rem,env(safe-area-inset-left))]">
+        <div className="mx-auto flex h-16 max-w-[120rem] items-center gap-3 phone:gap-2 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] desk:pr-[max(1.5rem,env(safe-area-inset-right))] desk:pl-[max(1.5rem,env(safe-area-inset-left))]">
           <Tooltip label={navLabel}>
             <Button
               variant="ghost"
@@ -2282,13 +2282,15 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
               placeholder={searchPlaceholder}
               // The field's edge is --input, 3:1 against the header in both themes (scripts/contrast.mjs).
               className={cn(
-                'h-10 w-full rounded-full border border-input bg-surface pr-9 [@media(pointer:coarse)]:h-11 pl-10 text-sm outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground focus:border-ring focus:shadow-[0_0_0_1px_var(--ring)] [&::-webkit-search-cancel-button]:hidden',
+                'h-10 w-full rounded-full border border-input bg-surface pr-3 [@media(pointer:coarse)]:h-11 pl-10 phone:pl-9 text-sm text-ellipsis outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground focus:border-ring focus:shadow-[0_0_0_1px_var(--ring)] [&::-webkit-search-cancel-button]:hidden',
                 // Room for both key hints (shown only where there's a mouse or trackpad).
+                // Room for the clear button only when there's something to clear, so the placeholder fits a phone (M-20).
+                query && 'pr-9 [@media(pointer:coarse)]:pr-11',
                 !query && 'md:[@media(any-pointer:fine)]:pr-24',
               )}
             />
             {query ? (
-              <button type="button" aria-label={t('nb.clearSearch')} className="absolute right-2.5 rounded-full p-1 text-muted-foreground hover:text-foreground" onClick={() => setQuery('')}>
+              <button type="button" aria-label={t('nb.clearSearch')} className="absolute right-2.5 rounded-full p-1 text-muted-foreground hover:text-foreground [@media(pointer:coarse)]:right-0 [@media(pointer:coarse)]:grid [@media(pointer:coarse)]:size-11 [@media(pointer:coarse)]:place-items-center" onClick={() => setQuery('')}>
                 <X className="size-4" />
               </button>
             ) : (
@@ -3162,7 +3164,7 @@ function PageTitle({ as: Tag, crumbs }: { as: 'h1' | 'h2'; crumbs: { label: stri
         return (
           <span key={i} className={cn('flex min-w-0 items-baseline gap-1.5', !last && 'font-normal')}>
             {c.onClick && !last ? (
-              <button type="button" onClick={c.onClick} className="min-w-0 truncate rounded text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+              <button type="button" onClick={c.onClick} className="min-w-0 truncate rounded text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:-my-2 [@media(pointer:coarse)]:min-w-11 [@media(pointer:coarse)]:py-2">
                 {c.label}
               </button>
             ) : (

@@ -56,9 +56,9 @@ function Field({ label, hint, note, reveal, repeatOf, type, ...props }: { label:
     <LabelledField label={label} hint={hint} after={note}>
       {(control) =>
         reveal ? (
-          <PassphraseInput {...control} repeatOf={repeatOf} className="h-12 bg-surface text-base" {...props} />
+          <PassphraseInput {...control} repeatOf={repeatOf} className="h-12 bg-surface text-base [@media(pointer:coarse)]:h-12" {...props} />
         ) : (
-          <Input {...control} type={type} className="h-12 bg-surface text-base" {...props} />
+          <Input {...control} type={type} className="h-12 bg-surface text-base [@media(pointer:coarse)]:h-12" {...props} />
         )
       }
     </LabelledField>

@@ -82,7 +82,7 @@ export function CategoryOptions({ value, categories, onChange, onCreate }: Pick<
           enterKeyHint="done"
           value={query}
           placeholder={t('cat.search')}
-          className="h-8"
+          className="h-8 [@media(pointer:coarse)]:h-11"
           maxLength={MAX_CATEGORY_NAME}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {

@@ -13,6 +13,7 @@ import type { UnfurlResult } from '../../shared/types'
 import type { Note, NotePatch } from '@/lib/notes'
 import { CategoryMenu } from './CategoryMenu'
 import { CategoryIcon } from './CategoryIcon'
+import { RemovableChip } from './RemovableChip'
 import { LabelMenu } from './LabelMenu'
 import { cn } from '@/lib/utils'
 
@@ -249,32 +250,21 @@ export function BookmarkDialog({ mode, items, byId, categories, allLabels, defau
             <Textarea id={`${ids}-notes`} rows={3} value={form.body} placeholder={t('bm.notesPlaceholder')} onChange={(e) => set({ body: e.target.value })} />
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 touch-only:gap-y-3">
             <LabelMenu value={form.labels} allLabels={allLabels} onChange={(labels) => set({ labels })} text="always" />
             <CategoryMenu value={form.category} categories={categories} onChange={(c) => set({ category: c })} onCreate={onCreateCategory} text="always" />
             {category && (
-              <button
-                type="button"
-                className="flex items-center gap-1 rounded-full bg-foreground/[0.07] py-0.5 pr-2 pl-0.5 text-xs font-medium hover:line-through"
-                title={t('cat.removeFrom', { name: category.title })}
-                onClick={() => set({ category: undefined })}
-              >
-                <CategoryIcon icon={category.icon} color={category.color} className="size-4 rounded-full [&_svg]:size-2.5" />
-                {category.title}
-              </button>
+              <RemovableChip removeLabel={t('cat.removeFrom', { name: category.title })} onRemove={() => set({ category: undefined })} className="pl-0.5 font-medium touch-only:pl-1.5">
+                <CategoryIcon icon={category.icon} color={category.color} className="size-4 shrink-0 rounded-full [&_svg]:size-2.5" />
+                <span className="truncate">{category.title}</span>
+              </RemovableChip>
             )}
             {form.labels.map((l) => (
-              <button
-                key={l}
-                type="button"
-                className="rounded-full bg-foreground/[0.07] px-2 py-0.5 text-xs hover:line-through"
-                title={t('ed.removeLabel', { l })}
-                onClick={() => set({ labels: form.labels.filter((x) => x !== l) })}
-              >
-                {l}
-              </button>
+              <RemovableChip key={l} removeLabel={t('ed.removeLabel', { l })} onRemove={() => set({ labels: form.labels.filter((x) => x !== l) })}>
+                <span className="truncate">{l}</span>
+              </RemovableChip>
             ))}
-            <label className="ml-auto flex items-center gap-2 text-sm">
+            <label className="ml-auto flex items-center gap-2 text-sm [@media(pointer:coarse)]:min-h-11">
               <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={form.unread} onChange={(e) => set({ unread: e.target.checked })} />
               {t('bm.readLater')}
             </label>

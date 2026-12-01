@@ -20,7 +20,8 @@ const buttonVariants = cva(
       },
       size: {
         default: 'h-9 px-4 py-2 [@media(pointer:coarse)]:h-11',
-        sm: 'h-8 rounded-control gap-1.5 px-3 [@media(pointer:coarse)]:h-11',
+        // An icon-only small button (its label hidden on phones, as Sort and Filter) is still 44 wide (M-11).
+        sm: 'h-8 rounded-control gap-1.5 px-3 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11',
         lg: 'h-11 rounded-control px-6 text-base',
         // Touch screens get 44px targets.
         icon: 'size-9 [@media(pointer:coarse)]:size-11',

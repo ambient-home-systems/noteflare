@@ -333,7 +333,7 @@ interface BarProps {
 const keepFocus = (e: { preventDefault: () => void }) => e.preventDefault()
 
 const fieldClass =
-  'min-w-0 flex-1 bg-transparent py-1 text-base outline-none placeholder:text-muted-foreground md:text-sm'
+  'min-w-0 flex-1 self-stretch bg-transparent py-1 text-base outline-none placeholder:text-muted-foreground md:text-sm'
 const boxClass = 'flex h-9 min-w-0 flex-1 items-center gap-2 rounded-control border border-input px-2.5 focus-within:border-ring focus-within:ring-1 focus-within:ring-ring [@media(pointer:coarse)]:h-11'
 
 export function FindBar(p: BarProps) {

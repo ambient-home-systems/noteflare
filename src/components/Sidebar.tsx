@@ -126,12 +126,12 @@ export function LabelsNav({ labels, active, onLabel }: { labels: string[]; activ
   if (!labels.length) return null
   return (
     <nav aria-label={t('nav.labels')} className="mt-5 grid gap-1">
-      <h2 className="mb-1 flex h-7 items-center">
+      <h2 className="mb-1 flex h-7 items-center [@media(pointer:coarse)]:h-11">
         <button
           type="button"
           aria-expanded={open}
           onClick={toggle}
-          className="flex h-7 flex-1 items-center gap-1 rounded-md pl-2 text-left text-xs font-semibold tracking-wide text-muted-foreground uppercase outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex h-7 flex-1 items-center gap-1 rounded-md pl-2 [@media(pointer:coarse)]:h-11 text-left text-xs font-semibold tracking-wide text-muted-foreground uppercase outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span className="flex-1">{t('nav.labels')}</span>
           <ChevronRight aria-hidden className={cn('mr-1.5 size-4 transition-transform duration-200', open && 'rotate-90')} />
@@ -179,7 +179,7 @@ export function NavDrawer({ open, onOpenChange, children }: { open: boolean; onO
             <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="size-8" />
             <DialogPrimitive.Title className="flex-1 text-lg font-semibold tracking-tight">NoteFlare</DialogPrimitive.Title>
             <DialogPrimitive.Description className="sr-only">{t('nav.drawer')}</DialogPrimitive.Description>
-            <DialogPrimitive.Close className="grid size-10 place-items-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+            <DialogPrimitive.Close className="grid size-10 [@media(pointer:coarse)]:size-11 place-items-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
               <X className="size-5" />
               <span className="sr-only">{t('common.close')}</span>
             </DialogPrimitive.Close>

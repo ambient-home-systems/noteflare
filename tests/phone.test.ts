@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { PHONE_NARROW, PHONE_QUERY, PHONE_SHORT } from '../src/lib/phone'
+import { PHONE_NARROW, PHONE_QUERY, PHONE_SHORT, TOUCH_ONLY_QUERY } from '../src/lib/phone'
 
 const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8')
 
@@ -48,6 +48,10 @@ describe('the phone layout (M-02)', () => {
   it('is defined the same for CSS and for scripts', () => {
     expect(variantQueries('phone')).toEqual([PHONE_NARROW, PHONE_SHORT])
     expect(PHONE_QUERY).toBe(`${PHONE_NARROW}, ${PHONE_SHORT}`)
+  })
+
+  it('touch-only: is the same query for CSS and for scripts (M-04)', () => {
+    expect(css).toContain(`@custom-variant touch-only (@media ${TOUCH_ONLY_QUERY});`)
   })
 
   it.each(SCREENS)('$name: phone $phone', (screen) => {

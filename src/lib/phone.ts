@@ -13,3 +13,10 @@ export const PHONE_QUERY = `${PHONE_NARROW}, ${PHONE_SHORT}`
 
 /** Whether the phone layout applies now. */
 export const isPhone = () => typeof matchMedia === 'function' && matchMedia(PHONE_QUERY).matches
+
+/**
+ * No mouse or trackpad at all: a phone, or a tablet without one. The `touch-only:` variant in
+ * src/index.css is the same query (tests/phone.test.ts). Things a pointer reaches by hovering
+ * (a strike-through that says "click removes this") need a visible control here instead (M-04).
+ */
+export const TOUCH_ONLY_QUERY = 'not all and (any-pointer: fine)'
