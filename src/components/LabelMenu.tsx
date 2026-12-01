@@ -15,8 +15,8 @@ interface Props {
   /** Called with the clicked label instead of `onChange` (for a selection that has no single value). */
   onToggle?: (label: string) => void
   disabled?: boolean
-  /** Show "Labels" beside the icon: always, or from 640px up ('wide'). */
-  text?: 'always' | 'wide'
+  /** Show "Labels" beside the icon: always, or from 640px up ('wide'); or under it, in a phone bar ('below'). */
+  text?: 'always' | 'wide' | 'below'
 }
 
 export function LabelMenu({ value, allLabels, onChange, onToggle, disabled, text }: Props) {
@@ -49,7 +49,7 @@ export function LabelMenu({ value, allLabels, onChange, onToggle, disabled, text
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
-            size={text ? 'sm' : 'icon-sm'}
+            size={text === 'below' ? 'tab' : text ? 'sm' : 'icon-sm'}
             aria-label={t('act.labels')}
             disabled={disabled}
             className={cn(text === 'wide' && 'phone:aspect-square phone:px-0')}

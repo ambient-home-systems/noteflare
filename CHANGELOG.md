@@ -105,7 +105,9 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 - The note editor's toolbar: Checklist, Attach, Labels, Color, Reminder and More, 44 px each on phones. Phones have no Edit/Preview switch: tap the text to edit, Done to read again. Folder… has a folder icon and Move to notebook a book icon.
 - Reminders is always in the sidebar, with an empty page that says how to set one.
 - A new bookmark's Read later is off until you turn it on.
-- Toasts show at the top on phones, so they never cover the editor's bar, a form or the New note button.
+- Toasts on phones: over the notes they show at the bottom, in thumb reach, just above the New note button or the selection bar; while a note, a dialog, a menu or the keyboard is open they show at the top, so they never cover the editor's bar or a form. **Undo** in a toast is easier to tap (44 px).
+- The selection bar on phones names its actions: **Labels**, **Folder**, **Archive**, **Trash** and **More**, each with its name under the icon. More lists Pin (or Mark as read), Move to notebook…, Download, Merge and the colors, each with its name.
+- Menus on phones open as a sheet from the bottom of the screen: full width, rows 44 px tall, above the keyboard and clear of the home indicator, scrolling when they're long. That's every menu: a card's ⋯, a note's More, Labels, Color, Remind me, Attach, Sort, Filter, the account menu and the rest. Wider screens keep the menus beside their buttons.
 - Only the language in use is downloaded, and rarely used screens load when first opened: the lock screen needs about half the JavaScript it did.
 - Search also folds ø, ß, æ, œ and the Vietnamese horn (ơ, ư) and ignores extra spaces.
 - Export and backup: "Restoring it needs the passphrase you use today" is a highlighted note.

@@ -1268,6 +1268,9 @@ export const en = {
   'exp.download': "Download",
   'exp.downloadedNotes': "Downloaded {n} notes",
   'kb.print': "Print the open note",
+  'sel.archive': "Archive",
+  'sel.unarchive': "Unarchive",
+  'sel.trash': "Trash",
 } as const
 
 export type MessageKey = keyof typeof en

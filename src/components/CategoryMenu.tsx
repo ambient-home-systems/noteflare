@@ -19,8 +19,8 @@ interface Props {
   /** Make a top-level category with this name and return its id. */
   onCreate: (name: string) => string
   disabled?: boolean
-  /** Show "Category" beside the icon: always, or from 640px up ('wide'). */
-  text?: 'always' | 'wide'
+  /** Show "Folder" beside the icon: always, or from 640px up ('wide'); or under it, in a phone bar ('below'). */
+  text?: 'always' | 'wide' | 'below'
 }
 
 /** Choose a note's category, or type a new name to make one. */
@@ -35,7 +35,7 @@ export function CategoryMenu({ value, categories, onChange, onCreate, disabled, 
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
-            size={text ? 'sm' : 'icon-sm'}
+            size={text === 'below' ? 'tab' : text ? 'sm' : 'icon-sm'}
             aria-label={label}
             disabled={disabled}
             className={cn(current && 'text-link', text === 'wide' && 'phone:aspect-square phone:px-0')}

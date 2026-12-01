@@ -1,15 +1,44 @@
 import * as React from 'react'
 import { Check, ChevronRight } from 'lucide-react'
 import { DropdownMenu as DM } from 'radix-ui'
+import { isPhone } from '@/lib/phone'
 import { cn } from '@/lib/utils'
 
 const DropdownMenu = DM.Root
+
+/**
+ * A menu opens as its button is pressed, and Radix picks the item under the pointer when it's released, so
+ * a press can be dragged onto an item. A phone's sheet opens under the button, so a mouse released where
+ * it was pressed would pick whatever row landed there. On phones, a release only picks an item that was
+ * also pressed inside the menu. (A finger's release goes to the button it pressed, so touch never did this.)
+ */
+function useSheetReleaseGuard() {
+  const pressedInside = React.useRef(false)
+  return {
+    onPointerDownCapture: () => {
+      pressedInside.current = true
+    },
+    onPointerUpCapture: (e: React.PointerEvent) => {
+      if (!pressedInside.current && isPhone()) e.stopPropagation()
+      pressedInside.current = false
+    },
+  }
+}
 const DropdownMenuTrigger = DM.Trigger
 
+/**
+ * A menu. From 640px up (and on tablets) it's a popover beside its button; on phones it's a sheet from the
+ * bottom of the visible screen, full width, above the keyboard and padded for the home indicator (M-10). The
+ * sheet is CSS only (`[data-slot=menu]` in src/index.css), so Radix keeps the roles, focus and Escape, and
+ * callers change nothing. Submenus don't fit beside a sheet: show their choices in the menu's place, with Back.
+ */
 function DropdownMenuContent({ className, sideOffset = 4, collisionPadding = 8, ...props }: React.ComponentProps<typeof DM.Content>) {
+  const guard = useSheetReleaseGuard()
   return (
     <DM.Portal>
       <DM.Content
+        data-slot="menu"
+        {...guard}
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
         className={cn(
@@ -34,7 +63,7 @@ function DropdownMenuItem({
     <DM.Item
       data-variant={variant}
       className={cn(
-        "relative flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-sm [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-2.5 outline-none select-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[variant=destructive]:text-destructive [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-sm [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-2.5 phone:min-h-11 phone:py-2.5 outline-none select-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[variant=destructive]:text-destructive [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}
@@ -45,7 +74,7 @@ function DropdownMenuItem({
 const DropdownMenuRadioGroup = DM.RadioGroup
 
 const checkableItem =
-  "relative flex cursor-pointer items-center gap-2 rounded-control py-1.5 pr-2 pl-8 text-sm [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-2.5 outline-none select-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+  "relative flex cursor-pointer items-center gap-2 rounded-control py-1.5 pr-2 pl-8 text-sm [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-2.5 phone:min-h-11 phone:py-2.5 outline-none select-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
 
 /** One of several choices: a check marks the one chosen. */
 function DropdownMenuRadioItem({ className, children, ...props }: React.ComponentProps<typeof DM.RadioItem>) {
@@ -96,7 +125,7 @@ function DropdownMenuSubTrigger({ className, children, ...props }: React.Compone
   return (
     <DM.SubTrigger
       className={cn(
-        "flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-sm [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-2.5 outline-none select-none focus:bg-accent focus:text-accent-foreground data-[state=open]:bg-accent data-[state=open]:text-accent-foreground [&_svg:not([class*='size-'])]:size-4",
+        "flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-sm [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-2.5 phone:min-h-11 phone:py-2.5 outline-none select-none focus:bg-accent focus:text-accent-foreground data-[state=open]:bg-accent data-[state=open]:text-accent-foreground [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}
@@ -111,6 +140,7 @@ function DropdownMenuSubContent({ className, collisionPadding = 8, ...props }: R
   return (
     <DM.Portal>
       <DM.SubContent
+        data-slot="menu"
         collisionPadding={collisionPadding}
         className={cn(
           'z-50 max-h-(--radix-dropdown-menu-content-available-height) max-w-[calc(100vw-1rem)] min-w-[10rem] overflow-x-hidden overflow-y-auto overscroll-contain rounded-menu border bg-popover p-1 text-popover-foreground shadow-raised',

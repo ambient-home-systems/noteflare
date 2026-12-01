@@ -306,7 +306,7 @@ function TouchMenu({ note, onChange, canRemind, ...rest }: SecondaryProps & { on
         ) : (
           <>
             {!rest.readOnly && (
-              <div role="group" aria-label={t('act.color')} className="flex flex-wrap gap-1.5 p-1.5 pb-2">
+              <div role="group" aria-label={t('act.color')} className="flex flex-wrap gap-1.5 p-1.5 pb-2 phone:grid phone:grid-cols-4 phone:justify-items-center">
                 {NOTE_COLORS.map((c) => (
                   <button
                     key={c}

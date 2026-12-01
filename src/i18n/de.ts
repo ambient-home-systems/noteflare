@@ -1270,4 +1270,7 @@ export const de: Record<MessageKey, string> = {
   'exp.download': "Herunterladen",
   'exp.downloadedNotes': "{n} Notizen heruntergeladen",
   'kb.print': "Offene Notiz drucken",
+  'sel.archive': "Archivieren",
+  'sel.unarchive': "Zurückholen",
+  'sel.trash': "Papierkorb",
 }

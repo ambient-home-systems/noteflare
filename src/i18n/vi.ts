@@ -1270,4 +1270,7 @@ export const vi: Record<MessageKey, string> = {
   'exp.download': "Tải xuống",
   'exp.downloadedNotes': "Đã tải xuống {n} ghi chú",
   'kb.print': "In ghi chú đang mở",
+  'sel.archive': "Lưu trữ",
+  'sel.unarchive': "Bỏ lưu trữ",
+  'sel.trash': "Thùng rác",
 }

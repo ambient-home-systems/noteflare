@@ -151,7 +151,7 @@ export function ReminderOptions({ note, onChange, onDone }: { note: Note; onChan
     onChange(reminderPatch(ms, note))
     askNotifyPermission()
   }
-  const hint = 'max-w-60 px-2 pt-2 pb-1 text-xs text-pretty text-muted-foreground'
+  const hint = 'max-w-60 phone:max-w-none px-2 pt-2 pb-1 text-xs text-pretty text-muted-foreground'
   return (
     <>
       {presets.laterToday !== null && (

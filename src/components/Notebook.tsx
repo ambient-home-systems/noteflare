@@ -15,6 +15,7 @@ import { lazyDialog } from '@/lib/lazyDialog'
 import { dateLocale, useI18n } from '@/i18n'
 import { useTheme } from '@/hooks/useTheme'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
+import { PHONE_QUERY } from '@/lib/phone'
 import { isStandalone, useInstallPrompt } from '@/lib/pwa'
 import { cardName, NOTE_DRAG_TYPE, NoteCard, type ReorderHandlers } from './NoteCard'
 import { Masonry } from './Masonry'
@@ -69,6 +70,7 @@ import { CategorySidebar } from './CategoryNav'
 import { CategoryDialog, type CategoryDialogMode, type CategoryValues } from './CategoryDialog'
 import { CategoryMenu } from './CategoryMenu'
 import { ColorPicker } from './ColorPicker'
+import { SelectionMore } from './SelectionMore'
 import { Bookmarks } from './Bookmarks'
 import { hostOf, type BookmarkFilter } from '@/lib/bookmarks'
 import { BookmarkDialog, type BookmarkDialogMode } from './BookmarkDialog'
@@ -2221,8 +2223,18 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   }, [completeStep])
   const showStart = !!onboarding.steps && isOwn && view.kind === 'notes' && !appliedQuery.trim() && !selecting && !store.loading
 
+  // The notebooks picked notes can move to, as menu items: in the selection bar's Move menu, or its More on phones.
+  const moveTargetItems = targetList.map((target) => (
+    <DropdownMenuItem key={target.id ?? 'own'} onSelect={() => void moveSelectedTo(target.id)}>
+      {target.id === PROTECTED ? <Lock /> : target.id ? <SpaceIcon color={'color' in target ? target.color : undefined} className="size-5 [&_svg]:size-3" /> : <StickyNote />}
+      <span className="truncate">{target.name}</span>
+    </DropdownMenuItem>
+  ))
+
   // Wide screens show or hide the sidebar; narrower ones open it as a drawer. The button says which.
   const wide = useMediaQuery('(min-width: 1024px)')
+  // Phones get a selection bar of labelled buttons and More (M-08).
+  const phone = useMediaQuery(PHONE_QUERY)
   const navLabel = wide ? (sidebar ? t('nav.hideSidebar') : t('nav.showSidebar')) : t('nav.menu')
 
   return (
@@ -2372,7 +2384,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         {sidebarContent(false)}
       </NavDrawer>
       {/* Room at the bottom so the last card scrolls clear of the New note button, and of the selection bar (two rows on phones). */}
-      <main id="main" tabIndex={-1} className="min-w-0 flex-1 pt-6 pb-[calc(8.5rem+env(safe-area-inset-bottom))] outline-none lg:pb-16">
+      <main id="main" tabIndex={-1} data-toast-board className={cn("min-w-0 flex-1 pt-6 pb-[calc(8.5rem+env(safe-area-inset-bottom))] outline-none lg:pb-16", selecting && phone && "pb-[calc(10.5rem+env(safe-area-inset-bottom))]")}>
         {/* The rows above the notes line up with them: centred like the list, or the bookmarks, on wide screens. */}
         <div className={cn(view.kind === 'bookmarks' ? 'mx-auto max-w-3xl' : layout === 'list' && view.kind !== 'images' && 'mx-auto max-w-2xl')}>
         {activeSpace && (
@@ -2686,7 +2698,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         <div
           role="toolbar"
           aria-label={t('nb.selectionBar')}
-          // Phones: two rows, the count and Select all above the actions, so every action fits from 360px up.
+          data-toast-clear
+          // Phones: two rows, the count and Select all above five labelled buttons (M-08), from 360px up.
           className="fixed right-[env(safe-area-inset-right)] bottom-[calc(1.25rem+env(safe-area-inset-bottom))] left-[env(safe-area-inset-left)] z-30 mx-auto flex w-fit max-w-[calc(100%-1.5rem-env(safe-area-inset-left)-env(safe-area-inset-right))] flex-wrap items-center gap-1 rounded-surface border bg-surface/95 p-1.5 shadow-raised backdrop-blur-md animate-in fade-in-0 slide-in-from-bottom-2 duration-200 phone:w-[calc(100%-1.5rem)]"
         >
           <div className="flex min-w-0 items-center gap-1 phone:w-full">
@@ -2699,58 +2712,74 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             <Button variant="ghost" size="sm" onClick={selectAll}>
               {allPicked ? t('nb.selectNone') : t('nb.selectAll')}
             </Button>
-            {/* Phones: Merge sits up here, where there's room; the row below is full with eight. */}
-            {view.kind !== 'bookmarks' && <span className="flex desk:hidden">{downloadButton}</span>}
-            {view.kind !== 'bookmarks' && !readOnly && <span className="desk:hidden">{mergeButton}</span>}
           </div>
-          <div className="flex items-center gap-1 phone:w-full phone:justify-between phone:gap-0 phone:border-t phone:px-0 phone:pt-1.5">
-            <LabelMenu value={commonLabels(picked)} allLabels={allLabels} onToggle={labelSelected} disabled={!picked.length} />
-            <CategoryMenu value={pickedCategory} categories={cats} onChange={moveSelected} onCreate={createCategory} disabled={!picked.length} />
-            {view.kind === 'bookmarks' ? (
-              <Tooltip label={pickedAllRead ? t('bm.markUnread') : t('bm.markRead')}>
-                <Button variant="ghost" size="icon-sm" aria-label={pickedAllRead ? t('bm.markUnread') : t('bm.markRead')} disabled={!picked.length} onClick={readSelected}>
-                  {pickedAllRead ? <Circle /> : <CircleCheck />}
-                </Button>
-              </Tooltip>
-            ) : (
-              <Tooltip label={pickedAllPinned ? t('act.unpin') : t('act.pin')}>
-                <Button variant="ghost" size="icon-sm" aria-label={pickedAllPinned ? t('act.unpin') : t('act.pin')} disabled={!picked.length} onClick={pinSelected}>
-                  {pickedAllPinned ? <PinOff /> : <Pin />}
-                </Button>
-              </Tooltip>
-            )}
-            {view.kind !== 'bookmarks' && !readOnly && <ColorPicker value={pickedColor} onChange={colorSelected} disabled={!picked.length} />}
-            <Tooltip label={pickedAllArchived ? t('act.unarchive') : t('act.archive')}>
-              <Button variant="ghost" size="icon-sm" aria-label={pickedAllArchived ? t('act.unarchive') : t('act.archive')} disabled={!picked.length} onClick={archiveSelected}>
+          {phone ? (
+            <div className="flex w-full items-stretch border-t pt-1.5">
+              <LabelMenu value={commonLabels(picked)} allLabels={allLabels} onToggle={labelSelected} disabled={!picked.length} text="below" />
+              <CategoryMenu value={pickedCategory} categories={cats} onChange={moveSelected} onCreate={createCategory} disabled={!picked.length} text="below" />
+              <Button variant="ghost" size="tab" disabled={!picked.length} onClick={archiveSelected}>
                 {pickedAllArchived ? <ArchiveRestore /> : <Archive />}
+                <span>{pickedAllArchived ? t('sel.unarchive') : t('sel.archive')}</span>
               </Button>
-            </Tooltip>
-            {view.kind !== 'bookmarks' && targetList.length > 0 && (
-              <DropdownMenu>
-                <Tooltip label={t('act.moveNotebook')}>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon-sm" aria-label={t('act.moveNotebook')} disabled={!picked.length}>
-                      <BookCopy />
-                    </Button>
-                  </DropdownMenuTrigger>
+              <Button variant="ghost" size="tab" disabled={!picked.length} onClick={trashSelected}>
+                <Trash2 />
+                <span>{t('sel.trash')}</span>
+              </Button>
+              <SelectionMore
+                disabled={!picked.length}
+                pin={view.kind === 'bookmarks' ? undefined : { all: pickedAllPinned, onToggle: pinSelected }}
+                read={view.kind === 'bookmarks' ? { all: pickedAllRead, onToggle: readSelected } : undefined}
+                color={view.kind !== 'bookmarks' && !readOnly ? { value: pickedColor, onChange: colorSelected } : undefined}
+                moveItems={view.kind !== 'bookmarks' && targetList.length > 0 ? moveTargetItems : undefined}
+                download={view.kind !== 'bookmarks' ? { busy: downloading, enabled: picked.some(isNote), onClick: () => void downloadSelected() } : undefined}
+                merge={view.kind !== 'bookmarks' && !readOnly ? { enabled: canMerge(picked), onClick: () => setMergeOpen(true) } : undefined}
+              />
+            </div>
+          ) : (
+            <div className="flex items-center gap-1">
+              <LabelMenu value={commonLabels(picked)} allLabels={allLabels} onToggle={labelSelected} disabled={!picked.length} />
+              <CategoryMenu value={pickedCategory} categories={cats} onChange={moveSelected} onCreate={createCategory} disabled={!picked.length} />
+              {view.kind === 'bookmarks' ? (
+                <Tooltip label={pickedAllRead ? t('bm.markUnread') : t('bm.markRead')}>
+                  <Button variant="ghost" size="icon-sm" aria-label={pickedAllRead ? t('bm.markUnread') : t('bm.markRead')} disabled={!picked.length} onClick={readSelected}>
+                    {pickedAllRead ? <Circle /> : <CircleCheck />}
+                  </Button>
                 </Tooltip>
-                <DropdownMenuContent align="end" side="top" className="w-56">
-                  <DropdownMenuLabel>{t('sp.moveTo')}</DropdownMenuLabel>
-                  {targetList.map((target) => (
-                    <DropdownMenuItem key={target.id ?? 'own'} onSelect={() => void moveSelectedTo(target.id)}>
-                      {target.id === PROTECTED ? <Lock /> : target.id ? <SpaceIcon color={'color' in target ? target.color : undefined} className="size-5 [&_svg]:size-3" /> : <StickyNote />}
-                      <span className="truncate">{target.name}</span>
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-            {view.kind !== 'bookmarks' && <span className="phone:hidden">{downloadButton}</span>}
-            {view.kind !== 'bookmarks' && !readOnly && <span className="phone:hidden">{mergeButton}</span>}
-            <Button variant="outline" size="sm" className="phone:aspect-square phone:px-0" disabled={!picked.length} onClick={trashSelected}>
-              <Trash2 /> <span className="phone:sr-only">{t('nb.trashSelected')}</span>
-            </Button>
-          </div>
+              ) : (
+                <Tooltip label={pickedAllPinned ? t('act.unpin') : t('act.pin')}>
+                  <Button variant="ghost" size="icon-sm" aria-label={pickedAllPinned ? t('act.unpin') : t('act.pin')} disabled={!picked.length} onClick={pinSelected}>
+                    {pickedAllPinned ? <PinOff /> : <Pin />}
+                  </Button>
+                </Tooltip>
+              )}
+              {view.kind !== 'bookmarks' && !readOnly && <ColorPicker value={pickedColor} onChange={colorSelected} disabled={!picked.length} />}
+              <Tooltip label={pickedAllArchived ? t('act.unarchive') : t('act.archive')}>
+                <Button variant="ghost" size="icon-sm" aria-label={pickedAllArchived ? t('act.unarchive') : t('act.archive')} disabled={!picked.length} onClick={archiveSelected}>
+                  {pickedAllArchived ? <ArchiveRestore /> : <Archive />}
+                </Button>
+              </Tooltip>
+              {view.kind !== 'bookmarks' && targetList.length > 0 && (
+                <DropdownMenu>
+                  <Tooltip label={t('act.moveNotebook')}>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" aria-label={t('act.moveNotebook')} disabled={!picked.length}>
+                        <BookCopy />
+                      </Button>
+                    </DropdownMenuTrigger>
+                  </Tooltip>
+                  <DropdownMenuContent align="end" side="top" className="w-56">
+                    <DropdownMenuLabel>{t('sp.moveTo')}</DropdownMenuLabel>
+                    {moveTargetItems}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+              {view.kind !== 'bookmarks' && <span>{downloadButton}</span>}
+              {view.kind !== 'bookmarks' && !readOnly && <span>{mergeButton}</span>}
+              <Button variant="outline" size="sm" disabled={!picked.length} onClick={trashSelected}>
+                <Trash2 /> <span>{t('nb.trashSelected')}</span>
+              </Button>
+            </div>
+          )}
         </div>
       )}
 
@@ -2759,6 +2788,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
           type="button"
           onClick={() => newNote()}
           aria-keyshortcuts="c"
+          data-toast-clear
           style={{ viewTransitionName: isNewDraft ? 'none' : 'composer', viewTransitionClass: VT_CLASS.fab }}
           className={cn(
             'group fixed right-[calc(1.25rem+env(safe-area-inset-right))] bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-30 flex h-14 items-center gap-2 rounded-surface bg-primary pr-5 pl-4 font-medium text-primary-foreground outline-none desk:right-[calc(2rem+env(safe-area-inset-right))] desk:bottom-[calc(2rem+env(safe-area-inset-bottom))]',

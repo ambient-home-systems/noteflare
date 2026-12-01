@@ -1270,4 +1270,7 @@ export const pt: Record<MessageKey, string> = {
   'exp.download': "Baixar",
   'exp.downloadedNotes': "{n} notas baixadas",
   'kb.print': "Imprimir a nota aberta",
+  'sel.archive': "Arquivar",
+  'sel.unarchive': "Desarquivar",
+  'sel.trash': "Lixeira",
 }

@@ -932,3 +932,53 @@ textarea,
     accent-color: #000;
   }
 }
+
+/* ===================================================================
+ * Menus as sheets on phones (M-10)
+ *
+ * Every dropdown menu (src/components/ui/dropdown-menu.tsx, `data-slot="menu"`) opens as a sheet from the
+ * bottom of the visible screen on phones: full width, rows 44px tall, padded for the home indicator and the
+ * notch sides, scrolling inside when tall, and above the keyboard (--vvt and --vvh, src/lib/viewport.ts).
+ * Radix still positions its wrapper with an inline transform; these rules pin it to the visible screen
+ * instead. The wrapper lets taps through, so a tap on the dimmed page closes the menu as it does now.
+ * =================================================================== */
+@variant phone {
+  [data-radix-popper-content-wrapper]:has(> [data-slot='menu']) {
+    position: fixed !important;
+    top: var(--vvt, 0px) !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: auto !important;
+    height: var(--vvh, 100dvh) !important;
+    min-width: 0 !important;
+    transform: none !important;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    pointer-events: none;
+  }
+  [data-slot='menu'] {
+    pointer-events: auto;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    max-height: calc(var(--vvh, 100dvh) - 3rem - env(safe-area-inset-top)) !important;
+    border-width: 1px 0 0 !important;
+    border-radius: var(--radius-surface) var(--radius-surface) 0 0 !important;
+    padding: 0.5rem max(0.5rem, env(safe-area-inset-right)) calc(0.5rem + env(safe-area-inset-bottom))
+      max(0.5rem, env(safe-area-inset-left)) !important;
+    /* The page behind dims with the sheet, and fades with it. */
+    box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.4) !important;
+    /* Slides up from the bottom edge instead of zooming out of the button. */
+    --tw-enter-scale: 1 !important;
+    --tw-exit-scale: 1 !important;
+    --tw-enter-translate-y: 100% !important;
+    --tw-exit-translate-y: 100% !important;
+    --tw-duration: 220ms;
+    animation-duration: 220ms;
+  }
+  /* The keyboard covers the home indicator: no room kept for it. */
+  html[data-keyboard='open'] [data-slot='menu'] {
+    padding-bottom: 0.5rem !important;
+  }
+}

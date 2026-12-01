@@ -26,6 +26,8 @@ const buttonVariants = cva(
         // Touch screens get 44px targets.
         icon: 'size-9 [@media(pointer:coarse)]:size-11',
         'icon-sm': 'size-8 [@media(pointer:coarse)]:size-11',
+        // A phone bar's button: its icon with a short name under it, sharing the bar's width (M-08).
+        tab: "h-auto min-h-14 min-w-11 flex-1 basis-0 flex-col gap-1 px-0.5 py-1.5 text-[10px] leading-tight whitespace-normal text-center hyphens-auto [&_svg:not([class*='size-'])]:size-5",
       },
     },
     defaultVariants: { variant: 'default', size: 'default' },
