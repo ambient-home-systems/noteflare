@@ -25,6 +25,8 @@ Status: **everything planned in sections 0–7 is built** (2026-11-24); [push re
 | 18 | [Print, PDF and single-note export](#18-print-pdf-and-single-note-export) | S–M | Done |
 | 19 | [Share link additions](#19-share-link-additions) | S each, pictures M | Done |
 
+Signing in without Cloudflare Access (a passkey or the passphrase signs in and unlocks in one step) is planned in its own file: [LOGIN-PLAN.md](LOGIN-PLAN.md) (2026-12-01, not started).
+
 Sizes are rough: S is a day or two, M about a week, L two to three weeks, XL a month or more of evenings.
 
 **Open:** [push reminders](#8-push-reminders) (added 2026-11-25). Everything else is built (2026-11-24). The last items were sharing older attachments and streamed saves on the public page (section 4), importing into a shared notebook and real-time co-editing (section 5), and the attachment clean-up gap (section 0). Live editing of your own notes between your devices, and others' selections shown in the text, followed as extras (section 5).
