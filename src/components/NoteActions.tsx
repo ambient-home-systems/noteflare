@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils'
 import { useContext, useRef, useState, type ReactNode } from 'react'
 import { useCardTabIndex } from '@/lib/cardFocus'
-import { Archive, ArchiveRestore, Bell, BellPlus, BookCopy, Palette, Check, ChevronLeft, ChevronRight, ClipboardCopy, Copy, Download, Ellipsis, FileCode2, FileText, History, LayoutTemplate, Printer, Link2, Lock, Pin, PinOff, RotateCcw, Search, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, BellPlus, BookCopy, Palette, Check, ChevronLeft, ChevronRight, ClipboardCopy, Copy, Download, Ellipsis, FileCode2, FileText, History, LayoutTemplate, Printer, Link2, Lock, Pin, PinOff, RotateCcw, Search, Share, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip } from '@/components/ui/tooltip'
@@ -26,6 +26,7 @@ import { RevisionsContext } from '@/lib/revisions'
 import { noteHref } from '@/lib/noteLinks'
 import { toast } from 'sonner'
 import { isMac } from '@/lib/platform'
+import { canShareNotes } from '@/lib/shareNotes'
 
 const BASE = import.meta.env.BASE_URL
 
@@ -63,7 +64,7 @@ interface Props {
 }
 
 /** What Print and export offers. */
-export type ExportKind = 'print' | 'markdown' | 'web' | 'copyMarkdown' | 'copyHtml'
+export type ExportKind = 'print' | 'markdown' | 'web' | 'copyMarkdown' | 'copyHtml' | 'share'
 
 function Act({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
   const tabIndex = useCardTabIndex()
@@ -534,6 +535,15 @@ function EditorMore({
             <DropdownMenuItem onSelect={() => onExport('copyHtml')}>
               <ClipboardCopy /> {t('exp.copyHtml')}
             </DropdownMenuItem>
+            {/* The system share sheet, where the browser has one (M-12). */}
+            {canShareNotes() && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => onExport('share')}>
+                  <Share /> {t('exp.share')}
+                </DropdownMenuItem>
+              </>
+            )}
           </>
         ) : panel === 'remind' ? (
           <>

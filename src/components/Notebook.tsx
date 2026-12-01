@@ -14,9 +14,11 @@ import { PendingDeletes, UNDO_DELETE_MS } from '@/lib/pendingDelete'
 import { lazyDialog } from '@/lib/lazyDialog'
 import { dateLocale, useI18n } from '@/i18n'
 import { useTheme } from '@/hooks/useTheme'
+import { usePullToSync } from '@/hooks/usePullToSync'
+import { PullIndicator } from './PullIndicator'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { PHONE_QUERY } from '@/lib/phone'
-import { isStandalone, useInstallPrompt } from '@/lib/pwa'
+import { isStandalone, setInstallHelpOpen, useInstallHelpOpen, useInstallPrompt } from '@/lib/pwa'
 import { cardName, NOTE_DRAG_TYPE, NoteCard, type ReorderHandlers } from './NoteCard'
 import { Masonry } from './Masonry'
 import { cardProps, MAX_REVEAL, stableHandlers, type BoardState, type CardHandlers } from '@/lib/cardProps'
@@ -81,6 +83,7 @@ import { isBookmark, isCategory, isFiled, isNote, isTemplate } from '@/lib/kinds
 import { canMerge, undoMerge, type MergeResult } from '@/lib/mergeNotes'
 import { markdownZip } from '@/lib/exportNote'
 import { downloadFile, exportStamp } from '@/lib/exportNotes'
+import { canShareNotes, shareNotes } from '@/lib/shareNotes'
 import { liveTemplates, noteFromTemplate, starterTemplate, templateFromNote, type StarterId } from '@/lib/templates'
 import { copyBookmarkFiles, hasBookmarkFiles } from '@/lib/bookmarkSave'
 import { keepUsedAttachments } from '@/lib/keepAttachments'
@@ -152,7 +155,8 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   // Decrypted images live only while the notebook is unlocked.
   useEffect(() => clearAttachments, [dek])
   const { canInstall, install, needsIosHelp } = useInstallPrompt()
-  const [iosHelpOpen, setIosHelpOpen] = useState(false)
+  const iosHelpOpen = useInstallHelpOpen()
+  const setIosHelpOpen = setInstallHelpOpen
   // Your own notes, always running; live updates about shared notebooks and Protected are passed on.
   const spaceLive = useRef<(space: string | null) => void>(() => {})
   const protectedLive = useRef(() => {})
@@ -656,7 +660,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   /** Push what is waiting and ask the server for changes from other devices. */
   const syncNow = () => {
     flush()
-    void store.sync({ reconcile: true })
+    return store.sync({ reconcile: true })
   }
 
   // Navigating home re-runs the Cloudflare Access login; queued changes wait safely in the device cache.
@@ -1144,6 +1148,12 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     } finally {
       setDownloading(false)
     }
+  }
+  /** The picked notes to the system share sheet, straight from the tap (M-12): one as text, several as Markdown files. */
+  const shareSelected = () => {
+    const notes = picked.filter(isNote)
+    if (!notes.length) return
+    void shareNotes(notes, (n) => categoryPath(n.category, cats)).then((r) => r === 'failed' && toast.error(t('exp.shareFailed')))
   }
   const downloadButton = (
     <Tooltip label={t('exp.download')}>
@@ -2144,6 +2154,10 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     }
   }, [])
 
+  // Touch screens: pull down on the board, at its top, to sync (M-16). Not while selecting or with the
+  // editor, a dialog or the drawer open (the hook also checks the page for any open dialog or menu).
+  const pull = usePullToSync(!selecting && !editing && !drawerOpen && !settingsOpen && !unlockOpen, syncNow)
+
   // Import starts from Settings → Your data: each choice opens a file picker, and Settings closes for the import.
   const importItems = (
     <>
@@ -2249,6 +2263,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     <div className="min-h-dvh">
       {/* Clear of the notch on a phone on its side (M-03): the edges keep at least the safe-area insets. */}
       <header ref={headerRef} className="sticky top-0 z-30 border-b bg-background/85 pt-[env(safe-area-inset-top)] backdrop-blur-md" style={{ viewTransitionName: 'site-header' }}>
+        <PullIndicator distance={pull.distance} syncing={pull.syncing} />
         <div className="mx-auto flex h-16 max-w-[120rem] items-center gap-3 phone:gap-2 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] desk:pr-[max(1.5rem,env(safe-area-inset-right))] desk:pl-[max(1.5rem,env(safe-area-inset-left))]">
           <Tooltip label={navLabel}>
             <Button
@@ -2732,6 +2747,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 color={view.kind !== 'bookmarks' && !readOnly ? { value: pickedColor, onChange: colorSelected } : undefined}
                 moveItems={view.kind !== 'bookmarks' && targetList.length > 0 ? moveTargetItems : undefined}
                 download={view.kind !== 'bookmarks' ? { busy: downloading, enabled: picked.some(isNote), onClick: () => void downloadSelected() } : undefined}
+                share={view.kind !== 'bookmarks' && canShareNotes() ? { enabled: picked.some(isNote), onClick: shareSelected } : undefined}
                 merge={view.kind !== 'bookmarks' && !readOnly ? { enabled: canMerge(picked), onClick: () => setMergeOpen(true) } : undefined}
               />
             </div>

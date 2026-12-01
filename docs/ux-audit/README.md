@@ -25,3 +25,7 @@ Phase 2 of the mobile review (M-04, M-05, M-11, M-20, M-21) adds its pairs to `m
 Phase 3 (M-07, M-08, M-10) adds `m07-*`, `m08-*` and `m10-*`: demo builds of `main` at e5439db and the branch, in
 Chromium emulating an iPhone 15 at 2× (393×793 with a 34 px home indicator inset, 360×640, 375×647 and 852×393, some
 with a simulated keyboard).
+
+Phase 4 (M-12 to M-16) adds `m12-*` to `m16-*`: demo builds of `main` at 2b151d8 and the branch, in Chromium emulating
+an iPhone 15 at 2× (393×793 with a 34 px home indicator inset), with `navigator.share`, `Notification` and
+`navigator.standalone` stubbed to stand in for iOS, and touch drags sent through CDP.

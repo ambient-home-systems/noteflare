@@ -133,3 +133,22 @@ export function useInstallPrompt() {
   const needsIosHelp = !canInstall && isIos() && !isStandalone()
   return { canInstall, install, needsIosHelp }
 }
+
+// The Add to Home Screen steps (InstallHelpDialog) are one dialog for the whole app: the account menu,
+// Get started and the reminder notices (M-13) all open it.
+let installHelpOpen = false
+const installHelpListeners = new Set<() => void>()
+export function setInstallHelpOpen(open: boolean) {
+  if (open === installHelpOpen) return
+  installHelpOpen = open
+  installHelpListeners.forEach((fn) => fn())
+}
+export function useInstallHelpOpen() {
+  return useSyncExternalStore(
+    (fn) => {
+      installHelpListeners.add(fn)
+      return () => installHelpListeners.delete(fn)
+    },
+    () => installHelpOpen,
+  )
+}

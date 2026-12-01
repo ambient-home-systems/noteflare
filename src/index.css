@@ -185,6 +185,14 @@
   html {
     -webkit-text-size-adjust: 100%;
   }
+  /* Touch screens: no browser pull to reload, which would lock the notebook. The board has its own
+     pull to sync (M-16, src/hooks/usePullToSync.ts, which also cancels the pull's touchmoves). */
+  @media (pointer: coarse) {
+    html,
+    body {
+      overscroll-behavior-y: contain;
+    }
+  }
   body {
     @apply bg-background text-foreground font-sans antialiased;
     font-feature-settings: 'ss01';

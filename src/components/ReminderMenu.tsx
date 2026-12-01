@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { useCardTabIndex } from '@/lib/cardFocus'
-import { Bell, BellPlus, BellRing, Check } from 'lucide-react'
+import { Bell, BellPlus, BellRing, Check, SquarePlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -15,7 +15,8 @@ import type { Note, NotePatch } from '@/lib/notes'
 import { turnOnNotifications } from '@/lib/push'
 import { askNotifyPermission, isOverdue, reminderPatch, reminderPresets } from '@/lib/reminders'
 import { cn } from '@/lib/utils'
-import { useNotifyPrompt } from './NotifyPrompt'
+import { blockedKey, useNotifyPrompt } from './NotifyPrompt'
+import { setInstallHelpOpen } from '@/lib/pwa'
 
 export function formatReminder(ms: number, locale = dateLocale()): string {
   return new Intl.DateTimeFormat(locale, {
@@ -227,7 +228,17 @@ export function ReminderOptions({ note, onChange, onDone }: { note: Note; onChan
           </DropdownMenuItem>
         </>
       )}
-      {note.reminder && notify.state === 'blocked' && <p className={hint}>{t('rem.notifyBlocked')}</p>}
+      {note.reminder && notify.state === 'blocked' && <p className={hint}>{t(blockedKey(notify))}</p>}
+      {notify.state === 'install' && (
+        <>
+          <DropdownMenuSeparator />
+          <p className={hint}>{t('rem.installFirst')}</p>
+          {/* The menu closes, then the Add to Home Screen steps open (M-13). */}
+          <DropdownMenuItem onSelect={() => setInstallHelpOpen(true)}>
+            <SquarePlus /> {t('rem.installHow')}
+          </DropdownMenuItem>
+        </>
+      )}
       {notify.whileOpen && <p className={hint}>{t('rem.whileOpen')}</p>}
     </>
   )

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { BookCopy, ChevronLeft, ChevronRight, Circle, CircleCheck, Combine, Download, Ellipsis, Pin, PinOff } from 'lucide-react'
+import { BookCopy, ChevronLeft, ChevronRight, Circle, CircleCheck, Combine, Download, Ellipsis, Pin, PinOff, Share } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import type { NoteColor } from '@/lib/crypto'
@@ -17,6 +17,8 @@ interface Props {
   /** "Move to notebook…": menu items, one per notebook. */
   moveItems?: ReactNode
   download?: { busy: boolean; enabled: boolean; onClick: () => void }
+  /** Share the picked notes through the system share sheet (M-12); absent where there's none. */
+  share?: { enabled: boolean; onClick: () => void }
   merge?: { enabled: boolean; onClick: () => void }
 }
 
@@ -25,7 +27,7 @@ interface Props {
  * row with its name. On phones it opens as a sheet (M-10); "Move to notebook…" shows its choices in the
  * menu's place, with Back.
  */
-export function SelectionMore({ disabled, pin, read, color, moveItems, download, merge }: Props) {
+export function SelectionMore({ disabled, pin, read, color, moveItems, download, share, merge }: Props) {
   const { t } = useI18n()
   const [panel, setPanel] = useState<'main' | 'move'>('main')
   return (
@@ -78,6 +80,11 @@ export function SelectionMore({ disabled, pin, read, color, moveItems, download,
             {download && (
               <DropdownMenuItem disabled={!download.enabled || download.busy} aria-busy={download.busy} onSelect={download.onClick}>
                 <Download /> {t('exp.download')}
+              </DropdownMenuItem>
+            )}
+            {share && (
+              <DropdownMenuItem disabled={!share.enabled} onSelect={share.onClick}>
+                <Share /> {t('exp.share')}
               </DropdownMenuItem>
             )}
             {merge && (

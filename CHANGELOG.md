@@ -92,6 +92,8 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 - "Images" in the sidebar is now "Images and files", since it lists both, and its count includes files.
 - Passphrase fields say when Caps Lock is on, and where you repeat a new passphrase they say as you type whether the two match.
 - `node scripts/contrast.mjs` reports the contrast of muted text, links, code colors, input borders and the focus ring on every note color, in both themes. A test keeps them at WCAG AA.
+- **Share…** where the device has a share sheet (iPhone, iPad, Android, Safari and Edge on desktop): in a note's **Print and export**, the note goes out as its text, as Copy as Markdown gives it; with notes selected on a phone, **More → Share…** sends them as Markdown files (as Download Markdown writes them), or as one text where files can't be shared. Nothing is sent anywhere else.
+- Pull down on the notes, at the top, to sync on a touch screen: "Pull to sync", "Release to sync", then "Syncing…". It isn't there while selecting or with a note, dialog, menu or the drawer open, and it keeps the browser's own pull to reload (which would lock NoteFlare) from starting. With animations off, the sign doesn't move or spin.
 
 ### Removed
 
@@ -161,6 +163,9 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- iPhone and iPad in Safari: reminders said they ring only while NoteFlare is open. They now say that alerts with NoteFlare closed need it on the Home Screen, with **Add to Home Screen…** for the steps. In NoteFlare on the Home Screen, blocked notifications point to the Settings app (Notifications, then NoteFlare) instead of an address bar it doesn't have.
+- The Add to Home Screen steps fit Safari's newer layout too: if Share isn't on the toolbar, tap ••• first; leave "Open as Web App" on.
+- Opening NoteFlare in the dark theme no longer flashes light first, and the phone's status bar takes the theme's color from the start, also when NoteFlare's theme differs from the system's.
 - Phones: typing in a note with the keyboard up leaves more room for the text. The "Edited…" line and the label and folder chips step aside while you type, the title shows its first line, and the format buttons and the note's buttons share one row that scrolls sideways (on an iPhone SE, about 230 px of text instead of about 110).
 - A phone on its side gets the phone layout: the note fills the screen, dialogs sit above the keyboard, and the header, the board, the selection bar, the open note and Settings keep clear of the notch.
 - A long title shows in full in an open note on a phone, over as many lines as it needs, instead of being cut off.

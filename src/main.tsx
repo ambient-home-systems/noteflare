@@ -7,12 +7,12 @@ import { setupViewport } from './lib/viewport'
 import { setupLaunch } from './lib/launch'
 import { applyAnimationsClass } from './lib/motion'
 import { ready } from './i18n'
+import { applyTheme } from './lib/theme'
 
-// Apply the theme before first render to avoid a flash.
+// public/theme.js put the dark class on <html> before the first paint (M-15); this repeats it in case
+// that file didn't load.
 try {
-  const t = localStorage.getItem('theme')
-  if (t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches))
-    document.documentElement.classList.add('dark')
+  applyTheme(localStorage.getItem('theme'), matchMedia('(prefers-color-scheme: dark)').matches)
 } catch {
   /* ignore */
 }

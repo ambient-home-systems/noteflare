@@ -25,6 +25,7 @@ import { NoteLinkPicker, pickerRowId } from './NoteLinkPicker'
 import { drawnHeading, NoteOutline, useSectionInView } from './NoteOutline'
 import { cardName } from './NoteCard'
 import { NoteActions, PinButton, type ExportKind } from './NoteActions'
+import { shareNotes } from '@/lib/shareNotes'
 import { ReminderMenu } from './ReminderMenu'
 import { LabelMenu } from './LabelMenu'
 import { CategoryIcon } from './CategoryIcon'
@@ -637,6 +638,11 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
       [missing && t('exp.missing', { n: missing }), leftOut && t('exp.leftOutCount', { n: leftOut })].filter(Boolean).join(' · ') || undefined
     // Before any await: on WebKit the print must happen within this tap.
     if (kind === 'print') return printNow(note, told)
+    // The share sheet too opens only within the tap (M-12): the note's text, as Copy as Markdown gives it.
+    if (kind === 'share') {
+      if ((await shareNotes([note])) === 'failed') toast.error(t('exp.shareFailed'))
+      return
+    }
     try {
       if (kind === 'copyMarkdown') {
         await navigator.clipboard.writeText(noteMarkdown(note))

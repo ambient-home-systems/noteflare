@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
-
-type Theme = 'light' | 'dark' | 'system'
+import { applyTheme, type Theme } from '@/lib/theme'
 
 function read(): Theme {
   try {
@@ -15,12 +14,8 @@ export function useTheme() {
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const apply = () => {
-      const dark = theme === 'dark' || (theme === 'system' && mq.matches)
-      document.documentElement.classList.toggle('dark', dark)
-      // Match the phone's status bar / browser chrome to the app background.
-      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#18181a' : '#f7f6f4')
-    }
+    // The dark class, and the phone's status bar / browser chrome matched to the app background.
+    const apply = () => applyTheme(theme, mq.matches)
     apply()
     try {
       localStorage.setItem('theme', theme)
