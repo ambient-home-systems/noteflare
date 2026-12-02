@@ -1,5 +1,6 @@
 import { cn } from '@/lib/utils'
 import { useContext, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useCardTabIndex } from '@/lib/cardFocus'
 import { Archive, ArchiveRestore, Bell, BellPlus, BookCopy, Palette, Check, ChevronLeft, ChevronRight, ClipboardCopy, Copy, Download, Ellipsis, FileCode2, FileText, History, LayoutTemplate, Printer, Link2, Lock, Pin, PinOff, RotateCcw, Search, Share, Share2, StickyNote, Table, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -44,6 +45,12 @@ interface Props {
    * 'touch': a card on a touch screen: one ⋯ button with every action, so cards don't repeat a row of icons.
    */
   variant?: 'card' | 'editor' | 'touch'
+  /**
+   * A card: where it was right-clicked. Its menu (the ⋯ menu; in the trash, Restore and Delete
+   * forever) opens there, as a desktop app's does, and `onMenuClose` is told when it closes.
+   */
+  menuAt?: MenuPoint | null
+  onMenuClose?: () => void
   /** The editor: "Insert table" sits in More, with its size grid. */
   onInsertTable?: (cols: number, rows: number) => void
   /** The editor: folders, for "Folder…" in More. */
@@ -96,7 +103,7 @@ export function PinButton({ note, onChange }: Pick<Props, 'note' | 'onChange'>) 
   )
 }
 
-export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant = 'card', onInsertTable, categories, onCreateCategory, onCopyText, saved, onFind, onSaveTemplate, onExport, onExportPanel }: Props) {
+export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant = 'card', menuAt, onMenuClose, onInsertTable, categories, onCreateCategory, onCopyText, saved, onFind, onSaveTemplate, onExport, onExportPanel }: Props) {
   const { t } = useI18n()
   const [sharing, setSharing] = useState(false)
   const [history, setHistory] = useState(false)
@@ -136,6 +143,16 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
         <Act label={t('act.deleteForever')} onClick={onDeleteForever}>
           <Trash2 />
         </Act>
+        {menuAt && onMenuClose && (
+          <PointMenu at={menuAt} onClose={onMenuClose}>
+            <DropdownMenuItem onSelect={() => onChange({ trashedAt: null })}>
+              <RotateCcw /> {t('act.restore')}
+            </DropdownMenuItem>
+            <DropdownMenuItem variant="destructive" onSelect={onDeleteForever}>
+              <Trash2 /> {t('act.deleteForever')}
+            </DropdownMenuItem>
+          </PointMenu>
+        )}
       </>
     )
   }
@@ -201,7 +218,7 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
   if (variant === 'touch') {
     return (
       <>
-        <TouchMenu note={note} onChange={onChange} readOnly={readOnly} canShare={canShare} canRemind={canRemind} onArchive={archive} onShare={() => setSharing(true)} onCopy={onCopy} onCopyLink={onCopyLink} onTrash={trash} />
+        <TouchMenu note={note} onChange={onChange} readOnly={readOnly} canShare={canShare} canRemind={canRemind} onArchive={archive} onShare={() => setSharing(true)} onCopy={onCopy} onCopyLink={onCopyLink} onTrash={trash} at={menuAt} onAtClose={onMenuClose} />
         {share}
       </>
     )
@@ -214,7 +231,7 @@ export function NoteActions({ note, onChange, onDeleteForever, onCopy, variant =
       <Act label={note.archived ? t('act.unarchive') : t('act.archive')} onClick={archive}>
         {note.archived ? <ArchiveRestore /> : <Archive />}
       </Act>
-      <TouchMenu note={note} onChange={onChange} readOnly={readOnly} canShare={canShare} canRemind={canRemind} onArchive={archive} onShare={() => setSharing(true)} onCopy={onCopy} onCopyLink={onCopyLink} onTrash={trash} />
+      <TouchMenu note={note} onChange={onChange} readOnly={readOnly} canShare={canShare} canRemind={canRemind} onArchive={archive} onShare={() => setSharing(true)} onCopy={onCopy} onCopyLink={onCopyLink} onTrash={trash} at={menuAt} onAtClose={onMenuClose} />
       {share}
     </>
   )
@@ -270,78 +287,119 @@ function SecondaryItems({ note, readOnly, canShare, onArchive, onShare, onCopy, 
  * A card's ⋯ on a touch screen: color as a row of swatches, Pin, Remind me (its choices open in the
  * menu's place, with Back: there's no room for a submenu beside it), then the editor's "More" actions.
  */
-function TouchMenu({ note, onChange, canRemind, ...rest }: SecondaryProps & { onChange: (patch: NotePatch) => void; canRemind: boolean }) {
+function TouchMenu({ note, onChange, canRemind, at, onAtClose, ...rest }: SecondaryProps & { onChange: (patch: NotePatch) => void; canRemind: boolean; at?: MenuPoint | null; onAtClose?: () => void }) {
   const { t } = useI18n()
   const tabIndex = useCardTabIndex()
   const [open, setOpen] = useState(false)
   const [panel, setPanel] = useState<'main' | 'remind'>('main')
-  return (
-    <DropdownMenu
-      open={open}
-      onOpenChange={(o) => {
-        setOpen(o)
-        if (!o) setPanel('main')
-      }}
-    >
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-sm" tabIndex={tabIndex} aria-label={t('act.more')} onClick={(e) => e.stopPropagation()}>
-          <Ellipsis />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" collisionPadding={8} className="w-64" onClick={(e) => e.stopPropagation()}>
-        {panel === 'remind' ? (
-          <>
-            <DropdownMenuItem
-              className="text-muted-foreground"
-              onSelect={(e) => {
-                e.preventDefault()
-                setPanel('main')
-              }}
-            >
-              <ChevronLeft /> {t('nb.back')}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel>{t('rem.set')}</DropdownMenuLabel>
-            <ReminderOptions note={note} onChange={onChange} onDone={() => setOpen(false)} />
-          </>
-        ) : (
-          <>
-            {!rest.readOnly && (
-              <div role="group" aria-label={t('act.color')} className="flex flex-wrap gap-1.5 p-1.5 pb-2 phone:grid phone:grid-cols-4 phone:justify-items-center">
-                {NOTE_COLORS.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    aria-label={t(`color.${c}`)}
-                    aria-pressed={note.color === c}
-                    onClick={() => onChange({ color: c })}
-                    className="grid size-11 place-items-center rounded-full border-2 border-transparent outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-foreground/60"
-                    style={{ background: colorVar(c), boxShadow: 'inset 0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent)' }}
-                  >
-                    {note.color === c && <Check className="size-4" />}
-                  </button>
-                ))}
-              </div>
-            )}
-            <DropdownMenuItem onSelect={() => onChange({ pinned: !note.pinned })}>
-              {note.pinned ? <PinOff /> : <Pin />} {note.pinned ? t('act.unpin') : t('act.pin')}
-            </DropdownMenuItem>
-            {canRemind && (
-              <DropdownMenuItem
-                onSelect={(e) => {
-                  e.preventDefault()
-                  setPanel('remind')
-                }}
+  const close = () => {
+    setOpen(false)
+    setPanel('main')
+    onAtClose?.()
+  }
+  // The same items under the ⋯ button and where the card was right-clicked.
+  const items =
+    panel === 'remind' ? (
+      <>
+        <DropdownMenuItem
+          className="text-muted-foreground"
+          onSelect={(e) => {
+            e.preventDefault()
+            setPanel('main')
+          }}
+        >
+          <ChevronLeft /> {t('nb.back')}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel>{t('rem.set')}</DropdownMenuLabel>
+        <ReminderOptions note={note} onChange={onChange} onDone={close} />
+      </>
+    ) : (
+      <>
+        {!rest.readOnly && (
+          <div role="group" aria-label={t('act.color')} className="flex flex-wrap gap-1.5 p-1.5 pb-2 phone:grid phone:grid-cols-4 phone:justify-items-center">
+            {NOTE_COLORS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                aria-label={t(`color.${c}`)}
+                aria-pressed={note.color === c}
+                onClick={() => onChange({ color: c })}
+                className="grid size-11 place-items-center rounded-full border-2 border-transparent outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-foreground/60"
+                style={{ background: colorVar(c), boxShadow: 'inset 0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent)' }}
               >
-                {note.reminder ? <Bell /> : <BellPlus />} <span className="flex-1">{t('rem.set')}</span>
-                <ChevronRight className="text-muted-foreground" />
-              </DropdownMenuItem>
-            )}
-            <SecondaryItems note={note} {...rest} />
-          </>
+                {note.color === c && <Check className="size-4" />}
+              </button>
+            ))}
+          </div>
         )}
+        <DropdownMenuItem onSelect={() => onChange({ pinned: !note.pinned })}>
+          {note.pinned ? <PinOff /> : <Pin />} {note.pinned ? t('act.unpin') : t('act.pin')}
+        </DropdownMenuItem>
+        {canRemind && (
+          <DropdownMenuItem
+            onSelect={(e) => {
+              e.preventDefault()
+              setPanel('remind')
+            }}
+          >
+            {note.reminder ? <Bell /> : <BellPlus />} <span className="flex-1">{t('rem.set')}</span>
+            <ChevronRight className="text-muted-foreground" />
+          </DropdownMenuItem>
+        )}
+        <SecondaryItems note={note} {...rest} />
+      </>
+    )
+  return (
+    <>
+      <DropdownMenu
+        open={open}
+        onOpenChange={(o) => {
+          setOpen(o)
+          if (!o) setPanel('main')
+        }}
+      >
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon-sm" tabIndex={tabIndex} aria-label={t('act.more')} onClick={(e) => e.stopPropagation()}>
+            <Ellipsis />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" collisionPadding={8} className="w-64" onClick={(e) => e.stopPropagation()}>
+          {open && items}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {at && !open && (
+        <PointMenu at={at} onClose={close} className="w-64">
+          {items}
+        </PointMenu>
+      )}
+    </>
+  )
+}
+
+/** A point on the screen (clientX, clientY). */
+export interface MenuPoint {
+  x: number
+  y: number
+}
+
+/**
+ * A menu at a point instead of under a button: a card's menu where it was right-clicked. Radix
+ * places a menu by its trigger, so the trigger is an empty element at the point; it is drawn in the
+ * page's body, since a card moves as the pointer goes over it and would carry a fixed element with it.
+ * Focus goes back to whatever `onClose` chooses, not to that element.
+ */
+function PointMenu({ at, onClose, className, children }: { at: MenuPoint; onClose: () => void; className?: string; children: ReactNode }) {
+  return createPortal(
+    <DropdownMenu open onOpenChange={(o) => !o && onClose()}>
+      <DropdownMenuTrigger asChild>
+        <span aria-hidden className="pointer-events-none fixed size-0" style={{ left: at.x, top: at.y }} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" sideOffset={2} collisionPadding={8} className={className} onClick={(e) => e.stopPropagation()} onCloseAutoFocus={(e) => e.preventDefault()}>
+        {children}
       </DropdownMenuContent>
-    </DropdownMenu>
+    </DropdownMenu>,
+    document.body,
   )
 }
 

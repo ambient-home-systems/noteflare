@@ -7,7 +7,7 @@ import { cipherNoise, REVEAL_NOISE, VT_CLASS, vtName } from '@/lib/motion'
 import { remeasure, skipWhenOffscreen } from '@/lib/offscreen'
 import { NoteMarkdown } from './NoteMarkdown'
 import { hostOf } from '@/lib/bookmarks'
-import { NoteActions, NoteActionsPreview, PinButton } from './NoteActions'
+import { NoteActions, NoteActionsPreview, PinButton, type MenuPoint } from './NoteActions'
 import { ReminderMenu } from './ReminderMenu'
 import { colorVar } from './noteColors'
 import { CategoryIcon } from './CategoryIcon'
@@ -40,7 +40,8 @@ export interface NoteCardProps {
   selecting?: boolean
   /** This card is picked (select mode). */
   selected?: boolean
-  onSelect?: (id: string) => void
+  /** Pick or unpick the note; `range`: every note from the one picked last to this one (Shift+click). */
+  onSelect?: (id: string, range?: boolean) => void
   /** The note's category, shown as a chip; left out where the board shows that category already. */
   category?: Note
   /** List view: a compact row (title, one line of text, chips, reminder, date, ⋯) instead of a card. */
@@ -101,11 +102,29 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
     if (press.current) window.clearTimeout(press.current.timer)
     press.current = null
   }
-  const activate = () => {
+  /**
+   * Open the note; in select mode, pick it. With a mouse, as in a desktop app: Ctrl/⌘+click picks
+   * it (starting select mode), and Shift+click picks every note from the one picked last to it.
+   */
+  const activate = (e?: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) => {
     if (pressed.current) return void (pressed.current = false)
-    if (selecting) onSelect?.(note.id)
+    const canPick = !!onSelect && !note.trashedAt && !space?.readOnly
+    if (canPick && e?.shiftKey) {
+      // The browser took Shift+click as "select the text up to here".
+      getSelection()?.removeAllRanges()
+      onSelect(note.id, true)
+    } else if (selecting || (canPick && (e?.ctrlKey || e?.metaKey))) onSelect?.(note.id)
     else onOpen(note.id)
   }
+  // Where the card was right-clicked: its menu opens there (NoteActions).
+  const [menuAt, setMenuAt] = useState<MenuPoint | null>(null)
+  const closeMenu = useCallback(() => setMenuAt(null), [])
+  // Once it has closed (the menu keeps the focus while it's open), focus returns to the card, as it does to a menu's button.
+  const menuWasOpen = useRef(false)
+  useEffect(() => {
+    if (!menuAt && menuWasOpen.current) cardRef.current?.querySelector<HTMLElement>('[data-card-open]')?.focus({ preventScroll: true })
+    menuWasOpen.current = !!menuAt
+  }, [menuAt])
   // In a shared notebook, a note someone else changed last says who.
   const editedBy = space && note.updatedBy && note.updatedBy !== space.me ? note.updatedBy : null
   const change = (patch: NotePatch) => onChange(note.id, patch, true)
@@ -126,7 +145,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
   /** A click anywhere on the card that isn't on one of its controls opens it (or picks it). */
   const clickCard = (e: MouseEvent) => {
     if ((e.target as HTMLElement).closest('a, button, input, label, select, textarea, [role=button], [role=menu], [role=menuitem]')) return
-    activate()
+    activate(e)
   }
   const onOpenKey = (e: KeyboardEvent<HTMLButtonElement>) => {
     const back = e.key === 'ArrowUp' || e.key === 'ArrowLeft'
@@ -172,7 +191,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
       ref={cardRef}
       data-note={note.id}
       // A click on the card itself (its content not drawn yet, just scrolled in) opens it too.
-      onClick={(e) => e.target === e.currentTarget && activate()}
+      onClick={(e) => e.target === e.currentTarget && activate(e)}
       onFocus={() => setActive(true)}
       onPointerEnter={(e) => e.pointerType === 'mouse' && setReached(true)}
       onPointerDown={(e) => {
@@ -192,7 +211,19 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
       }}
       onPointerUp={cancelPress}
       onPointerCancel={cancelPress}
-      onContextMenu={(e) => pressed.current && e.preventDefault()}
+      onContextMenu={(e) => {
+        if (pressed.current) return e.preventDefault()
+        const target = e.target as HTMLElement
+        // The browser's own menu stays: in the card's menu itself (drawn elsewhere, but its events come here),
+        // in select mode, with Shift, on a link or a field, and on selected text (to copy it).
+        if (!e.currentTarget.contains(target) || selecting || e.shiftKey || target.closest('a, input, textarea') || !(getSelection()?.isCollapsed ?? true)) return
+        e.preventDefault()
+        // From the keyboard (the Menu key, Shift+F10) there may be no pointer position: the card's corner then.
+        const r = e.currentTarget.getBoundingClientRect()
+        const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom
+        setReached(true)
+        setMenuAt(inside ? { x: e.clientX, y: e.clientY } : { x: r.left + 24, y: r.top + 24 })
+      }}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setActive(false)
       }}
@@ -261,9 +292,9 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
           actions={
             touchActions || note.trashedAt ? (
               note.trashedAt ? (
-                <NoteActions note={note} onChange={change} onDeleteForever={() => onDeleteForever(note.id)} onCopy={() => onCopy(note)} />
+                <NoteActions note={note} onChange={change} onDeleteForever={() => onDeleteForever(note.id)} onCopy={() => onCopy(note)} menuAt={menuAt} onMenuClose={closeMenu} />
               ) : (
-                <NoteActions note={note} variant="touch" onChange={change} onDeleteForever={() => onDeleteForever(note.id)} onCopy={() => onCopy(note)} />
+                <NoteActions note={note} variant="touch" onChange={change} onDeleteForever={() => onDeleteForever(note.id)} onCopy={() => onCopy(note)} menuAt={menuAt} onMenuClose={closeMenu} />
               )
             ) : null
           }
@@ -374,7 +405,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
         ) : (
           // Pointer screens: the actions' row, faint until hover or keyboard focus. Touch screens use ⋯ (above), except in the trash.
           <div className={cn('-ml-2 mt-1 flex h-8 items-center gap-0.5', dim, touchActions && '[@media(hover:none)]:hidden', clipped && 'mt-0')}>
-            {live ? <NoteActions note={note} onChange={change} onDeleteForever={() => onDeleteForever(note.id)} onCopy={() => onCopy(note)} /> : <NoteActionsPreview note={note} />}
+            {live ? <NoteActions note={note} onChange={change} onDeleteForever={() => onDeleteForever(note.id)} onCopy={() => onCopy(note)} menuAt={menuAt} onMenuClose={closeMenu} /> : <NoteActionsPreview note={note} />}
           </div>
         )}
       </div>

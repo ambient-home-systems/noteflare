@@ -22,7 +22,7 @@ export interface BoardState {
   compact?: boolean
 }
 
-export type CardHandlers = Pick<NoteCardProps, 'onOpen' | 'onChange' | 'onDeleteForever' | 'onCopy'> & { onSelect: (id: string) => void }
+export type CardHandlers = Pick<NoteCardProps, 'onOpen' | 'onChange' | 'onDeleteForever' | 'onCopy'> & { onSelect: (id: string, range?: boolean) => void }
 
 /**
  * The props of one card. `NoteCard` is memoized, so every value here must stay

@@ -25,6 +25,7 @@ import { Masonry } from './Masonry'
 import { cardProps, MAX_REVEAL, stableHandlers, type BoardState, type CardHandlers } from '@/lib/cardProps'
 import { insertChanges, neighbourId, reorderChanges } from '@/lib/reorder'
 import { dropPlace, withPreview, type DropPlace } from '@/lib/dragPreview'
+import { pick } from '@/lib/selection'
 import { NoteEditor } from './NoteEditor'
 import { EditorBoundary } from './EditorBoundary'
 import { LabelMenu } from './LabelMenu'
@@ -576,8 +577,29 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       // Escape in the selection bar's label menu closes the menu, not select mode.
       if (e.key === 'Escape' && selected && !editing && !el.closest('[role=menu], [role=dialog], [role=alertdialog]')) return setSelected(null)
       if (editing || el.closest('input, textarea, [contenteditable], [role=dialog], [role=alertdialog], [role=menu]')) return
+      // Ctrl/⌘+A picks every note shown (not the page's text); Delete (⌘+⌫ on a Mac) trashes the
+      // picked notes, or the card that has the focus. Both can be undone from the toast.
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a') {
+        if (readOnly || view.kind === 'trash' || view.kind === 'images' || !selectable.length) return
+        e.preventDefault()
+        return setSelected(new Set(selectable.map((n) => n.id)))
+      }
+      if ((e.key === 'Delete' && !e.ctrlKey && !e.metaKey && !e.altKey) || (isMac && e.metaKey && e.key === 'Backspace')) {
+        if (readOnly || view.kind === 'trash') return
+        if (selecting) return void (picked.length && (e.preventDefault(), trashSelected()))
+        const id = el.matches('[data-card-open]') ? el.closest<HTMLElement>('article[data-note]')?.dataset.note : undefined
+        if (!id) return
+        e.preventDefault()
+        // The focus goes on to the next card (the previous one after the last), so Delete can be pressed again.
+        const cards = Array.from(document.querySelectorAll<HTMLElement>('#board [data-card-open]'))
+        const next = cards[cards.indexOf(el) + 1] ?? cards[cards.indexOf(el) - 1]
+        change(id, { trashedAt: Date.now(), pinned: false }, true)
+        requestAnimationFrame(() => next?.isConnected && next.focus())
+        return
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return
       if (e.key === '/') (e.preventDefault(), searchRef.current?.focus())
-      if (e.key === 'c' && !selecting && !e.metaKey && !e.ctrlKey) (e.preventDefault(), newNote())
+      if (e.key === 'c' && !selecting) (e.preventDefault(), newNote())
       if (e.key === '?') (e.preventDefault(), setKeysOpen(true))
     }
     window.addEventListener('keydown', onKey)
@@ -1094,13 +1116,15 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     })
   }
 
-  const toggleSelected = useCallback((id: string) => {
+  /** The note picked last, where a Shift+click's range starts; and what can be picked, in the order shown. */
+  const anchorRef = useRef<string | null>(null)
+  const selectableRef = useRef(selectable)
+  selectableRef.current = selectable
+  const toggleSelected = useCallback((id: string, range?: boolean) => {
     setSelected((cur) => {
-      // Not selecting yet: a long press on a card (touch) starts select mode with it picked (CARD-01).
-      if (!cur) return new Set([id])
-      const next = new Set(cur)
-      if (!next.delete(id)) next.add(id)
-      return next
+      const next = pick(cur, anchorRef.current, selectableRef.current.map((n) => n.id), id, range)
+      anchorRef.current = next.anchor
+      return next.selected
     })
   }, [])
   const allPicked = selecting && picked.length === selectable.length
