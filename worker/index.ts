@@ -3,8 +3,10 @@ import { cors } from 'hono/cors'
 import { adminList, getAccessUser, isAccessMissing, isAdmin, isAllowed, LOCAL_HOSTS, type AccessEnv } from './auth'
 import { addPerson, listPeople, removePerson } from './people'
 import { d1Settings, iosShortcutUrl, isUnset, needsSetup, resolveAccess, resolveAuthMode, runSetup, SetupError, TOKEN_URL } from './setup'
-import { clearSessionCookie, endSession, endSessionsOfRemoved, hasSessionCookie, purgeSessions, readSessionToken, verifySession } from './sessions'
-import { purgeThrottle } from './authThrottle'
+import { clearSessionCookie, createSession, endOtherSessions, endSession, endSessionsOfRemoved, hasSessionCookie, purgeSessions, readSessionToken, sessionCookie, verifySession } from './sessions'
+import { clearFailures, purgeThrottle, recordFailure, retryAfterMs, throttleKey } from './authThrottle'
+import { fakeSalt, forgetOtherDevices, keyMatches, normalizeEmail, parseKey, trustDevice, trustedDevice, verifierOf } from './signIn'
+import { confirmTotp, hasTotp, otpauthUri, removeTotp, startTotp, useTotp } from './totp'
 import { generateToken, hashToken, toApiToken, tokenPrefix, verifyToken, type TokenRow } from './tokens'
 import { openApiSpec } from './openapi'
 import { backupKey, isBackupDate, listBackups, runScheduledBackups, toNote, toVault, type NoteRow, type VaultRow } from './backups'
@@ -54,7 +56,9 @@ import {
   type ShareInfo,
   type UpdateShareBody,
   type EncryptedNote,
+  type KdfParams,
   type MeResponse,
+  type SignInStatus,
   type MoveNoteBody,
   type PasskeyRecord,
   type PutNoteBody,
@@ -275,22 +279,99 @@ api.get('/me', async (c) => {
   if (c.get('via') !== 'session') return c.json(me)
   // The web app only: whether Settings → People is yours to manage, and whether anyone manages it.
   const access = c.get('access')
-  return c.json({ ...me, admin: isAdmin(c.get('user'), access), peopleManaged: adminList(access).length > 0 })
+  const builtin = resolveAuthMode(c.env) === 'builtin' ? { login: 'builtin' as const } : {}
+  return c.json({ ...me, admin: isAdmin(c.get('user'), access), peopleManaged: adminList(access).length > 0, ...builtin })
 })
+
+/** The vault record and its passkeys, as GET /api/vault serves it (also once someone signs in). */
+async function vaultRecordFor(db: D1Database, user: string): Promise<VaultRecord | null> {
+  const row = await db.prepare('SELECT kdf, wrapped_dek, recovery_dek, version FROM vaults WHERE user_id = ?').bind(user).first<VaultRow>()
+  if (!row) return null
+  return { ...toVault(row), passkeys: await listPasskeys(db, user) }
+}
+
+const isMissingColumn = (e: unknown) => /no such (column|table)|has no column named/.test(String(e))
+
+interface VerifierRow {
+  auth_verifier: string | null
+  recovery_verifier: string | null
+}
+
+/** The account's verifiers; both null before migration 0020 is applied. Null when there is no vault. */
+async function verifiersOf(db: D1Database, user: string): Promise<VerifierRow | null> {
+  try {
+    return await db.prepare('SELECT auth_verifier, recovery_verifier FROM vaults WHERE user_id = ?').bind(user).first<VerifierRow>()
+  } catch (e) {
+    if (!isMissingColumn(e)) throw e
+    const exists = await db.prepare('SELECT 1 FROM vaults WHERE user_id = ?').bind(user).first()
+    return exists ? { auth_verifier: null, recovery_verifier: null } : null
+  }
+}
+
+/**
+ * Which ways to sign in this account has, and whether this browser is trusted for it. No secrets.
+ * Best effort: GET /api/vault serves it beside the record unlocking needs, so a failing lookup
+ * reads as "not set up" (the app then offers to set it up, which the server checks) and never
+ * stops the vault from being served.
+ */
+async function signInStatus(db: D1Database, req: Request, user: string, device?: boolean): Promise<SignInStatus> {
+  const v = await verifiersOf(db, user).catch(() => null)
+  return {
+    passphrase: !!v?.auth_verifier,
+    recovery: !!v?.recovery_verifier,
+    totp: await hasTotp(db, user).catch(() => false),
+    device: device ?? !!(await trustedDevice(db, req, user).catch(() => null)),
+  }
+}
 
 api.get('/vault', async (c) => {
-  const row = await c.env.DB.prepare(
-    'SELECT kdf, wrapped_dek, recovery_dek, version FROM vaults WHERE user_id = ?',
-  )
-    .bind(c.get('user'))
-    .first<VaultRow>()
-  if (!row) return c.json({ error: 'not_found' }, 404)
-  return c.json<VaultRecord>({ ...toVault(row), passkeys: await listPasskeys(c.env.DB, c.get('user')) })
+  const record = await vaultRecordFor(c.env.DB, c.get('user'))
+  if (!record) return c.json({ error: 'not_found' }, 404)
+  // The web app also learns which ways to sign in are set up (API clients get the record as before).
+  if (c.get('via') !== 'session') return c.json<VaultRecord>(record)
+  return c.json<VaultRecord>({ ...record, signIn: await signInStatus(c.env.DB, c.req.raw, c.get('user')) })
 })
 
-/** Create the vault (version = 0) or change the passphrase (version = current version). */
+const KEY_NAMES = ['authKey', 'recoveryAuthKey', 'currentAuthKey', 'currentRecoveryAuthKey'] as const
+type SignInKeys = Record<(typeof KEY_NAMES)[number], Uint8Array | null>
+
+/** The sign-in keys a request sends: each absent (null) or 32 bytes. Null when one is malformed. */
+function readKeys(body: Record<string, unknown>): SignInKeys | null {
+  const out = {} as SignInKeys
+  for (const name of KEY_NAMES) {
+    if (body[name] === undefined || body[name] === null) {
+      out[name] = null
+      continue
+    }
+    const key = parseKey(body[name])
+    if (!key) return null
+    out[name] = key
+  }
+  return out
+}
+
+const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i])
+
+/** Trust this browser for the signed-in person, adding its cookie to the response. */
+async function trustThisDevice(c: Ctx, user: string): Promise<boolean> {
+  const cookie = await trustDevice(c.env.DB, c.req.raw, user, browserFamily(c.req.header('User-Agent')))
+  if (cookie) c.header('Set-Cookie', cookie, { append: true })
+  return !!cookie
+}
+
+/**
+ * Create the vault (version = 0) or change it (version = current version): the passphrase, the
+ * recovery code, or both. With built-in sign-in the request also carries sign-in keys:
+ * - creating needs both (`authKey`, `recoveryAuthKey`), whose hashes become the verifiers;
+ * - changing a vault that has a verifier needs `currentAuthKey` or `currentRecoveryAuthKey` to match;
+ *   one with no verifier at all (made before sign-in keys) is changed as before, from any session;
+ * - a vault with no recovery verifier yet takes an update that brings `recoveryAuthKey` alone, and
+ *   keeps it, so someone who has the code but no recovery verifier can still set a new passphrase;
+ * - a new passphrase brings its new `authKey`, a new recovery code its `recoveryAuthKey`.
+ * A new passphrase ends the person's other sessions and forgets their other trusted devices.
+ */
 api.put('/vault', sessionOnly, async (c) => {
-  const body = await c.req.json<VaultRecord>().catch(() => null)
+  const body = await c.req.json<VaultRecord & Record<string, unknown>>().catch(() => null)
   if (
     !body ||
     !isB64(body.wrappedDek, 256) ||
@@ -306,6 +387,9 @@ api.put('/vault', sessionOnly, async (c) => {
   ) {
     return c.json({ error: 'bad_request' }, 400)
   }
+  const keys = readKeys(body)
+  if (!keys) return c.json({ error: 'bad_request' }, 400)
+  const db = c.env.DB
   const user = c.get('user')
   const now = Date.now()
   const kdf = JSON.stringify({
@@ -317,24 +401,267 @@ api.put('/vault', sessionOnly, async (c) => {
   })
 
   if (body.version === 0) {
-    const res = await c.env.DB.prepare(
-      `INSERT INTO vaults (user_id, kdf, wrapped_dek, recovery_dek, version, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 1, ?, ?) ON CONFLICT(user_id) DO NOTHING`,
-    )
-      .bind(user, kdf, body.wrappedDek, body.recoveryDek, now, now)
-      .run()
+    if (!keys.authKey || !keys.recoveryAuthKey) {
+      return c.json({ error: 'sign_in_keys_required', message: 'Send authKey and recoveryAuthKey with a new vault.' }, 400)
+    }
+    let res: D1Result
+    try {
+      res = await db
+        .prepare(
+          `INSERT INTO vaults (user_id, kdf, wrapped_dek, recovery_dek, version, created_at, updated_at, auth_verifier, recovery_verifier)
+           VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?) ON CONFLICT(user_id) DO NOTHING`,
+        )
+        .bind(user, kdf, body.wrappedDek, body.recoveryDek, now, now, await verifierOf(keys.authKey), await verifierOf(keys.recoveryAuthKey))
+        .run()
+    } catch (e) {
+      if (!isMissingColumn(e)) throw e
+      // Migration 0020 isn't applied yet (`bun run deploy` applies it after the Worker): saved as
+      // before, without verifiers; the app saves them on a later unlock.
+      res = await db
+        .prepare(
+          `INSERT INTO vaults (user_id, kdf, wrapped_dek, recovery_dek, version, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 1, ?, ?) ON CONFLICT(user_id) DO NOTHING`,
+        )
+        .bind(user, kdf, body.wrappedDek, body.recoveryDek, now, now)
+        .run()
+    }
     if (!res.meta.changes) return c.json({ error: 'conflict' }, 409)
+    // Whoever just set the passphrase and the code has signed in fully on this browser.
+    await trustThisDevice(c, user)
     return c.json({ version: 1 })
   }
 
-  const res = await c.env.DB.prepare(
-    `UPDATE vaults SET kdf = ?, wrapped_dek = ?, recovery_dek = ?, version = version + 1, updated_at = ?
-     WHERE user_id = ? AND version = ?`,
-  )
-    .bind(kdf, body.wrappedDek, body.recoveryDek, now, user, body.version)
+  let row: (VerifierRow & { kdf: string; wrapped_dek: string; recovery_dek: string }) | null
+  try {
+    row = await db
+      .prepare('SELECT kdf, wrapped_dek, recovery_dek, auth_verifier, recovery_verifier FROM vaults WHERE user_id = ?')
+      .bind(user)
+      .first()
+  } catch (e) {
+    if (!isMissingColumn(e)) throw e
+    // Before migration 0020 there are no verifiers: the update as it always was.
+    const res = await db
+      .prepare(
+        `UPDATE vaults SET kdf = ?, wrapped_dek = ?, recovery_dek = ?, version = version + 1, updated_at = ?
+         WHERE user_id = ? AND version = ?`,
+      )
+      .bind(kdf, body.wrappedDek, body.recoveryDek, now, user, body.version)
+      .run()
+    if (!res.meta.changes) return c.json({ error: 'conflict' }, 409)
+    return c.json({ version: body.version + 1 })
+  }
+  if (!row) return c.json({ error: 'conflict' }, 409)
+
+  if (row.auth_verifier || row.recovery_verifier) {
+    const byPassphrase = await keyMatches(keys.currentAuthKey, row.auth_verifier)
+    const byCode = await keyMatches(keys.currentRecoveryAuthKey, row.recovery_verifier)
+    // No recovery verifier yet: the code's key, sent with the update, is taken as the first one.
+    const firstRecovery =
+      !row.recovery_verifier && !!keys.recoveryAuthKey && (!keys.currentRecoveryAuthKey || sameBytes(keys.currentRecoveryAuthKey, keys.recoveryAuthKey))
+    if (!byPassphrase && !byCode && !firstRecovery) {
+      return c.json({ error: 'wrong_key', message: 'Prove it is you: send currentAuthKey or currentRecoveryAuthKey.' }, 403)
+    }
+  }
+
+  const passphraseChanged = kdf !== row.kdf || body.wrappedDek !== row.wrapped_dek
+  const codeChanged = body.recoveryDek !== row.recovery_dek
+  // A verifier must follow the secret it checks: never left behind for a passphrase or code that no longer opens the vault.
+  if (passphraseChanged && row.auth_verifier && !keys.authKey) return c.json({ error: 'auth_key_required' }, 400)
+  if (codeChanged && row.recovery_verifier && !keys.recoveryAuthKey) return c.json({ error: 'recovery_auth_key_required' }, 400)
+  const hash = async (k: Uint8Array | null) => (k ? verifierOf(k) : null)
+  const authVerifier = passphraseChanged ? await hash(keys.authKey) : (row.auth_verifier ?? (await hash(keys.authKey)))
+  const recoveryVerifier = codeChanged ? await hash(keys.recoveryAuthKey) : (row.recovery_verifier ?? (await hash(keys.recoveryAuthKey)))
+
+  // The verifiers checked above must still be the ones saved over (no change in between).
+  const res = await db
+    .prepare(
+      `UPDATE vaults SET kdf = ?, wrapped_dek = ?, recovery_dek = ?, auth_verifier = ?, recovery_verifier = ?, version = version + 1, updated_at = ?
+       WHERE user_id = ? AND version = ? AND auth_verifier IS ? AND recovery_verifier IS ?`,
+    )
+    .bind(kdf, body.wrappedDek, body.recoveryDek, authVerifier, recoveryVerifier, now, user, body.version, row.auth_verifier, row.recovery_verifier)
     .run()
   if (!res.meta.changes) return c.json({ error: 'conflict' }, 409)
+  if (passphraseChanged) {
+    // A new passphrase: every other way in that rested on the old one ends. This browser stays.
+    await endOtherSessions(db, user, c.get('sessionId') ?? null)
+    await forgetOtherDevices(db, user, await trustedDevice(db, c.req.raw, user, now))
+  }
   return c.json({ version: body.version + 1 })
+})
+
+/**
+ * Save the sign-in keys of a vault made before they existed (the app sends them, unasked, on the
+ * first unlock with the passphrase), and trust this browser. The rules of PUT /vault: the first
+ * verifier from any session; after that only with `currentAuthKey` or `currentRecoveryAuthKey`.
+ * Works in both modes: that's how accounts get ready while still behind Access.
+ */
+api.put('/auth/verifier', sessionOnly, async (c) => {
+  const body = (await jsonBody(c)) as Record<string, unknown> | null
+  const keys = body && typeof body === 'object' ? readKeys(body) : null
+  if (!keys) return c.json({ error: 'bad_request' }, 400)
+  const db = c.env.DB
+  const user = c.get('user')
+  const row = await verifiersOf(db, user)
+  if (!row) return c.json({ error: 'not_found' }, 404)
+  if (row.auth_verifier) {
+    const proven = (await keyMatches(keys.currentAuthKey, row.auth_verifier)) || (await keyMatches(keys.currentRecoveryAuthKey, row.recovery_verifier))
+    if (!proven) return c.json({ error: 'wrong_key' }, 403)
+  } else if (!keys.authKey) {
+    return c.json({ error: 'bad_request', message: 'Send authKey.' }, 400)
+  }
+  const authVerifier = row.auth_verifier ?? (await verifierOf(keys.authKey!))
+  const recoveryVerifier = row.recovery_verifier ?? (keys.recoveryAuthKey ? await verifierOf(keys.recoveryAuthKey) : null)
+  if (authVerifier !== row.auth_verifier || recoveryVerifier !== row.recovery_verifier) {
+    let res: D1Result
+    try {
+      res = await db
+        .prepare('UPDATE vaults SET auth_verifier = ?, recovery_verifier = ? WHERE user_id = ? AND auth_verifier IS ? AND recovery_verifier IS ?')
+        .bind(authVerifier, recoveryVerifier, user, row.auth_verifier, row.recovery_verifier)
+        .run()
+    } catch (e) {
+      if (!isMissingColumn(e)) throw e
+      return c.json({ error: 'not_ready', message: 'Apply the database migrations first.' }, 503)
+    }
+    if (!res.meta.changes) return c.json({ error: 'conflict' }, 409)
+  }
+  const device = await trustThisDevice(c, user)
+  return c.json<SignInStatus>(await signInStatus(db, c.req.raw, user, device || undefined))
+})
+
+// ---------- Built-in sign-in: passphrase and recovery code (public; see PUBLIC_AUTH_PATH) ----------
+// None of these handlers has an identity (c.get('user') is unset), and none logs what it receives.
+
+/** Default KDF settings, as the clients' DEFAULT_KDF: what an address with no vault is told. */
+const DEFAULT_KDF_PARAMS = { memoryKiB: 64 * 1024, iterations: 3, parallelism: 1 } as const
+
+function tooManyAttempts(c: Ctx, waitMs: number) {
+  const s = Math.max(1, Math.ceil(waitMs / 1000))
+  return c.json({ error: 'too_many_attempts', retryAfter: s }, 429, { 'Retry-After': String(s) })
+}
+
+const invalidCredentials = (c: Ctx) => c.json({ error: 'invalid_credentials' }, 401)
+
+/** A full or passphrase sign-in worked: a session (and, when `trust`, this browser trusted), and the vault record. */
+async function signedIn(c: Ctx, user: string, trust: boolean) {
+  const db = c.env.DB
+  const record = await vaultRecordFor(db, user)
+  if (!record) return invalidCredentials(c)
+  const browser = browserFamily(c.req.header('User-Agent'))
+  const session = await createSession(db, user, browser)
+  c.header('Set-Cookie', sessionCookie(c.req.raw, session.token), { append: true })
+  const device = trust ? await trustThisDevice(c, user) : true
+  return c.json<VaultRecord>({ ...record, signIn: await signInStatus(db, c.req.raw, user, device) })
+}
+
+/** The throttle key for an attempt: this browser's, when it is trusted for the account; the address's otherwise. */
+async function attemptKey(c: Ctx, email: string, now: number) {
+  const deviceId = await trustedDevice(c.env.DB, c.req.raw, email, now)
+  return { deviceId, key: await throttleKey(deviceId ? 'device' : 'account', deviceId ?? email) }
+}
+
+// The KDF settings to derive with. An address with no vault, or not allowed, gets the defaults and a
+// salt that is fake but stable for it, so known and unknown addresses look the same.
+api.post('/auth/prelogin', async (c) => {
+  const body = (await jsonBody(c)) as { email?: unknown } | null
+  const email = normalizeEmail(body?.email)
+  if (!email) return c.json({ error: 'bad_request' }, 400)
+  const db = c.env.DB
+  const row = await db.prepare('SELECT kdf FROM vaults WHERE user_id = ?').bind(email).first<{ kdf: string }>()
+  const allowed = await isAllowed(email, await accessFor(c), db)
+  let kdf: KdfParams = { name: 'argon2id', salt: await fakeSalt(db, email), ...DEFAULT_KDF_PARAMS }
+  if (row && allowed) {
+    const k = JSON.parse(row.kdf) as KdfParams
+    kdf = { name: 'argon2id', salt: k.salt, memoryKiB: k.memoryKiB, iterations: k.iterations, parallelism: k.parallelism }
+  }
+  return c.json({ kdf })
+})
+
+// Passphrase sign-in. A browser not trusted for the account also needs an authenticator code; only a
+// right key ever hears that. Wrong keys, wrong codes and unknown addresses count toward the back-off.
+api.post('/auth/login', async (c) => {
+  const body = (await jsonBody(c)) as { email?: unknown; authKey?: unknown; totp?: unknown } | null
+  const email = normalizeEmail(body?.email)
+  const key = parseKey(body?.authKey)
+  const code = typeof body?.totp === 'string' ? body.totp.replace(/\s/g, '') : body?.totp == null ? null : false
+  if (!email || !key || code === false) return c.json({ error: 'bad_request' }, 400)
+  const db = c.env.DB
+  const now = Date.now()
+  const attempt = await attemptKey(c, email, now)
+  const wait = await retryAfterMs(db, attempt.key, now)
+  if (wait) return tooManyAttempts(c, wait)
+
+  const verifiers = await verifiersOf(db, email).catch(() => null)
+  if (!(await keyMatches(key, verifiers?.auth_verifier))) {
+    await recordFailure(db, attempt.key, now)
+    return invalidCredentials(c)
+  }
+  if (!(await isAllowed(email, await accessFor(c), db))) return c.json({ error: 'not_allowed', email }, 403)
+  if (!attempt.deviceId) {
+    const methods = (await hasTotp(db, email)) ? ['totp'] : []
+    if (code === null) return c.json({ error: 'second_factor_required', methods }, 401)
+    if (!methods.length || !(await useTotp(db, email, code, now))) {
+      await recordFailure(db, attempt.key, now)
+      return c.json({ error: 'invalid_code', methods }, 401)
+    }
+  }
+  await clearFailures(db, attempt.key)
+  return signedIn(c, email, !attempt.deviceId)
+})
+
+// Recovery-code sign-in: the code is 125 random bits, so it signs in on its own and trusts the browser.
+api.post('/auth/recover', async (c) => {
+  const body = (await jsonBody(c)) as { email?: unknown; recoveryAuthKey?: unknown } | null
+  const email = normalizeEmail(body?.email)
+  const key = parseKey(body?.recoveryAuthKey)
+  if (!email || !key) return c.json({ error: 'bad_request' }, 400)
+  const db = c.env.DB
+  const now = Date.now()
+  const attempt = await attemptKey(c, email, now)
+  const wait = await retryAfterMs(db, attempt.key, now)
+  if (wait) return tooManyAttempts(c, wait)
+
+  const verifiers = await verifiersOf(db, email).catch(() => null)
+  if (!(await keyMatches(key, verifiers?.recovery_verifier))) {
+    await recordFailure(db, attempt.key, now)
+    return invalidCredentials(c)
+  }
+  if (!(await isAllowed(email, await accessFor(c), db))) return c.json({ error: 'not_allowed', email }, 403)
+  await clearFailures(db, attempt.key)
+  return signedIn(c, email, true)
+})
+
+// ---------- Authenticator app (signed in, either mode) ----------
+
+// Start setting one up: the secret, as text and as the otpauth:// address for a QR code. It counts once confirmed.
+api.post('/auth/totp', sessionOnly, async (c) => {
+  const user = c.get('user')
+  const secret = await startTotp(c.env.DB, user)
+  return c.json({ secret, uri: otpauthUri(secret, user) })
+})
+
+// Confirm with a code from the app. Replacing one already set up also needs the passphrase's key.
+api.post('/auth/totp/confirm', sessionOnly, async (c) => {
+  const body = (await jsonBody(c)) as { code?: unknown; currentAuthKey?: unknown } | null
+  const code = typeof body?.code === 'string' ? body.code.replace(/\s/g, '') : ''
+  const db = c.env.DB
+  const user = c.get('user')
+  if (await hasTotp(db, user)) {
+    const v = await verifiersOf(db, user)
+    if (!(await keyMatches(parseKey(body?.currentAuthKey), v?.auth_verifier))) return c.json({ error: 'wrong_key' }, 403)
+  }
+  if (!(await confirmTotp(db, user, code))) return c.json({ error: 'invalid_code' }, 400)
+  return c.json({ totp: true })
+})
+
+// Remove it: needs the passphrase's key.
+api.delete('/auth/totp', sessionOnly, async (c) => {
+  const body = (await jsonBody(c)) as { currentAuthKey?: unknown } | null
+  const db = c.env.DB
+  const user = c.get('user')
+  const v = await verifiersOf(db, user)
+  if (!(await keyMatches(parseKey(body?.currentAuthKey), v?.auth_verifier))) return c.json({ error: 'wrong_key' }, 403)
+  await removeTotp(db, user)
+  return c.body(null, 204)
 })
 
 // ---------- Passkeys ----------

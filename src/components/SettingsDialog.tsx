@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { ChevronRight, Download, Fingerprint, HardDrive, HardDriveDownload, Import, Info, KeyRound, Languages, LifeBuoy, Link2, Lock, Keyboard, MonitorSmartphone, Palette, Sparkles, Plug, ShieldCheck } from 'lucide-react'
+import { ChevronRight, Download, Fingerprint, HardDrive, HardDriveDownload, Import, Info, KeyRound, Languages, LifeBuoy, Link2, Lock, Keyboard, MonitorSmartphone, Palette, Sparkles, Plug, ShieldCheck, Smartphone } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Segmented } from '@/components/ui/segmented'
@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 import type { SettingsTab } from '@/lib/router'
 import { ShortcutsList } from './ShortcutsDialog'
 import { PeopleSettings } from './PeopleSettings'
+import { useVault } from '@/lib/vault'
 
 /** Settings' tabs, by the name the address uses (/settings/<tab>, src/lib/router.ts). */
 export type SettingsSection = SettingsTab
@@ -20,6 +21,8 @@ export interface SettingsActions {
   passkeys?: () => void
   changePassphrase?: () => void
   recoveryCode?: () => void
+  /** Settings → Security → Authenticator app (built-in sign-in's second proof). */
+  authenticator?: () => void
   identity?: () => void
   backup: () => void
   storage?: () => void
@@ -54,6 +57,7 @@ interface Props {
  */
 export function SettingsDialog({ open, onOpenChange, section, onSection, actions, importItems, autoLock, onAutoLock, theme, onTheme, updateReady, people }: Props) {
   const { t, lang, setLang } = useI18n()
+  const { signInStatus } = useVault()
   const [animations, setAnimations] = useState<Animations>(readAnimations)
   const sections: { id: SettingsSection; label: string; badge?: boolean }[] = [
     { id: 'general', label: t('menu.general') },
@@ -201,7 +205,10 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
                   </Row>
                   {actions.identity && <Row icon={<ShieldCheck />} title={t('nb.yourKey')} body={t('set.identityBody')} onClick={actions.identity} />}
                   {actions.recoveryCode && <Row icon={<LifeBuoy />} title={t('rc.title')} body={t('set.recoveryBody')} onClick={actions.recoveryCode} />}
+                  {actions.authenticator && <Row icon={<Smartphone />} title={t('totp.title')} body={t('set.totpBody')} onClick={actions.authenticator} />}
                   <li className="px-3 pt-2 text-xs text-pretty text-muted-foreground">{t('set.recoveryNote')}</li>
+                  {/* Accounts made before built-in sign-in: the recovery code signs in only once a new one is made. */}
+                  {signInStatus && !signInStatus.recovery && <li className="px-3 pt-1 text-xs text-pretty text-muted-foreground">{t('set.recoveryNoSignIn')}</li>}
                 </>
               )}
               {section === 'people' && people && (

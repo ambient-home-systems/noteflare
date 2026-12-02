@@ -18,6 +18,8 @@ import type {
   ReplaceShareBody,
   ShareInfo,
   VaultRecord,
+  KdfParams,
+  SignInStatus,
   UnfurlResult,
   CreateFileBody,
   CreateFileResponse,
@@ -99,8 +101,31 @@ function reportNotAllowed(body: unknown) {
   if (email && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(NOT_ALLOWED_EVENT, { detail: email }))
 }
 
-/** What /api/me adds for the web app: whether Settings → People is yours to manage, and whether anyone manages it. */
-export type AppMe = MeResponse & { admin?: boolean; peopleManaged?: boolean }
+/** What /api/me adds for the web app: whether Settings → People is yours to manage, whether anyone manages it, and built-in sign-in. */
+export type AppMe = MeResponse & { admin?: boolean; peopleManaged?: boolean; login?: 'builtin' }
+
+/**
+ * Sign-in keys sent beside a vault record (never inside it, so they're never kept on the device):
+ * the keys to save, and the current ones that prove it's the owner. All base64, 32 bytes.
+ */
+export interface VaultKeys {
+  authKey?: string
+  recoveryAuthKey?: string
+  currentAuthKey?: string
+  currentRecoveryAuthKey?: string
+}
+
+/** The answer a passphrase sign-in gets when this browser needs a second proof. */
+export const secondFactorMethods = (e: unknown): string[] | null => {
+  const b = e instanceof ApiError && e.status === 401 ? (e.body as { error?: unknown; methods?: unknown } | null) : null
+  return b?.error === 'second_factor_required' && Array.isArray(b.methods) ? (b.methods as string[]) : null
+}
+
+/** The error code of a refused request (`invalid_credentials`, `invalid_code`, `too_many_attempts`…), or null. */
+export const apiErrorCode = (e: unknown): string | null => {
+  const b = e instanceof ApiError ? (e.body as { error?: unknown } | null) : null
+  return typeof b?.error === 'string' ? b.error : null
+}
 
 /** Settings → People (administrators only). */
 export interface PeopleList {
@@ -178,7 +203,21 @@ export const api = {
   removePerson: (email: string) => req<void>(`/people/${encodeURIComponent(email)}`, { method: 'DELETE' }),
   version: (refresh = false) => req<VersionInfo>(refresh ? '/version?refresh=1' : '/version'),
   getVault: () => req<VaultRecord>('/vault'),
-  putVault: (v: VaultRecord) => req<{ version: number }>('/vault', { method: 'PUT', body: JSON.stringify(v) }),
+  putVault: (v: VaultRecord, keys: VaultKeys = {}) => {
+    const { kdf, wrappedDek, recoveryDek, version } = v
+    return req<{ version: number }>('/vault', { method: 'PUT', body: JSON.stringify({ kdf, wrappedDek, recoveryDek, version, ...keys }) })
+  },
+  // Built-in sign-in (docs/LOGIN-PLAN.md). Only sign-in keys go out: never a passphrase, code or key.
+  prelogin: (email: string) => req<{ kdf: KdfParams }>('/auth/prelogin', { method: 'POST', body: JSON.stringify({ email }) }),
+  login: (email: string, authKey: string, totp?: string) =>
+    req<VaultRecord>('/auth/login', { method: 'POST', body: JSON.stringify({ email, authKey, ...(totp && { totp }) }) }),
+  recover: (email: string, recoveryAuthKey: string) => req<VaultRecord>('/auth/recover', { method: 'POST', body: JSON.stringify({ email, recoveryAuthKey }) }),
+  endSession: () => req<void>('/auth/signout', { method: 'POST', body: '{}' }),
+  saveVerifier: (keys: VaultKeys) => req<SignInStatus>('/auth/verifier', { method: 'PUT', body: JSON.stringify(keys) }),
+  startTotp: () => req<{ secret: string; uri: string }>('/auth/totp', { method: 'POST', body: '{}' }),
+  confirmTotp: (code: string, currentAuthKey?: string) =>
+    req<{ totp: true }>('/auth/totp/confirm', { method: 'POST', body: JSON.stringify({ code, ...(currentAuthKey && { currentAuthKey }) }) }),
+  removeTotp: (currentAuthKey: string) => req<void>('/auth/totp', { method: 'DELETE', body: JSON.stringify({ currentAuthKey }) }),
   addPasskey: (p: Omit<PasskeyRecord, 'createdAt'>) => req<PasskeyRecord>('/passkeys', { method: 'POST', body: JSON.stringify(p) }),
   listShares: () => req<ShareInfo[]>('/shares'),
   createShare: (body: CreateShareBody) => req<ShareInfo>('/shares', { method: 'POST', body: JSON.stringify(body) }),

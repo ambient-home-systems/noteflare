@@ -2,11 +2,11 @@ import { maskEmail } from '@/lib/maskEmail'
 import { confirm } from '@/lib/confirm'
 import { createLocalStore, localStore } from '@/lib/sync/localStore'
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { CloudOff, ExternalLink, Fingerprint, KeyRound, LockKeyhole, ShieldCheck } from 'lucide-react'
+import { CloudOff, ExternalLink, Fingerprint, KeyRound, LifeBuoy, LockKeyhole, LogIn, ShieldCheck, Smartphone } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Field as LabelledField } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { PROTECTED_DB, useVault } from '@/lib/vault'
+import { PROTECTED_DB, SignInError, useVault } from '@/lib/vault'
 import { UnsafeKdfError, WrongSecretError } from '@/lib/crypto'
 import { cipherNoise } from '@/lib/motion'
 import { PasskeyCancelledError } from '@/lib/passkeys'
@@ -81,6 +81,11 @@ function ErrorText({ children }: { children: ReactNode }) {
 function messageOf(e: unknown, mode: 'pass' | 'recover' = 'pass') {
   if (e instanceof WrongSecretError) return translate(mode === 'recover' ? 'unlock.wrongRecoveryCode' : 'unlock.wrongPassphrase')
   if (e instanceof UnsafeKdfError) return translate('unlock.unsafeKdf')
+  if (e instanceof SignInError) {
+    if (e.code === 'too_many_attempts') return translate('signin.tooMany', { n: Math.max(1, Math.ceil((e.retryAfter ?? 60) / 60)) })
+    if (e.code === 'invalid_code') return translate('signin.wrongCode')
+    if (e.code === 'invalid_credentials') return translate(mode === 'recover' ? 'signin.wrongRecovery' : 'signin.wrongPassphrase')
+  }
   // fetch fails with a TypeError when the network is down; ApiError is the server answering with an error.
   if (e instanceof TypeError || e instanceof ApiError) return translate('unlock.networkError')
   return translate('unlock.unexpectedError')
@@ -91,7 +96,171 @@ export function UnlockScreen() {
   useEffect(preloadAfterLockScreen, [])
   if (status === 'setup') return <SetupFlow />
   if (status === 'locked') return <LockedFlow />
+  if (status === 'signed-out') return <SignInFlow />
   return null
+}
+
+// ------------------------------------------------------------------ built-in sign-in
+
+/**
+ * Not signed in on this browser (built-in sign-in): the address and the passphrase, once. The
+ * passphrase signs in and unlocks with one key derivation. A browser the account hasn't used also
+ * needs a code from the authenticator app; without one, the recovery code is the way in.
+ */
+function SignInFlow() {
+  const { t } = useI18n()
+  const { email: lastEmail, signIn, signInWithRecovery } = useVault()
+  const [mode, setMode] = useState<'pass' | 'recover'>('pass')
+  const [address, setAddress] = useState(lastEmail ?? '')
+  const [pass, setPass] = useState('')
+  const [code, setCode] = useState('')
+  const [rcode, setRcode] = useState('')
+  const [next, setNext] = useState('')
+  const [repeat, setRepeat] = useState('')
+  /** The second proofs the server asked for (null: not asked); `[]` means this browser has none to offer. */
+  const [methods, setMethods] = useState<string[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      if (!address.trim()) throw new InputError(t('signin.enterEmail'))
+      if (mode === 'pass') {
+        if (!pass) throw new InputError(t('unlock.enterPassphrase'))
+        if (methods?.includes('totp') && !/^\d{6}$/.test(code.replace(/\s/g, ''))) throw new InputError(t('signin.enterCode'))
+        const asked = await signIn(address, pass, methods?.includes('totp') ? code.replace(/\s/g, '') : undefined)
+        if (asked) {
+          setMethods(asked.methods)
+          setBusy(false)
+        }
+      } else {
+        if (!rcode.trim()) throw new InputError(t('unlock.enterRecoveryCode'))
+        const problem = newPassphraseProblem(next, repeat)
+        if (problem === 'tooShort') throw new InputError(t('unlock.newTooShort', { n: MIN_PASSPHRASE }))
+        if (problem === 'mismatch') throw new InputError(t('unlock.mismatch'))
+        await signInWithRecovery(address, rcode, next)
+      }
+    } catch (err) {
+      if (err instanceof SignInError && err.code === 'invalid_code') setCode('')
+      setError(err instanceof InputError ? err.message : messageOf(err, mode))
+      setBusy(false)
+    }
+  }
+
+  const toRecovery = () => {
+    setMode('recover')
+    setMethods(null)
+    setError(null)
+  }
+  const noSecondProof = mode === 'pass' && methods !== null && methods.length === 0
+  const askingCode = mode === 'pass' && !!methods?.includes('totp')
+
+  return (
+    <Frame>
+      <Heading>{mode === 'pass' ? t('signin.title') : t('unlock.recoverTitle')}</Heading>
+      <p className="mt-3 text-muted-foreground">{mode === 'pass' ? (askingCode ? t('signin.codeBody') : t('signin.body')) : t('signin.recoverBody')}</p>
+      <form onSubmit={submit} className="mt-8 grid gap-5">
+        <Field
+          label={t('signin.email')}
+          type="email"
+          inputMode="email"
+          autoComplete="username"
+          autoFocus={!address}
+          spellCheck={false}
+          value={address}
+          onChange={(e) => {
+            setAddress(e.target.value)
+            setMethods(null)
+          }}
+        />
+        {mode === 'pass' ? (
+          <>
+            <Field
+              label={t('unlock.passphrase')}
+              reveal
+              autoComplete="current-password"
+              autoFocus={!!address && !askingCode}
+              value={pass}
+              onChange={(e) => {
+                setPass(e.target.value)
+                setMethods(null)
+              }}
+            />
+            {askingCode && (
+              <Field
+                label={t('signin.code')}
+                hint={t('signin.codeHint')}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9 ]*"
+                maxLength={7}
+                autoFocus
+                className="h-12 bg-surface font-mono text-base tracking-widest"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+              />
+            )}
+            {noSecondProof && (
+              <p role="status" className="flex gap-2.5 rounded-lg bg-muted px-3 py-2.5 text-sm text-muted-foreground">
+                <Smartphone className="mt-0.5 size-4 shrink-0" aria-hidden />
+                {t('signin.newBrowser')}
+              </p>
+            )}
+          </>
+        ) : (
+          <>
+            <Field
+              label={t('unlock.recoveryCode')}
+              autoFocus
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"
+              className="h-12 bg-surface font-mono text-base uppercase"
+              value={rcode}
+              onChange={(e) => setRcode(e.target.value)}
+            />
+            <Field label={t('unlock.newPassphrase')} reveal autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
+            <Field
+              label={t('unlock.repeatNewPassphrase')}
+              reveal
+              repeatOf={next}
+              autoComplete="new-password"
+              value={repeat}
+              onChange={(e) => setRepeat(e.target.value)}
+            />
+          </>
+        )}
+        {error && <ErrorText>{error}</ErrorText>}
+        {noSecondProof ? (
+          <Button size="lg" type="button" onClick={toRecovery}>
+            <LifeBuoy />
+            {t('signin.useRecovery')}
+          </Button>
+        ) : (
+          <Button aria-busy={busy || undefined} size="lg" type="submit" disabled={busy}>
+            {mode === 'pass' ? <LogIn /> : <LockKeyhole />}
+            {busy ? t('signin.working') : mode === 'pass' ? t('signin.submit') : t('unlock.resetAndUnlock')}
+          </Button>
+        )}
+      </form>
+      <div className="mt-6 flex justify-end text-sm">
+        <button
+          type="button"
+          className="-my-2 shrink-0 py-2 text-link underline-offset-4 hover:underline [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:py-3"
+          onClick={() => {
+            if (mode === 'pass') return toRecovery()
+            setMode('pass')
+            setError(null)
+          }}
+        >
+          {mode === 'pass' ? t('signin.useRecovery') : t('unlock.usePassphrase')}
+        </button>
+      </div>
+    </Frame>
+  )
 }
 
 // ------------------------------------------------------------------ access setup

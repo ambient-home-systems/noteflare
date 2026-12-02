@@ -218,10 +218,10 @@ describe('the sign-in routes a stranger may call', () => {
     }
     expect(limiter.limit).toHaveBeenCalledTimes(PUBLIC.length)
     expect(limiter.limit).toHaveBeenCalledWith({ key: '203.0.113.9' })
-    // Under the limit, they reach their (later phases') handlers without a session: none yet, so 404, not 401.
+    // Under the limit, they reach their handlers without a session: login answers an empty body with 400, not 401.
     const open = builtin({ AUTH_LIMITER: { limit: async () => ({ success: true }) } })
     const res = await open.call('/api/auth/login', { method: 'POST', json: {} })
-    expect(res.status).toBe(404)
+    expect(res.status).toBe(400)
     expect(res.headers.get('Cache-Control')).toBe('no-store')
   })
 

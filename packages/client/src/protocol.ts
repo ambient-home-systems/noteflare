@@ -19,6 +19,20 @@ export interface VaultRecord {
   version: number
   /** Passkeys that can unlock the vault (WebAuthn PRF). Sent by GET /vault; ignored by PUT /vault. */
   passkeys?: PasskeyRecord[]
+  /** Built-in sign-in for this account. Sent by GET /vault to the web app only; ignored by PUT /vault. */
+  signIn?: SignInStatus
+}
+
+/** Which ways to sign in an account has set up (docs/LOGIN-PLAN.md). No secrets: only whether each exists. */
+export interface SignInStatus {
+  /** The passphrase's sign-in key is saved. */
+  passphrase: boolean
+  /** The recovery code's sign-in key is saved (made at setup, or with a new recovery code). */
+  recovery: boolean
+  /** An authenticator app is set up. */
+  totp: boolean
+  /** This browser is trusted for the account: the passphrase alone signs in here. */
+  device: boolean
 }
 
 export interface PasskeyRecord {

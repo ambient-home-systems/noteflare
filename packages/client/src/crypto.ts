@@ -7,6 +7,10 @@
  *   recovery code ──HKDF──► RKEK ─┤                  recoveryDek (in D1)
  *   passkey PRF ────HKDF──► PKEK ─┘                  passkeys.wrappedDek (in D1, one per passkey)
  *
+ *   Built-in sign-in (docs/LOGIN-PLAN.md): from the same Argon2id output, and from the recovery code,
+ *   HKDF gives a sign-in key each (authKey, recoveryAuthKey). Only their SHA-256 is kept in D1; the
+ *   server never sees the passphrase, the Argon2id output, the recovery code or the data key.
+ *
  *   DEK (random AES-256-GCM) ──► encrypts each note, AAD = "note:<id>"
  *                            ──► encrypts each attachment, AAD = "blob:<id>"
  */
@@ -129,12 +133,16 @@ export interface CreatedVault {
   record: VaultRecord
   dek: CryptoKey
   recoveryCode: string
+  /** Sign-in key from the passphrase (base64, 32 bytes): sent once to save its hash, never stored on the device. */
+  authKey: string
+  /** Sign-in key from the recovery code (base64, 32 bytes). */
+  recoveryAuthKey: string
 }
 
 export async function createVault(passphrase: string): Promise<CreatedVault> {
   const salt = randomBytes(16)
   const kdf: KdfParams = { name: 'argon2id', salt: toB64(salt), ...DEFAULT_KDF }
-  const kek = await deriveKek(passphrase, kdf)
+  const { kek, authKey } = await deriveKek(passphrase, kdf)
 
   const recoveryCode = generateRecoveryCode()
   const rkek = await deriveRecoveryKek(recoveryCode)
@@ -151,7 +159,7 @@ export async function createVault(passphrase: string): Promise<CreatedVault> {
   }
   // The session uses a non-extractable copy: JS can't read the key bytes back.
   const dek = await unwrap(record.wrappedDek, kek, false)
-  return { record, dek, recoveryCode }
+  return { record, dek, recoveryCode, authKey, recoveryAuthKey: await deriveRecoveryAuthKey(recoveryCode) }
 }
 
 export class WrongSecretError extends Error {
@@ -167,9 +175,51 @@ export class UnsafeKdfError extends Error {
 }
 
 export async function unlockWithPassphrase(record: VaultRecord, passphrase: string, extractable = false) {
+  return (await unlockWithPassphraseKeys(record, passphrase, extractable)).dek
+}
+
+/** Unlock with the passphrase, and also return its sign-in key from the same Argon2id run. */
+export async function unlockWithPassphraseKeys(record: VaultRecord, passphrase: string, extractable = false): Promise<{ dek: CryptoKey; authKey: string }> {
   assertKdf(record.kdf)
-  const kek = await deriveKek(passphrase, record.kdf)
-  return unwrap(record.wrappedDek, kek, extractable)
+  const { kek, authKey } = await deriveKek(passphrase, record.kdf)
+  return { dek: await unwrap(record.wrappedDek, kek, extractable), authKey }
+}
+
+/**
+ * The passphrase's keys, derived before the vault record is at hand (signing in): the sign-in key
+ * to send, and the wrapping key, kept inside this object, to open the record the server answers with.
+ */
+export interface PassphraseKeys {
+  readonly kdf: KdfParams
+  readonly authKey: string
+  /** @internal */
+  readonly kek: CryptoKey
+}
+
+/**
+ * Derive the passphrase's keys for these KDF settings, which may come from a server not yet signed
+ * in to: they are checked against the safe bounds first, so a hostile server can't weaken the KDF.
+ */
+export async function derivePassphraseKeys(passphrase: string, kdf: KdfParams): Promise<PassphraseKeys> {
+  assertKdf(kdf)
+  const { kek, authKey } = await deriveKek(passphrase, kdf)
+  return { kdf: { ...kdf }, authKey, kek }
+}
+
+/**
+ * Open a record with keys from derivePassphraseKeys. Null when the record's KDF settings aren't the
+ * ones the keys were made with (the passphrase changed meanwhile): derive again from the record.
+ */
+export async function unlockWithKeys(record: VaultRecord, keys: PassphraseKeys, extractable = false): Promise<CryptoKey | null> {
+  const a = record.kdf
+  const b = keys.kdf
+  if (a.name !== b.name || a.salt !== b.salt || a.memoryKiB !== b.memoryKiB || a.iterations !== b.iterations || a.parallelism !== b.parallelism) return null
+  return unwrap(record.wrappedDek, keys.kek, extractable)
+}
+
+/** The recovery code's sign-in key (base64, 32 bytes). Only computable while the code is at hand. */
+export function recoveryAuthKey(code: string): Promise<string> {
+  return deriveRecoveryAuthKey(code)
 }
 
 export async function unlockWithRecovery(record: VaultRecord, code: string, extractable = false) {
@@ -186,16 +236,35 @@ export async function rewrapVault(
   record: VaultRecord,
   secret: { passphrase: string } | { recoveryCode: string },
   newPassphrase: string,
-): Promise<{ record: VaultRecord; dek: CryptoKey }> {
-  const dek =
-    'passphrase' in secret
-      ? await unlockWithPassphrase(record, secret.passphrase, true)
-      : await unlockWithRecovery(record, secret.recoveryCode, true)
+): Promise<{ record: VaultRecord; dek: CryptoKey; authKey: string; proof: SignInProof }> {
+  let dek: CryptoKey
+  let proof: SignInProof
+  if ('passphrase' in secret) {
+    const opened = await unlockWithPassphraseKeys(record, secret.passphrase, true)
+    dek = opened.dek
+    proof = { currentAuthKey: opened.authKey }
+  } else {
+    dek = await unlockWithRecovery(record, secret.recoveryCode, true)
+    // The code's sign-in key proves it, and saves it on an account that has none yet.
+    const key = await deriveRecoveryAuthKey(secret.recoveryCode)
+    proof = { currentRecoveryAuthKey: key, recoveryAuthKey: key }
+  }
 
   const kdf: KdfParams = { name: 'argon2id', salt: toB64(randomBytes(16)), ...DEFAULT_KDF }
-  const kek = await deriveKek(newPassphrase, kdf)
+  const { kek, authKey } = await deriveKek(newPassphrase, kdf)
   const next: VaultRecord = { ...record, kdf, wrappedDek: await wrap(dek, kek) }
-  return { record: next, dek: await unwrap(next.wrappedDek, kek, false) }
+  return { record: next, dek: await unwrap(next.wrappedDek, kek, false), authKey, proof }
+}
+
+/**
+ * What a vault update sends besides the record, to prove it's the owner (once the account has sign-in
+ * keys) and to save the keys that go with the new record. All base64, 32 bytes.
+ */
+export interface SignInProof {
+  currentAuthKey?: string
+  currentRecoveryAuthKey?: string
+  /** The recovery code's sign-in key, when the update holds the code (recovering), or a new code. */
+  recoveryAuthKey?: string
 }
 
 /**
@@ -204,11 +273,14 @@ export async function rewrapVault(
  * re-encrypted. Once the returned record is saved, the old code no longer opens it (an older copy of
  * the record, in a backup made before, still opens with the old code).
  */
-export async function newRecoveryCode(record: VaultRecord, passphrase: string): Promise<{ record: VaultRecord; recoveryCode: string }> {
-  const dek = await unlockWithPassphrase(record, passphrase, true)
+export async function newRecoveryCode(
+  record: VaultRecord,
+  passphrase: string,
+): Promise<{ record: VaultRecord; recoveryCode: string; authKey: string; recoveryAuthKey: string }> {
+  const { dek, authKey } = await unlockWithPassphraseKeys(record, passphrase, true)
   const recoveryCode = generateRecoveryCode()
   const rkek = await deriveRecoveryKek(recoveryCode)
-  return { record: { ...record, recoveryDek: await wrap(dek, rkek) }, recoveryCode }
+  return { record: { ...record, recoveryDek: await wrap(dek, rkek) }, recoveryCode, authKey, recoveryAuthKey: await deriveRecoveryAuthKey(recoveryCode) }
 }
 
 // ---------------------------------------------------------------- passkeys
@@ -377,9 +449,17 @@ function dateField<K extends string>(key: K, v: unknown): { [P in K]?: number } 
 
 // ---------------------------------------------------------------- internals
 
-async function deriveKek(passphrase: string, kdf: KdfParams): Promise<CryptoKey> {
+/** HKDF salts of the sign-in keys. Changing one locks every account out of signing in. */
+const AUTH_KEY_SALT = 'noteflare:auth:v1'
+const RECOVERY_AUTH_KEY_SALT = 'noteflare:recovery-auth:v1'
+
+/**
+ * One Argon2id run gives both keys: the key that wraps the data key (the Argon2id output itself, as
+ * it always was) and the sign-in key, HKDF-SHA256 of it. The raw output is overwritten before returning.
+ */
+async function deriveKek(passphrase: string, kdf: KdfParams): Promise<{ kek: CryptoKey; authKey: string }> {
   const argon2id = await preloadKdf()
-  const raw = await argon2id({
+  const raw = (await argon2id({
     password: passphrase.normalize('NFKC'),
     salt: fromB64(kdf.salt),
     memorySize: kdf.memoryKiB,
@@ -387,11 +467,28 @@ async function deriveKek(passphrase: string, kdf: KdfParams): Promise<CryptoKey>
     parallelism: kdf.parallelism,
     hashLength: 32,
     outputType: 'binary',
-  })
-  return crypto.subtle.importKey('raw', raw as Uint8Array<ArrayBuffer>, 'AES-GCM', false, [
-    'wrapKey',
-    'unwrapKey',
-  ])
+  })) as Uint8Array<ArrayBuffer>
+  try {
+    const kek = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['wrapKey', 'unwrapKey'])
+    const ikm = await crypto.subtle.importKey('raw', raw, 'HKDF', false, ['deriveBits'])
+    return { kek, authKey: await hkdfKey(ikm, AUTH_KEY_SALT) }
+  } finally {
+    raw.fill(0)
+  }
+}
+
+async function deriveRecoveryAuthKey(code: string): Promise<string> {
+  const ikm = await crypto.subtle.importKey('raw', enc(normalizeRecoveryCode(code)), 'HKDF', false, ['deriveBits'])
+  return hkdfKey(ikm, RECOVERY_AUTH_KEY_SALT)
+}
+
+async function hkdfKey(ikm: CryptoKey, salt: string): Promise<string> {
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: enc(salt), info: new Uint8Array() }, ikm, 256))
+  try {
+    return toB64(bits)
+  } finally {
+    bits.fill(0)
+  }
 }
 
 async function deriveRecoveryKek(code: string): Promise<CryptoKey> {

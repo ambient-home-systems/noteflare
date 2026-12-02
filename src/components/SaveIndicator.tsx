@@ -4,6 +4,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { dateLocale, useI18n } from '@/i18n'
 import { Tooltip } from '@/components/ui/tooltip'
 import type { SyncStatus } from '@/lib/notes'
+import { useVault } from '@/lib/vault'
 
 interface Props {
   status: SyncStatus
@@ -47,6 +48,7 @@ export function useSyncLabel(status: SyncStatus): string {
  */
 export function SaveIndicator({ status, onSignIn, onSync }: Props) {
   const { t } = useI18n()
+  const { login } = useVault()
   const label = useSyncLabel(status)
   const busy = status.syncing || status.pending > 0
   const [justSaved, setJustSaved] = useState(false)
@@ -69,7 +71,7 @@ export function SaveIndicator({ status, onSignIn, onSync }: Props) {
 
   if (status.authExpired) {
     return (
-      <Tooltip label={t('save.signInHint')}>
+      <Tooltip label={t(login === 'builtin' ? 'save.signInHintBuiltin' : 'save.signInHint')}>
         <button
           type="button"
           onClick={onSignIn}

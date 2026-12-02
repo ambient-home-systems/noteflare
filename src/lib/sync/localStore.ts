@@ -41,6 +41,8 @@ export interface Meta {
   hasVault: boolean
   /** Server `updatedAt` of the newest change pulled so far. */
   lastSync: number
+  /** This deployment signs people in itself (AUTH_MODE builtin): how to sign out while offline. */
+  login?: 'builtin'
 }
 
 interface Schema extends DBSchema {

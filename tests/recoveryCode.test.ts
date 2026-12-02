@@ -60,14 +60,16 @@ describe('a new recovery code', () => {
       return { status: res.status, body: (await res.json().catch(() => null)) as unknown }
     }
 
-    const { record, recoveryCode: oldCode } = await createVault(PASS)
-    expect((await call('PUT', '/vault', record)).body).toEqual({ version: 1 })
+    // Since built-in sign-in, a new vault brings its sign-in keys, and an update proves the passphrase.
+    const { record, recoveryCode: oldCode, authKey, recoveryAuthKey } = await createVault(PASS)
+    expect((await call('PUT', '/vault', { ...record, authKey, recoveryAuthKey })).body).toEqual({ version: 1 })
     const served = (await call('GET', '/vault')).body as VaultRecord
 
-    const { record: next, recoveryCode } = await newRecoveryCode(served, PASS)
-    expect((await call('PUT', '/vault', next)).body).toEqual({ version: 2 })
+    const { record: next, recoveryCode, recoveryAuthKey: nextKey } = await newRecoveryCode(served, PASS)
+    expect((await call('PUT', '/vault', { ...next, currentAuthKey: authKey, recoveryAuthKey: nextKey })).body).toEqual({ version: 2 })
     // A second save from the same starting version is refused, not saved over the first.
-    expect((await call('PUT', '/vault', (await newRecoveryCode(served, PASS)).record)).status).toBe(409)
+    const again = await newRecoveryCode(served, PASS)
+    expect((await call('PUT', '/vault', { ...again.record, currentAuthKey: authKey, recoveryAuthKey: again.recoveryAuthKey })).status).toBe(409)
 
     const now = (await call('GET', '/vault')).body as VaultRecord
     expect(now.version).toBe(2)

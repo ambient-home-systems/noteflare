@@ -115,7 +115,9 @@ export function createDemoServer(name = DEMO_SERVER_DB, lang: () => string = () 
     }
     if (path === '/vault' && method === 'GET') return (await d.get('kv', 'vault')) ?? fail(404, { error: 'not_found' })
     if (path === '/vault' && method === 'PUT') {
-      const next = body as VaultRecord
+      // Only the record: sign-in keys sent beside it (built-in sign-in) are never kept.
+      const { kdf, wrappedDek, recoveryDek, version } = body as VaultRecord
+      const next: VaultRecord = { kdf, wrappedDek, recoveryDek, version }
       const cur = (await d.get('kv', 'vault')) as VaultRecord
       if (next.version !== cur.version) return fail(409, { error: 'conflict' })
       await d.put('kv', { ...next, version: cur.version + 1, passkeys: [] }, 'vault')

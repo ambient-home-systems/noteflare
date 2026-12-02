@@ -31,6 +31,7 @@ import { bulkLabelChanges, commonLabels, labelChoices, renameLabelChanges, resol
 import { RenameLabelDialog } from './RenameLabelDialog'
 import { ChangePassphraseDialog } from './ChangePassphraseDialog'
 import { NewRecoveryCodeDialog } from './RecoveryCode'
+import { AuthenticatorDialog } from './AuthenticatorDialog'
 import { SettingsDialog, type SettingsSection } from './SettingsDialog'
 import { GettingStarted, PasskeyPrompt } from './GettingStarted'
 import { closePasskeyPrompt, useOnboarding, usePasskeyPrompt, type OnboardingStep } from '@/lib/onboarding'
@@ -152,7 +153,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const { t, lang } = useI18n()
   // The address the notebook was opened at (also after unlocking): the board starts there.
   const [initialRoute] = useState(() => parseRoute(stripBase(location.pathname, BASE), location.search))
-  const { email, lock, signOut, attachments, maxUploadBytes, passkeySupport, passkeys, autoLock, setAutoLock, admin, peopleManaged } = useVault()
+  const { email, lock, signOut, sessionExpired, attachments, maxUploadBytes, passkeySupport, passkeys, autoLock, setAutoLock, admin, peopleManaged } = useVault()
   // Decrypted images live only while the notebook is unlocked.
   useEffect(() => clearAttachments, [dek])
   const { canInstall, install, needsIosHelp } = useInstallPrompt()
@@ -188,6 +189,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const [focusId, setFocusId] = useState<string | null>(null)
   const [pwOpen, setPwOpen] = useState(false)
   const [rcOpen, setRcOpen] = useState(false)
+  const [totpOpen, setTotpOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(!!initialRoute?.settings)
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(initialRoute?.settings ? initialRoute.settings : 'general')
   const [pkOpen, setPkOpen] = useState(false)
@@ -664,10 +666,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     return store.sync({ reconcile: true })
   }
 
-  // Navigating home re-runs the Cloudflare Access login; queued changes wait safely in the device cache.
+  // Behind Access, navigating home re-runs its login; with built-in sign-in the notebook locks and the
+  // sign-in screen signs in and unlocks again. Queued changes wait safely in the device cache.
   const signInAgain = () => {
     flush()
-    location.assign('/')
+    sessionExpired()
   }
   const open = (id: string) => {
     const n = store.byId.get(id)
@@ -2201,6 +2204,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     passkeys: passkeySupport ? () => setPkOpen(true) : undefined,
     changePassphrase: demo ? undefined : () => setPwOpen(true),
     recoveryCode: demo ? undefined : () => setRcOpen(true),
+    authenticator: demo ? undefined : () => setTotpOpen(true),
     identity: demo ? undefined : () => setKeyOpen(true),
     backup: () => (flush(), own.flush(), setBackupOpen(true)),
     storage: attachments && !demo ? () => setStorageOpen(true) : undefined,
@@ -2844,7 +2848,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
       <ImportDropzone
         ref={importer}
-        enabled={!editing && !readOnly && !unlockOpen && !drawerOpen && !settingsOpen && !pwOpen && !rcOpen && !pkOpen && !intOpen && !backupOpen && !aboutOpen && !keysOpen && !switcherOpen && !storageOpen && !linksOpen && !shareFile && !keyOpen && !spaceDialog && !membersOf && !moveInto}
+        enabled={!editing && !readOnly && !unlockOpen && !drawerOpen && !settingsOpen && !pwOpen && !rcOpen && !totpOpen && !pkOpen && !intOpen && !backupOpen && !aboutOpen && !keysOpen && !switcherOpen && !storageOpen && !linksOpen && !shareFile && !keyOpen && !spaceDialog && !membersOf && !moveInto}
         // Imports go to the notebook that's open: yours, Protected, or a shared one you can edit (its images
         // stored as the notebook's). From a notebook you can only read, they go to your own notes.
         images={{ enabled: attachments, upload: (file) => uploadAttachment(dek, file, { maxBytes: maxUploadBytes, space: importsHere ? spaceTarget : undefined }) }}
@@ -2934,6 +2938,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       <RenameLabelDialog label={renaming} labels={labels} onClose={() => setRenaming(null)} onRename={renameLabel} />
       <ChangePassphraseDialog open={pwOpen} onOpenChange={setPwOpen} />
       <NewRecoveryCodeDialog open={rcOpen} onOpenChange={setRcOpen} />
+      <AuthenticatorDialog open={totpOpen} onOpenChange={setTotpOpen} />
       <SettingsDialog
         open={settingsOpen}
         onOpenChange={setSettingsOpen}

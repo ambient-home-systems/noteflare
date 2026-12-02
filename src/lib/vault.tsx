@@ -1,13 +1,28 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { DEFAULT_MAX_UPLOAD_BYTES, type PasskeyRecord, type VaultRecord } from '../../shared/types'
-import { api, ApiError, NOT_ALLOWED_EVENT, notAllowedEmail } from './api'
+import { DEFAULT_MAX_UPLOAD_BYTES, type PasskeyRecord, type SignInStatus, type VaultRecord } from '../../shared/types'
+import { api, ApiError, apiErrorCode, NOT_ALLOWED_EVENT, notAllowedEmail, secondFactorMethods, type AppMe } from './api'
 import { createLocalStore, localStore } from './sync/localStore'
 import { blobCache } from './blobCache'
 import { announceOfflineReady, keepOfflineCopy } from './pwa'
 import { watchIdle } from './idleLock'
 import { offerPasskey, startOnboarding } from './onboarding'
 import { AUTO_LOCK_KEY, autoLockMs, readAutoLock, saveAutoLock, type AutoLockMinutes } from './autoLock'
-import { createVault, newPasskeySalt, newRecoveryCode as wrapForNewCode, rewrapVault, unlockWithPasskey as unwrapWithPasskey, unlockWithPassphrase, unlockWithRecovery, wrapDekForPasskey, WrongSecretError } from './crypto'
+import {
+  createVault,
+  derivePassphraseKeys,
+  newPasskeySalt,
+  newRecoveryCode as wrapForNewCode,
+  recoveryAuthKey,
+  rewrapVault,
+  unlockWithKeys,
+  unlockWithPasskey as unwrapWithPasskey,
+  unlockWithPassphrase,
+  unlockWithPassphraseKeys,
+  unlockWithRecovery,
+  wrapDekForPasskey,
+  WrongSecretError,
+  type PassphraseKeys,
+} from './crypto'
 import { createPasskey, getPasskeySecret, passkeysSupported } from './passkeys'
 import { setShareOrigin } from './share'
 import { setIosShortcutUrl } from './deployConfig'
@@ -48,7 +63,42 @@ async function wipeDevice() {
   await Promise.allSettled(steps)
 }
 
-type Status = 'loading' | 'unauthorized' | 'not-allowed' | 'access-missing' | 'access-setup' | 'error' | 'offline-empty' | 'setup' | 'locked' | 'unlocked'
+type Status =
+  | 'loading'
+  | 'unauthorized'
+  | 'not-allowed'
+  | 'access-missing'
+  | 'access-setup'
+  | 'error'
+  | 'offline-empty'
+  | 'setup'
+  | 'locked'
+  | 'unlocked'
+  /** Built-in sign-in, and this browser isn't signed in: one passphrase both signs in and unlocks. */
+  | 'signed-out'
+
+/** What signIn answers when the server wants a second proof on this browser: the ways it takes (`totp`), maybe none. */
+export interface NeedsSecondFactor {
+  methods: string[]
+}
+
+/** Sign-in was refused; `code` is the server's reason (`invalid_credentials`, `invalid_code`, `too_many_attempts`…). */
+export class SignInError extends Error {
+  constructor(
+    readonly code: string,
+    /** For `too_many_attempts`: seconds until another try. */
+    readonly retryAfter?: number,
+  ) {
+    super(code)
+  }
+}
+
+function signInError(e: unknown): unknown {
+  const code = apiErrorCode(e)
+  if (!code || !(e instanceof ApiError) || ![401, 429].includes(e.status)) return e
+  const wait = (e.body as { retryAfter?: unknown } | null)?.retryAfter
+  return new SignInError(code, typeof wait === 'number' ? wait : undefined)
+}
 
 interface VaultState {
   status: Status
@@ -94,8 +144,26 @@ interface VaultState {
   /** Minutes without activity before the notebook locks, on this device (Settings → Security). */
   autoLock: AutoLockMinutes
   setAutoLock(minutes: AutoLockMinutes): void
-  /** Sign out of Cloudflare Access and remove everything NoteFlare stored on this device. */
+  /** Sign out (of NoteFlare, or of Cloudflare Access) and remove everything NoteFlare stored on this device. */
   signOut(): Promise<void>
+  /** How this deployment signs people in: Cloudflare Access, or NoteFlare itself (built-in). */
+  login: 'access' | 'builtin'
+  /**
+   * Built-in sign-in with the passphrase: one Argon2id run signs in and unlocks. Resolves with the
+   * second proofs the server asks for on a browser the account hasn't used (call again with `code`),
+   * or null once signed in and unlocked. Refusals throw SignInError.
+   */
+  signIn(email: string, passphrase: string, code?: string): Promise<NeedsSecondFactor | null>
+  /** Built-in sign-in with the recovery code, then a new passphrase, as Forgot passphrase does. */
+  signInWithRecovery(email: string, code: string, newPassphrase: string): Promise<void>
+  /** The session ended while the app was open: lock and show the sign-in screen (built-in), or reload (Access). */
+  sessionExpired(): void
+  /** Which ways to sign in this account has set up (null until known, or in the demo). */
+  signInStatus: SignInStatus | null
+  /** Read signInStatus again from the server. */
+  refreshSignInStatus(): Promise<void>
+  /** The passphrase's sign-in key, proving it's you for a change on the server; WrongSecretError if it doesn't unlock. */
+  passphraseKey(passphrase: string): Promise<string>
 }
 
 const VaultContext = createContext<VaultState | null>(null)
@@ -111,14 +179,42 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   const [dek, setDek] = useState<CryptoKey | null>(null)
   const [passkeySupport, setPasskeySupport] = useState(false)
   const [passkeys, setPasskeys] = useState<PasskeyRecord[]>([])
+  const [login, setLogin] = useState<'access' | 'builtin'>('access')
+  const loginRef = useRef<'access' | 'builtin'>('access')
+  const [signInStatus, setSignInStatus] = useState<SignInStatus | null>(null)
   const record = useRef<VaultRecord | null>(null)
+
+  const setLoginMode = useCallback((mode: 'access' | 'builtin') => {
+    loginRef.current = mode
+    setLogin(mode)
+  }, [])
 
   /** Keep the vault record (and its passkeys) in memory and on this device for offline unlock. */
   const keepRecord = useCallback(async (next: VaultRecord) => {
     record.current = next
     setPasskeys(next.passkeys ?? [])
+    if (next.signIn) setSignInStatus(next.signIn)
     await localStore.setVault(next)
   }, [])
+
+  /** What /api/me says about this person and deployment. */
+  const applyMe = useCallback(
+    async (me: AppMe) => {
+      const cached = await localStore.getMeta()
+      // Another account signed in on this browser: its cache must not mix with ours.
+      if (cached?.email && cached.email !== me.email) await Promise.all([localStore.clear(), blobCache.clear()])
+      setLoginMode(me.login === 'builtin' ? 'builtin' : 'access')
+      await localStore.setMeta({ email: me.email, hasVault: me.hasVault, login: me.login === 'builtin' ? 'builtin' : undefined })
+      setEmail(me.email)
+      setAdmin(!!me.admin)
+      setPeopleManaged(!!me.peopleManaged)
+      setAttachments(!!me.attachments)
+      if (Number.isSafeInteger(me.maxUploadBytes) && me.maxUploadBytes > 0) setMaxUploadBytes(me.maxUploadBytes)
+      setShareOrigin(me.shareOrigin)
+      setIosShortcutUrl(me.iosShortcutUrl)
+    },
+    [setLoginMode],
+  )
 
   useEffect(() => {
     if (import.meta.env.VITE_DEMO !== '1') void passkeysSupported().then(setPasskeySupport) // passkeys need the server
@@ -128,18 +224,10 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     ;(async () => {
       const cached = await localStore.getMeta()
+      if (cached?.login === 'builtin') setLoginMode('builtin')
       try {
         const me = await api.me()
-        // Another account signed in on this browser: its cache must not mix with ours.
-        if (cached?.email && cached.email !== me.email) await Promise.all([localStore.clear(), blobCache.clear()])
-        await localStore.setMeta({ email: me.email, hasVault: me.hasVault })
-        setEmail(me.email)
-        setAdmin(!!me.admin)
-        setPeopleManaged(!!me.peopleManaged)
-        setAttachments(!!me.attachments)
-        if (Number.isSafeInteger(me.maxUploadBytes) && me.maxUploadBytes > 0) setMaxUploadBytes(me.maxUploadBytes)
-        setShareOrigin(me.shareOrigin)
-        setIosShortcutUrl(me.iosShortcutUrl)
+        await applyMe(me)
         if (!me.hasVault) return setStatus('setup')
         await keepRecord(await api.getVault())
         // The demo opens unlocked; its passphrase is shown in the banner for Lock / unlock.
@@ -158,7 +246,14 @@ export function VaultProvider({ children }: { children: ReactNode }) {
             return setStatus('not-allowed')
           }
           if (e.status !== 401) return setStatus('error')
-          const { reason, setup } = (e.body as { reason?: string; setup?: boolean } | null) ?? {}
+          const { reason, setup, login: mode } = (e.body as { reason?: string; setup?: boolean; login?: string } | null) ?? {}
+          // Built-in sign-in: the address this browser used last, ready for the passphrase.
+          if (mode === 'builtin') {
+            setLoginMode('builtin')
+            await localStore.setMeta({ login: 'builtin' })
+            setEmail(cached?.email || null)
+            return setStatus('signed-out')
+          }
           if (reason !== 'access_not_set_up') return setStatus('unauthorized')
           return setStatus(setup ? 'access-setup' : 'access-missing')
         }
@@ -175,7 +270,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
         }
       }
     })()
-  }, [keepRecord])
+  }, [keepRecord, applyMe, setLoginMode])
 
   // Removed from the list while the app is open: every request now says so. Drop the key and say why.
   useEffect(() => {
@@ -215,7 +310,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
 
   const setup = useCallback(async (passphrase: string) => {
     const created = await createVault(passphrase)
-    const { version } = await api.putVault(created.record)
+    const { version } = await api.putVault(created.record, { authKey: created.authKey, recoveryAuthKey: created.recoveryAuthKey })
     record.current = { ...created.record, version }
     await localStore.setVault(record.current)
     await localStore.setMeta({ hasVault: true })
@@ -236,15 +331,33 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     setStatus('unlocked')
   }, [])
 
+  /**
+   * An account made before sign-in keys, or a browser not yet trusted for it: save the passphrase's
+   * sign-in key (and trust this browser), unasked. In both modes: that's how accounts get ready for
+   * built-in sign-in while still behind Access. Best effort; it never stands in the way of unlocking.
+   */
+  const saveSignInKey = useCallback(
+    (authKey: string) => {
+      const rec = record.current
+      if (import.meta.env.VITE_DEMO === '1' || offline || !rec?.signIn || (rec.signIn.passphrase && rec.signIn.device)) return
+      void api
+        .saveVerifier({ authKey, currentAuthKey: authKey })
+        .then((status) => keepRecord({ ...rec, signIn: status }))
+        .catch(() => {})
+    },
+    [offline, keepRecord],
+  )
+
   const unlock = useCallback(async (passphrase: string) => {
     if (!record.current) record.current = await api.getVault()
-    const key = await unlockWithPassphrase(record.current, passphrase)
+    const { dek: key, authKey } = await unlockWithPassphraseKeys(record.current, passphrase)
+    saveSignInKey(authKey)
     keepOfflineCopy()
     // No View Transition here: with a board of notes it crashed Chromium's tab (UX-01). The cards'
     // own CSS reveal plays instead.
     setDek(key)
     setStatus('unlocked')
-  }, [])
+  }, [saveSignInKey])
 
   const unlockWithPasskey = useCallback(async () => {
     const list = record.current?.passkeys ?? []
@@ -304,7 +417,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     async (secret: { passphrase: string } | { recoveryCode: string }, next: string) => {
       record.current = await api.getVault() // always start from the latest copy before overwriting
       const res = await rewrapVault(record.current, secret, next)
-      const { version } = await api.putVault(res.record)
+      const { version } = await api.putVault(res.record, { ...res.proof, authKey: res.authKey })
       // The data key is unchanged, so every passkey keeps working.
       await keepRecord({ ...res.record, version })
       return res.dek
@@ -336,7 +449,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       const res = await wrapForNewCode(latest, passphrase)
       // Prove the new code opens the vault before the old one is replaced.
       await unlockWithRecovery(res.record, res.recoveryCode)
-      const { version } = await api.putVault(res.record)
+      const { version } = await api.putVault(res.record, { currentAuthKey: res.authKey, recoveryAuthKey: res.recoveryAuthKey })
       await keepRecord({ ...res.record, version })
       return res.recoveryCode
     },
@@ -351,7 +464,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       setDek(null)
       pendingDek.current = null
       record.current = null
-      location.replace('/cdn-cgi/access/logout')
+      location.replace(loginRef.current === 'builtin' ? '/' : '/cdn-cgi/access/logout')
     }
     return () => channel.close()
   }, [])
@@ -360,13 +473,142 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     setDek(null)
     pendingDek.current = null
     record.current = null
+    const builtin = loginRef.current === 'builtin'
+    // Built-in: end this session on the server first (best effort: offline, it ends on its own).
+    if (builtin && import.meta.env.VITE_DEMO !== '1') await api.endSession().catch(() => {})
     await wipeDevice()
-    location.replace('/cdn-cgi/access/logout')
+    location.replace(builtin ? '/' : '/cdn-cgi/access/logout')
+  }, [])
+
+  // ---------------------------------------------------------------- built-in sign-in
+
+  /** Keys derived for a sign-in still waiting for its second proof, so the code needs no second Argon2id run. */
+  const pending = useRef<{ email: string; passphrase: string; keys: PassphraseKeys } | null>(null)
+
+  /** Signed in: who it is, this browser's copy of the vault, and the deployment's settings. */
+  const enterSession = useCallback(
+    async (rec: VaultRecord) => {
+      await applyMe(await api.me())
+      await keepRecord(rec)
+      await localStore.setMeta({ hasVault: true })
+      setOffline(false)
+      keepOfflineCopy()
+    },
+    [applyMe, keepRecord],
+  )
+
+  const signIn = useCallback(
+    async (emailIn: string, passphrase: string, code?: string): Promise<NeedsSecondFactor | null> => {
+      const address = emailIn.trim().toLowerCase()
+      let held = pending.current?.email === address && pending.current.passphrase === passphrase ? pending.current : null
+      // This browser's copy of the vault, when it is this address's, has the KDF settings: no need to ask.
+      const cached = await localStore.getMeta()
+      const local = cached?.email === address ? await localStore.getVault() : null
+      const derive = async (kdfFromServer: boolean) => {
+        const kdf = kdfFromServer || !local ? (await api.prelogin(address)).kdf : local.kdf
+        // derivePassphraseKeys checks the settings against the safe bounds before deriving.
+        held = { email: address, passphrase, keys: await derivePassphraseKeys(passphrase, kdf) }
+        pending.current = held
+        return held
+      }
+      if (!held) held = await derive(false)
+      let rec: VaultRecord
+      try {
+        try {
+          rec = await api.login(address, held.keys.authKey, code)
+        } catch (e) {
+          // The copy here may be older than a passphrase change made elsewhere: ask the server once.
+          if (!local || apiErrorCode(e) !== 'invalid_credentials' || held.keys.kdf.salt !== local.kdf.salt) throw e
+          const fresh = await derive(true)
+          if (fresh.keys.kdf.salt === local.kdf.salt) throw e
+          rec = await api.login(address, fresh.keys.authKey, code)
+        }
+      } catch (e) {
+        const methods = secondFactorMethods(e)
+        if (methods) return { methods }
+        throw signInError(e)
+      }
+      const keys = held.keys
+      pending.current = null
+      const key = (await unlockWithKeys(rec, keys)) ?? (await unlockWithPassphrase(rec, passphrase))
+      await enterSession(rec)
+      setDek(key)
+      setStatus('unlocked')
+      return null
+    },
+    [enterSession],
+  )
+
+  const signInWithRecovery = useCallback(
+    async (emailIn: string, code: string, newPassphrase: string) => {
+      const address = emailIn.trim().toLowerCase()
+      let rec: VaultRecord
+      try {
+        rec = await api.recover(address, await recoveryAuthKey(code))
+      } catch (e) {
+        throw signInError(e)
+      }
+      await unlockWithRecovery(rec, code) // the code opens this record before anything changes
+      await enterSession(rec)
+      const key = await saveRewrap({ recoveryCode: code }, newPassphrase)
+      setDek(key)
+      setStatus('unlocked')
+    },
+    [enterSession, saveRewrap],
+  )
+
+  const sessionExpired = useCallback(() => {
+    if (loginRef.current !== 'builtin') return location.assign('/') // Access signs in again on the way back
+    setDek(null)
+    pendingDek.current = null
+    setStatus('signed-out')
+  }, [])
+
+  const refreshSignInStatus = useCallback(async () => {
+    if (import.meta.env.VITE_DEMO === '1') return
+    await keepRecord(await api.getVault())
+  }, [keepRecord])
+
+  const passphraseKey = useCallback(async (passphrase: string) => {
+    const rec = record.current ?? (await api.getVault())
+    return (await unlockWithPassphraseKeys(rec, passphrase)).authKey
   }, [])
 
   return (
     <VaultContext.Provider
-      value={{ status, email, admin, peopleManaged, offline, attachments, maxUploadBytes, dek, setup, finishSetup, unlock, passkeySupport, passkeys, unlockWithPasskey, addPasskey, removePasskey, recover, changePassphrase, newRecoveryCode, verify, lock, autoLock, setAutoLock, signOut }}
+      value={{
+        status,
+        email,
+        admin,
+        peopleManaged,
+        offline,
+        attachments,
+        maxUploadBytes,
+        dek,
+        setup,
+        finishSetup,
+        unlock,
+        passkeySupport,
+        passkeys,
+        unlockWithPasskey,
+        addPasskey,
+        removePasskey,
+        recover,
+        changePassphrase,
+        newRecoveryCode,
+        verify,
+        lock,
+        autoLock,
+        setAutoLock,
+        signOut,
+        login,
+        signIn,
+        signInWithRecovery,
+        sessionExpired,
+        signInStatus,
+        refreshSignInStatus,
+        passphraseKey,
+      }}
     >
       {children}
     </VaultContext.Provider>

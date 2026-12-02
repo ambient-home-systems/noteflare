@@ -1,0 +1,18 @@
+{
+  "_comment": "A vault in the format NoteFlare 0.10 wrote (built independently with Python's cryptography package): the data key wrapped under the raw Argon2id output and the recovery key. Passphrase 'correct horse battery staple', recovery code below.",
+  "passphrase": "correct horse battery staple",
+  "recoveryCode": "01234-56789-ABCDE-FGHJK-MNPQR",
+  "dek": "ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1+f4CBgoM=",
+  "record": {
+    "kdf": {
+      "name": "argon2id",
+      "salt": "AAECAwQFBgcICQoLDA0ODw==",
+      "memoryKiB": 19456,
+      "iterations": 2,
+      "parallelism": 1
+    },
+    "wrappedDek": "AAAAAAAAAAAAAAAAHZLGWFR7NZoEQSyWtSbRWOpxLzNnUV4avcVvz5dY3chPc/urtSWKaFpmfIzivFH7",
+    "recoveryDek": "AQEBAQEBAQEBAQEBbmkOwwqNd9Ywu2C/XOpPHet1bw18uUQ8UuMqTT2Ma5ADSyt5eIK2TKVzMHhvLst3",
+    "version": 1
+  }
+}
