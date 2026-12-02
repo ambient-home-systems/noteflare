@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { DEFAULT_MAX_UPLOAD_BYTES, type PasskeyRecord, type SignInStatus, type VaultRecord } from '../../shared/types'
+import { DEFAULT_MAX_UPLOAD_BYTES, SIGNIN_PRF_SALT, type PasskeyRecord, type SignInStatus, type VaultRecord } from '../../shared/types'
 import { api, ApiError, apiErrorCode, NOT_ALLOWED_EVENT, notAllowedEmail, secondFactorMethods, type AppMe } from './api'
 import { createLocalStore, localStore } from './sync/localStore'
 import { blobCache } from './blobCache'
@@ -23,7 +23,7 @@ import {
   WrongSecretError,
   type PassphraseKeys,
 } from './crypto'
-import { createPasskey, getPasskeySecret, passkeysSupported } from './passkeys'
+import { createPasskey, createSignInPasskey, forgetPasskeyHere, getPasskeySecret, passkeysSupported, signInPasskey } from './passkeys'
 import { setShareOrigin } from './share'
 import { setIosShortcutUrl } from './deployConfig'
 
@@ -156,6 +156,14 @@ interface VaultState {
   signIn(email: string, passphrase: string, code?: string): Promise<NeedsSecondFactor | null>
   /** Built-in sign-in with the recovery code, then a new passphrase, as Forgot passphrase does. */
   signInWithRecovery(email: string, code: string, newPassphrase: string): Promise<void>
+  /**
+   * Built-in sign-in with a passkey: one touch signs in and, with the passkey's PRF output, unlocks.
+   * Resolves true when unlocked; false when signed in but still locked (the authenticator gave no PRF
+   * output): the unlock screen then asks for the passphrase. Refusals throw SignInError.
+   */
+  signInWithPasskey(): Promise<boolean>
+  /** Replace a passkey that only unlocks with one that also signs in (same name), then remove the old one. */
+  upgradePasskey(passphrase: string, id: string): Promise<void>
   /** The session ended while the app was open: lock and show the sign-in screen (built-in), or reload (Access). */
   sessionExpired(): void
   /** Which ways to sign in this account has set up (null until known, or in the demo). */
@@ -391,13 +399,27 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       const latest = await api.getVault()
       // Check the passphrase before creating anything on the device.
       const copy = await unlockWithPassphrase(latest, passphrase, true)
-      const salt = newPasskeySalt()
-      const { id, prf } = await createPasskey(email ?? 'NoteFlare', salt)
-      const wrappedDek = await wrapDekForPasskey(copy, prf, id)
-      // Prove the new copy unwraps before saving it.
-      await unwrapWithPasskey(wrappedDek, prf, id)
-      const added = await api.addPasskey({ id, name, salt, wrappedDek })
-      await keepRecord({ ...latest, passkeys: [...(latest.passkeys ?? []).filter((p) => p.id !== id), added] })
+      // A passkey that also signs in: the server's challenge, verified when it's saved, with the one
+      // PRF input every sign-in passkey shares. A server not ready for it (migration 0020 not applied)
+      // gets one that only unlocks, as before.
+      const options = await api.passkeyOptions().catch((e) => {
+        if (e instanceof ApiError && (e.status === 503 || e.status === 404)) return null
+        throw e
+      })
+      let added: PasskeyRecord
+      if (options) {
+        const { id, prf, registration } = await createSignInPasskey(options, SIGNIN_PRF_SALT)
+        const wrappedDek = await wrapDekForPasskey(copy, prf, id)
+        await unwrapWithPasskey(wrappedDek, prf, id) // prove the new copy unwraps before saving it
+        added = await api.addPasskey({ id, name, salt: SIGNIN_PRF_SALT, wrappedDek, registration })
+      } else {
+        const salt = newPasskeySalt()
+        const { id, prf } = await createPasskey(email ?? 'NoteFlare', salt)
+        const wrappedDek = await wrapDekForPasskey(copy, prf, id)
+        await unwrapWithPasskey(wrappedDek, prf, id)
+        added = await api.addPasskey({ id, name, salt, wrappedDek })
+      }
+      await keepRecord({ ...latest, passkeys: [...(latest.passkeys ?? []).filter((p) => p.id !== added.id), added] })
     },
     [email, keepRecord],
   )
@@ -557,6 +579,41 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     [enterSession, saveRewrap],
   )
 
+  const signInWithPasskey = useCallback(async () => {
+    const options = await api.passkeySignInOptions()
+    const { id, assertion, prf } = await signInPasskey(options, SIGNIN_PRF_SALT)
+    let rec: VaultRecord
+    try {
+      rec = await api.passkeySignIn(assertion)
+    } catch (e) {
+      throw signInError(e)
+    }
+    await enterSession(rec)
+    const pk = rec.passkeys?.find((p) => p.id === id)
+    if (prf && pk) {
+      try {
+        const key = await unwrapWithPasskey(pk.wrappedDek, prf, id)
+        setDek(key)
+        setStatus('unlocked')
+        return true
+      } catch {
+        /* this passkey's copy doesn't open: signed in, the passphrase unlocks */
+      }
+    }
+    setStatus('locked')
+    return false
+  }, [enterSession])
+
+  const upgradePasskey = useCallback(
+    async (passphrase: string, id: string) => {
+      const old = record.current?.passkeys?.find((p) => p.id === id)
+      await addPasskey(passphrase, old?.name ?? 'Passkey')
+      await removePasskey(id)
+      await forgetPasskeyHere(id)
+    },
+    [addPasskey, removePasskey],
+  )
+
   const sessionExpired = useCallback(() => {
     if (loginRef.current !== 'builtin') return location.assign('/') // Access signs in again on the way back
     setDek(null)
@@ -604,6 +661,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
         login,
         signIn,
         signInWithRecovery,
+        signInWithPasskey,
+        upgradePasskey,
         sessionExpired,
         signInStatus,
         refreshSignInStatus,

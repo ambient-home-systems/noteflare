@@ -1320,4 +1320,10 @@ export const pt: Record<MessageKey, string> = {
   'totp.wrongCode': "Esse código não confere. Tente o mais novo.",
   'set.totpBody': "Um código do seu celular ao entrar num navegador novo",
   'set.recoveryNoSignIn': "Seu código de recuperação ainda não faz você entrar, só desbloqueia. Crie um novo e ele fará as duas coisas.",
+  'signin.passkey': "Entrar com uma chave de acesso",
+  'signin.passkeyFailed': "Essa chave de acesso não fez você entrar. Tente outra ou use seu e-mail e sua passphrase.",
+  'pk.unlocksOnly': "Só desbloqueia",
+  'pk.upgrade': "Configurar para entrar",
+  'pk.upgradeNeedsPassphrase': "Digite sua passphrase abaixo e escolha “Configurar para entrar” de novo. Isso cria uma nova chave de acesso que faz entrar e desbloqueia, e remove esta.",
+  'pk.upgraded': "Chave de acesso configurada para entrar",
 }

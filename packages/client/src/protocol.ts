@@ -41,7 +41,16 @@ export interface PasskeyRecord {
   salt: string // base64, 32 bytes: the PRF input
   wrappedDek: string // base64(iv || ciphertext)
   createdAt: number
+  /** It can sign in (built-in sign-in): the server verified it and keeps its public key. Absent: it only unlocks. */
+  signIn?: boolean
 }
+
+/**
+ * The PRF input of every passkey that signs in: SHA-256("noteflare:prf:signin:v1"), base64. Signing in
+ * asks for a discoverable passkey with no list of credentials, which only the single `eval` form of the
+ * PRF extension can serve, so the salt is the same for all of them. It is not a secret.
+ */
+export const SIGNIN_PRF_SALT = 'fhDiDxy6zcNSSBshn+Vdevdck4v8lSc3jCZ5A6dDM0Y='
 
 export const MAX_PASSKEYS = 10
 

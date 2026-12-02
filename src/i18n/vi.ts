@@ -1320,4 +1320,10 @@ export const vi: Record<MessageKey, string> = {
   'totp.wrongCode': "Mã không khớp. Hãy thử mã mới nhất.",
   'set.totpBody': "Mã từ điện thoại khi bạn đăng nhập trên trình duyệt mới",
   'set.recoveryNoSignIn': "Mã khôi phục hiện chỉ mở khóa được, chưa đăng nhập được. Tạo mã mới thì nó làm được cả hai.",
+  'signin.passkey': "Đăng nhập bằng passkey",
+  'signin.passkeyFailed': "Passkey đó không đăng nhập được. Thử passkey khác, hoặc dùng email và passphrase.",
+  'pk.unlocksOnly': "Chỉ mở khóa",
+  'pk.upgrade': "Thiết lập để đăng nhập",
+  'pk.upgradeNeedsPassphrase': "Nhập passphrase bên dưới rồi chọn lại “Thiết lập để đăng nhập”. Một passkey mới vừa đăng nhập vừa mở khóa sẽ được tạo, và passkey này bị gỡ.",
+  'pk.upgraded': "Đã thiết lập passkey để đăng nhập",
 }

@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input'
 import { PROTECTED_DB, SignInError, useVault } from '@/lib/vault'
 import { UnsafeKdfError, WrongSecretError } from '@/lib/crypto'
 import { cipherNoise } from '@/lib/motion'
-import { PasskeyCancelledError } from '@/lib/passkeys'
+import { PasskeyCancelledError, webAuthnAvailable } from '@/lib/passkeys'
 import { api, ApiError, type SetupInfo } from '@/lib/api'
 import { preloadAfterLockScreen } from '@/lib/lazy'
 import { DEPLOY_GUIDE_URL } from '@/lib/links'
@@ -109,7 +109,8 @@ export function UnlockScreen() {
  */
 function SignInFlow() {
   const { t } = useI18n()
-  const { email: lastEmail, signIn, signInWithRecovery } = useVault()
+  const { email: lastEmail, signIn, signInWithRecovery, signInWithPasskey } = useVault()
+  const canPasskey = useMemo(webAuthnAvailable, [])
   const [mode, setMode] = useState<'pass' | 'recover'>('pass')
   const [address, setAddress] = useState(lastEmail ?? '')
   const [pass, setPass] = useState('')
@@ -158,11 +159,35 @@ function SignInFlow() {
   const noSecondProof = mode === 'pass' && methods !== null && methods.length === 0
   const askingCode = mode === 'pass' && !!methods?.includes('totp')
 
+  // One touch: no address needed. Without a PRF output it signs in and the unlock screen takes over.
+  const withPasskey = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await signInWithPasskey()
+    } catch (err) {
+      // (Not on the list: the server's 403 shows "This NoteFlare is private" by itself.)
+      if (!(err instanceof PasskeyCancelledError)) setError(err instanceof TypeError ? t('unlock.networkError') : t('signin.passkeyFailed'))
+      setBusy(false)
+    }
+  }
+
   return (
     <Frame>
       <Heading>{mode === 'pass' ? t('signin.title') : t('unlock.recoverTitle')}</Heading>
       <p className="mt-3 text-muted-foreground">{mode === 'pass' ? (askingCode ? t('signin.codeBody') : t('signin.body')) : t('signin.recoverBody')}</p>
       <form onSubmit={submit} className="mt-8 grid gap-5">
+        {mode === 'pass' && canPasskey && !askingCode && (
+          <>
+            <Button size="lg" type="button" disabled={busy} onClick={() => void withPasskey()}>
+              <Fingerprint />
+              {t('signin.passkey')}
+            </Button>
+            <p aria-hidden className="flex items-center gap-3 text-xs text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
+              {t('unlock.or')}
+            </p>
+          </>
+        )}
         <Field
           label={t('signin.email')}
           type="email"
@@ -240,7 +265,7 @@ function SignInFlow() {
             {t('signin.useRecovery')}
           </Button>
         ) : (
-          <Button aria-busy={busy || undefined} size="lg" type="submit" disabled={busy}>
+          <Button aria-busy={busy || undefined} size="lg" type="submit" variant={mode === 'pass' && canPasskey && !askingCode ? 'outline' : 'default'} disabled={busy}>
             {mode === 'pass' ? <LogIn /> : <LockKeyhole />}
             {busy ? t('signin.working') : mode === 'pass' ? t('signin.submit') : t('unlock.resetAndUnlock')}
           </Button>

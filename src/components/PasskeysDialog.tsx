@@ -1,5 +1,5 @@
-import { useId, useState, type FormEvent } from 'react'
-import { Fingerprint, Trash2 } from 'lucide-react'
+import { useId, useRef, useState, type FormEvent } from 'react'
+import { Fingerprint, LogIn, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -12,11 +12,15 @@ import { defaultPasskeyName, PasskeyCancelledError, PasskeyNoPrfError } from '@/
 import { shortDate } from '@/lib/time'
 import { useI18n } from '@/i18n'
 
-/** List, add and remove the passkeys that unlock this vault. */
+/**
+ * List, add and remove the passkeys that unlock this vault. A passkey added now also signs in; older
+ * ones only unlock, and Set up for sign-in replaces one with a new passkey that does both.
+ */
 export function PasskeysDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const { t } = useI18n()
   const ids = useId()
-  const { passkeys, addPasskey, removePasskey } = useVault()
+  const { passkeys, addPasskey, removePasskey, upgradePasskey } = useVault()
+  const passRef = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(defaultPasskeyName)
   const [pass, setPass] = useState('')
   const [busy, setBusy] = useState(false)
@@ -36,6 +40,26 @@ export function PasskeysDialog({ open, onOpenChange }: { open: boolean; onOpenCh
     try {
       await addPasskey(pass, name.trim() || defaultPasskeyName())
       toast(t('pk.added'))
+      reset()
+    } catch (err) {
+      if (err instanceof PasskeyCancelledError) setError(null)
+      else setError(err instanceof WrongSecretError ? t('pk.wrongPassphrase') : err instanceof PasskeyNoPrfError ? t('pk.noPrf') : t('pk.failed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const upgrade = async (id: string) => {
+    if (!pass) {
+      setError(t('pk.upgradeNeedsPassphrase'))
+      passRef.current?.focus()
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      await upgradePasskey(pass, id)
+      toast(t('pk.upgraded'))
       reset()
     } catch (err) {
       if (err instanceof PasskeyCancelledError) setError(null)
@@ -75,8 +99,16 @@ export function PasskeysDialog({ open, onOpenChange }: { open: boolean; onOpenCh
                 <Fingerprint className="size-4 shrink-0 text-muted-foreground" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{p.name}</p>
-                  <p className="text-xs text-muted-foreground">{t('pk.addedOn', { date: shortDate(p.createdAt) })}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {t('pk.addedOn', { date: shortDate(p.createdAt) })}
+                    {!p.signIn && <> · {t('pk.unlocksOnly')}</>}
+                  </p>
                 </div>
+                {!p.signIn && (
+                  <Button variant="outline" size="sm" disabled={busy} onClick={() => void upgrade(p.id)}>
+                    <LogIn /> {t('pk.upgrade')}
+                  </Button>
+                )}
                 <Button variant="ghost" size="icon" aria-label={t('pk.remove', { name: p.name })} title={t('pk.remove', { name: p.name })} onClick={() => void remove(p.id, p.name)}>
                   <Trash2 />
                 </Button>
@@ -97,7 +129,7 @@ export function PasskeysDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             <label htmlFor={`${ids}-pass`} className="text-sm font-medium">
               {t('pk.passphrase')}
             </label>
-            <PassphraseInput id={`${ids}-pass`} autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} />
+            <PassphraseInput ref={passRef} id={`${ids}-pass`} autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} />
           </div>
           {error && (
             <p role="alert" className="text-sm text-destructive">

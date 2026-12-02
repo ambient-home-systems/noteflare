@@ -66,6 +66,7 @@ The Deploy workflow runs the same checks on every pull request and before every 
 | `revisions` | A save or a delete fails, or earlier versions of notes leak to another person, outlive their note, or are lost |
 | `sessions`, `authThrottle` | Built-in sign-in lets someone in without a valid session, keeps a session past its end, or turns on in Access mode; a stranger's failed attempts lock the owner out |
 | `login`, `totp`, `signInKeys` | A passphrase, code or recovery code signs in when it shouldn't (or not when it should); an answer tells a known address from an unknown one or serves a wrapped key before sign-in; a session can overwrite the vault without the current key; a vault made before sign-in keys stops unlocking |
+| `passkeySignIn` | A passkey signs in without a verified registration, with a wrong or reused challenge, the wrong origin or RP ID, no user verification, or as someone else; an older passkey signs in |
 
 A new test file joins `test:critical` in `package.json` only when it guards one of these.
 

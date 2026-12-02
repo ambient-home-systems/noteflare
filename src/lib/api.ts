@@ -44,6 +44,7 @@ import type {
   SpaceRole,
 } from '../../shared/types'
 import type { VersionInfo } from '../../shared/release'
+import type { CreationOptionsJSON, RequestOptionsJSON } from './passkeys'
 
 export class ApiError extends Error {
   constructor(
@@ -218,7 +219,11 @@ export const api = {
   confirmTotp: (code: string, currentAuthKey?: string) =>
     req<{ totp: true }>('/auth/totp/confirm', { method: 'POST', body: JSON.stringify({ code, ...(currentAuthKey && { currentAuthKey }) }) }),
   removeTotp: (currentAuthKey: string) => req<void>('/auth/totp', { method: 'DELETE', body: JSON.stringify({ currentAuthKey }) }),
-  addPasskey: (p: Omit<PasskeyRecord, 'createdAt'>) => req<PasskeyRecord>('/passkeys', { method: 'POST', body: JSON.stringify(p) }),
+  /** Add a passkey's wrapped key; with `registration` the server verifies it and it also signs in. */
+  addPasskey: (p: Omit<PasskeyRecord, 'createdAt' | 'signIn'> & { registration?: unknown }) => req<PasskeyRecord>('/passkeys', { method: 'POST', body: JSON.stringify(p) }),
+  passkeyOptions: () => req<CreationOptionsJSON>('/auth/passkeys/options', { method: 'POST', body: '{}' }),
+  passkeySignInOptions: () => req<RequestOptionsJSON>('/auth/passkey/options', { method: 'POST', body: '{}' }),
+  passkeySignIn: (assertion: unknown) => req<VaultRecord>('/auth/passkey/verify', { method: 'POST', body: JSON.stringify(assertion) }),
   listShares: () => req<ShareInfo[]>('/shares'),
   createShare: (body: CreateShareBody) => req<ShareInfo>('/shares', { method: 'POST', body: JSON.stringify(body) }),
   revokeShare: (id: string) => req<void>(`/shares/${id}`, { method: 'DELETE' }),

@@ -7,6 +7,15 @@ import { clearSessionCookie, createSession, endOtherSessions, endSession, endSes
 import { clearFailures, purgeThrottle, recordFailure, retryAfterMs, throttleKey } from './authThrottle'
 import { fakeSalt, forgetOtherDevices, keyMatches, normalizeEmail, parseKey, trustDevice, trustedDevice, verifierOf } from './signIn'
 import { confirmTotp, hasTotp, otpauthUri, removeTotp, startTotp, useTotp } from './totp'
+import { b64url, fromB64url, relyingParty, saveChallenge, spendChallenge, transportsOf, webauthnUserId } from './webauthn'
+import {
+  generateAuthenticationOptions,
+  generateRegistrationOptions,
+  verifyAuthenticationResponse,
+  verifyRegistrationResponse,
+  type AuthenticationResponseJSON,
+  type RegistrationResponseJSON,
+} from '@simplewebauthn/server'
 import { generateToken, hashToken, toApiToken, tokenPrefix, verifyToken, type TokenRow } from './tokens'
 import { openApiSpec } from './openapi'
 import { backupKey, isBackupDate, listBackups, runScheduledBackups, toNote, toVault, type NoteRow, type VaultRow } from './backups'
@@ -43,6 +52,7 @@ import {
   MAX_ATTACHMENT_BYTES,
   MAX_NOTE_CIPHERTEXT,
   MAX_PASSKEYS,
+  SIGNIN_PRF_SALT,
   MAX_SHARES_PER_USER,
   SHARE_DAYS,
   SHARE_ID_RE,
@@ -667,6 +677,8 @@ api.delete('/auth/totp', sessionOnly, async (c) => {
 // ---------- Passkeys ----------
 // Extra wrapped copies of the data key, one per passkey (WebAuthn PRF). The wrapping key
 // is derived in the browser from the passkey's PRF output; the server never sees it.
+// A passkey added through the server's challenge (phase 3 of docs/LOGIN-PLAN.md) also signs in:
+// the server verified its registration and keeps its public key. Older ones only unlock.
 
 interface PasskeyRow {
   id: string
@@ -674,24 +686,47 @@ interface PasskeyRow {
   salt: string
   wrapped_dek: string
   created_at: number
+  sign_in?: number
 }
 
 const CREDENTIAL_ID_RE = /^[A-Za-z0-9_-]{16,1400}$/
 
 async function listPasskeys(db: D1Database, user: string): Promise<PasskeyRecord[]> {
+  let rows: PasskeyRow[]
   try {
-    const { results } = await db
-      .prepare('SELECT id, name, salt, wrapped_dek, created_at FROM passkeys WHERE user_id = ? ORDER BY created_at')
-      .bind(user)
-      .all<PasskeyRow>()
-    return (results ?? []).map((r) => ({ id: r.id, name: r.name, salt: r.salt, wrappedDek: r.wrapped_dek, createdAt: r.created_at }))
+    try {
+      rows = (
+        await db
+          .prepare('SELECT id, name, salt, wrapped_dek, created_at, public_key IS NOT NULL AS sign_in FROM passkeys WHERE user_id = ? ORDER BY created_at')
+          .bind(user)
+          .all<PasskeyRow>()
+      ).results
+    } catch (e) {
+      if (!isMissingColumn(e) || String(e).includes('no such table')) throw e
+      // Migration 0020 not applied yet: every passkey only unlocks.
+      rows = (await db.prepare('SELECT id, name, salt, wrapped_dek, created_at FROM passkeys WHERE user_id = ? ORDER BY created_at').bind(user).all<PasskeyRow>()).results
+    }
   } catch {
     return [] // migration not applied yet: no passkeys
   }
+  return (rows ?? []).map((r) => ({
+    id: r.id,
+    name: r.name,
+    salt: r.salt,
+    wrappedDek: r.wrapped_dek,
+    createdAt: r.created_at,
+    ...(r.sign_in ? { signIn: true } : {}),
+  }))
 }
 
+/**
+ * Add a passkey's wrapped copy of the data key. With `registration` (what navigator.credentials.create
+ * returned, as JSON, for a challenge from POST /api/auth/passkeys/options), the server verifies it
+ * (challenge, origin, RP ID, user verified) and keeps the public key, so the passkey also signs in;
+ * its PRF salt must then be SIGNIN_PRF_SALT. Without, it only unlocks, as before.
+ */
 api.post('/passkeys', sessionOnly, async (c) => {
-  const body = await c.req.json<Partial<PasskeyRecord>>().catch(() => null)
+  const body = await c.req.json<Partial<PasskeyRecord> & { registration?: unknown }>().catch(() => null)
   const name = typeof body?.name === 'string' ? body.name.trim().slice(0, 64) : ''
   if (
     !body ||
@@ -704,20 +739,71 @@ api.post('/passkeys', sessionOnly, async (c) => {
   ) {
     return c.json({ error: 'bad_request' }, 400)
   }
+  const db = c.env.DB
   const user = c.get('user')
-  const count = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM passkeys WHERE user_id = ?').bind(user).first<{ n: number }>()
+  const count = await db.prepare('SELECT COUNT(*) AS n FROM passkeys WHERE user_id = ?').bind(user).first<{ n: number }>()
   if ((count?.n ?? 0) >= MAX_PASSKEYS) {
     return c.json({ error: 'too_many_passkeys', message: `Remove a passkey first (limit ${MAX_PASSKEYS}).` }, 409)
   }
   const rec: PasskeyRecord = { id: body.id, name, salt: body.salt, wrappedDek: body.wrappedDek, createdAt: Date.now() }
-  const res = await c.env.DB.prepare(
-    `INSERT INTO passkeys (user_id, id, name, salt, wrapped_dek, created_at) VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT(user_id, id) DO NOTHING`,
-  )
-    .bind(user, rec.id, rec.name, rec.salt, rec.wrappedDek, rec.createdAt)
-    .run()
-  if (!res.meta.changes) return c.json({ error: 'conflict' }, 409)
-  return c.json(rec, 201)
+
+  if (body.registration === undefined) {
+    const res = await db
+      .prepare(
+        `INSERT INTO passkeys (user_id, id, name, salt, wrapped_dek, created_at) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id, id) DO NOTHING`,
+      )
+      .bind(user, rec.id, rec.name, rec.salt, rec.wrappedDek, rec.createdAt)
+      .run()
+    if (!res.meta.changes) return c.json({ error: 'conflict' }, 409)
+    return c.json(rec, 201)
+  }
+
+  const rp = relyingParty(c.req.raw, c.env.SHARE_HOST)
+  if (!rp) return c.json({ error: 'not_found' }, 404)
+  if (body.salt !== SIGNIN_PRF_SALT || !body.registration || typeof body.registration !== 'object') return c.json({ error: 'bad_request' }, 400)
+  let info: NonNullable<Awaited<ReturnType<typeof verifyRegistrationResponse>>['registrationInfo']>
+  try {
+    const v = await verifyRegistrationResponse({
+      response: body.registration as RegistrationResponseJSON,
+      expectedChallenge: spendChallenge(db, 'register', user),
+      expectedOrigin: rp.origins,
+      expectedRPID: rp.rpID,
+      requireUserVerification: true,
+    })
+    if (!v.verified || !v.registrationInfo?.userVerified) throw new Error('not verified')
+    info = v.registrationInfo
+  } catch {
+    // The library's reason is not passed on or logged: it can quote what was sent.
+    return c.json({ error: 'invalid_registration' }, 400)
+  }
+  if (info.credential.id !== rec.id) return c.json({ error: 'bad_request' }, 400)
+  try {
+    const res = await db
+      .prepare(
+        `INSERT INTO passkeys (user_id, id, name, salt, wrapped_dek, created_at, public_key, counter, transports, backed_up)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, id) DO NOTHING`,
+      )
+      .bind(
+        user,
+        rec.id,
+        rec.name,
+        rec.salt,
+        rec.wrappedDek,
+        rec.createdAt,
+        b64url(info.credential.publicKey),
+        info.credential.counter,
+        JSON.stringify(info.credential.transports ?? []),
+        info.credentialBackedUp ? 1 : 0,
+      )
+      .run()
+    if (!res.meta.changes) return c.json({ error: 'conflict' }, 409)
+  } catch (e) {
+    // The same credential id on another account (the sign-in index is unique).
+    if (/UNIQUE/i.test(String(e))) return c.json({ error: 'conflict' }, 409)
+    throw e
+  }
+  return c.json<PasskeyRecord>({ ...rec, signIn: true }, 201)
 })
 
 api.delete('/passkeys/:id', sessionOnly, async (c) => {
@@ -725,6 +811,93 @@ api.delete('/passkeys/:id', sessionOnly, async (c) => {
     .bind(c.get('user'), c.req.param('id') ?? '')
     .run()
   return res.meta.changes ? c.body(null, 204) : c.json({ error: 'not_found' }, 404)
+})
+
+// A challenge for adding a passkey that signs in (signed in, either mode: accounts get ready behind Access).
+// Discoverable, user verification required, no attestation; the account's sign-in passkeys are excluded
+// (never the older unlock-only ones, or the authenticator would refuse to make their replacement).
+api.post('/auth/passkeys/options', sessionOnly, async (c) => {
+  const rp = relyingParty(c.req.raw, c.env.SHARE_HOST)
+  if (!rp) return c.json({ error: 'not_found' }, 404)
+  const db = c.env.DB
+  const user = c.get('user')
+  let handle: string | null
+  try {
+    handle = await webauthnUserId(db, user)
+  } catch (e) {
+    if (!isMissingColumn(e)) throw e
+    // Migration 0020 not applied yet: the app adds a passkey that only unlocks, as before.
+    return c.json({ error: 'not_ready' }, 503)
+  }
+  if (!handle) return c.json({ error: 'not_found' }, 404)
+  const { results } = await db
+    .prepare('SELECT id, transports FROM passkeys WHERE user_id = ? AND public_key IS NOT NULL')
+    .bind(user)
+    .all<{ id: string; transports: string | null }>()
+  const options = await generateRegistrationOptions({
+    rpName: 'NoteFlare',
+    rpID: rp.rpID,
+    userName: user,
+    userDisplayName: user,
+    userID: fromB64url(handle),
+    attestationType: 'none',
+    authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+    excludeCredentials: results.map((r) => ({ id: r.id, transports: transportsOf(r.transports) })),
+    supportedAlgorithmIDs: [-7, -257],
+  })
+  await saveChallenge(db, options.challenge, 'register', user)
+  return c.json(options)
+})
+
+// ---------- Built-in sign-in: passkeys (public; see PUBLIC_AUTH_PATH) ----------
+
+// A challenge for signing in with any of this site's passkeys: no address asked, no list of credentials.
+api.post('/auth/passkey/options', async (c) => {
+  const rp = relyingParty(c.req.raw, c.env.SHARE_HOST)
+  if (!rp) return c.json({ error: 'not_found' }, 404)
+  const options = await generateAuthenticationOptions({ rpID: rp.rpID, userVerification: 'required', allowCredentials: [] })
+  await saveChallenge(c.env.DB, options.challenge, 'signin', null)
+  return c.json(options)
+})
+
+// The passkey's answer: found by credential id among passkeys that sign in, its signature checked
+// against the stored public key and a challenge from this server. The PRF output never comes here.
+// Failures are one answer, and not counted per account: there is nothing to guess.
+api.post('/auth/passkey/verify', async (c) => {
+  const body = (await jsonBody(c)) as { id?: unknown; response?: { userHandle?: unknown } } | null
+  const rp = relyingParty(c.req.raw, c.env.SHARE_HOST)
+  if (!rp) return c.json({ error: 'not_found' }, 404)
+  if (!body || typeof body !== 'object' || typeof body.id !== 'string' || !CREDENTIAL_ID_RE.test(body.id)) return c.json({ error: 'bad_request' }, 400)
+  const db = c.env.DB
+  const row = await db
+    .prepare(
+      `SELECT p.user_id, p.public_key, p.counter, p.transports, v.webauthn_user_id FROM passkeys p
+       JOIN vaults v ON v.user_id = p.user_id WHERE p.id = ? AND p.public_key IS NOT NULL`,
+    )
+    .bind(body.id)
+    .first<{ user_id: string; public_key: string; counter: number | null; transports: string | null; webauthn_user_id: string | null }>()
+    .catch(() => null)
+  // The handle the authenticator returns must be this account's.
+  const handle = body.response?.userHandle
+  if (!row || (handle !== undefined && handle !== null && handle !== row.webauthn_user_id)) return invalidCredentials(c)
+  let counter: number
+  try {
+    const v = await verifyAuthenticationResponse({
+      response: body as AuthenticationResponseJSON,
+      expectedChallenge: spendChallenge(db, 'signin', null),
+      expectedOrigin: rp.origins,
+      expectedRPID: rp.rpID,
+      credential: { id: body.id, publicKey: fromB64url(row.public_key), counter: row.counter ?? 0, transports: transportsOf(row.transports) },
+      requireUserVerification: true,
+    })
+    if (!v.verified || !v.authenticationInfo.userVerified) throw new Error('not verified')
+    counter = v.authenticationInfo.newCounter
+  } catch {
+    return invalidCredentials(c)
+  }
+  await db.prepare('UPDATE passkeys SET counter = ? WHERE id = ? AND user_id = ?').bind(counter, body.id, row.user_id).run()
+  if (!(await isAllowed(row.user_id, await accessFor(c), db))) return c.json({ error: 'not_allowed', email: row.user_id }, 403)
+  return signedIn(c, row.user_id, true)
 })
 
 // ---------- Live sync ----------

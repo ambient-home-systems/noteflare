@@ -30,7 +30,7 @@
     "dev:demo": "VITE_DEMO=1 vite",
     "typecheck": "tsc -b && tsc -p packages/client/tsconfig.json --noEmit",
     "test": "vitest run",
-    "test:critical": "vitest run tests/crypto.test.ts tests/recoveryCode.test.ts tests/sync.test.ts tests/merge.test.ts tests/auth.test.ts tests/setup.test.ts tests/tokens.test.ts tests/passkeys.test.ts tests/shares.test.ts tests/backups.test.ts tests/export.test.ts tests/attachments.test.ts tests/sdkUnknownFields.test.ts tests/push.test.ts tests/revisions.test.ts tests/sessions.test.ts tests/authThrottle.test.ts tests/login.test.ts tests/totp.test.ts tests/signInKeys.test.ts",
+    "test:critical": "vitest run tests/crypto.test.ts tests/recoveryCode.test.ts tests/sync.test.ts tests/merge.test.ts tests/auth.test.ts tests/setup.test.ts tests/tokens.test.ts tests/passkeys.test.ts tests/shares.test.ts tests/backups.test.ts tests/export.test.ts tests/attachments.test.ts tests/sdkUnknownFields.test.ts tests/push.test.ts tests/revisions.test.ts tests/sessions.test.ts tests/authThrottle.test.ts tests/login.test.ts tests/totp.test.ts tests/signInKeys.test.ts tests/passkeySignIn.test.ts",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "deploy": "bun run build && wrangler deploy && bun run db:migrate:remote",
@@ -61,6 +61,7 @@
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@fontsource/be-vietnam-pro": "^5.3.0",
+    "@simplewebauthn/server": "14.1.0",
     "@tanstack/highlight": "^1.2.12",
     "@tanstack/markdown": "^1.2.0",
     "class-variance-authority": "^0.7.1",

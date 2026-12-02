@@ -1320,4 +1320,10 @@ export const de: Record<MessageKey, string> = {
   'totp.wrongCode': "Dieser Code passt nicht. Versuch den neuesten.",
   'set.totpBody': "Ein Code von deinem Handy, wenn du dich in einem neuen Browser anmeldest",
   'set.recoveryNoSignIn': "Dein Wiederherstellungscode kann dich noch nicht anmelden, nur entsperren. Erstell einen neuen, dann kann er beides.",
+  'signin.passkey': "Mit Passkey anmelden",
+  'signin.passkeyFailed': "Mit diesem Passkey hat die Anmeldung nicht geklappt. Versuch einen anderen oder nutze E-Mail und Passphrase.",
+  'pk.unlocksOnly': "Nur zum Entsperren",
+  'pk.upgrade': "Für die Anmeldung einrichten",
+  'pk.upgradeNeedsPassphrase': "Gib unten deine Passphrase ein und wähl dann noch einmal „Für die Anmeldung einrichten“. Das erstellt einen neuen Passkey, der anmeldet und entsperrt, und entfernt diesen.",
+  'pk.upgraded': "Passkey für die Anmeldung eingerichtet",
 }

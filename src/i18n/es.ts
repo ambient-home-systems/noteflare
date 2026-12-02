@@ -1320,4 +1320,10 @@ export const es: Record<MessageKey, string> = {
   'totp.wrongCode': "Ese código no coincide. Prueba el más reciente.",
   'set.totpBody': "Un código de tu teléfono al iniciar sesión en un navegador nuevo",
   'set.recoveryNoSignIn': "Tu código de recuperación aún no puede iniciar sesión, solo desbloquear. Crea uno nuevo y podrá hacer ambas cosas.",
+  'signin.passkey': "Iniciar sesión con una llave de acceso",
+  'signin.passkeyFailed': "Esa llave de acceso no inició tu sesión. Prueba otra o usa tu correo y tu frase de contraseña.",
+  'pk.unlocksOnly': "Solo desbloquea",
+  'pk.upgrade': "Configurar para iniciar sesión",
+  'pk.upgradeNeedsPassphrase': "Escribe abajo tu frase de contraseña y vuelve a elegir «Configurar para iniciar sesión». Se crea una llave nueva que inicia sesión y desbloquea, y se quita esta.",
+  'pk.upgraded': "Llave de acceso configurada para iniciar sesión",
 }

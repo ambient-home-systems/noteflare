@@ -1318,6 +1318,12 @@ export const en = {
   'totp.wrongCode': "That code didn't match. Try the newest one.",
   'set.totpBody': "A code from your phone when you sign in on a new browser",
   'set.recoveryNoSignIn': "Your recovery code can't sign you in yet, only unlock. Make a new recovery code and it can do both.",
+  'signin.passkey': "Sign in with a passkey",
+  'signin.passkeyFailed': "That passkey didn't sign you in. Try another, or use your email and passphrase.",
+  'pk.unlocksOnly': "Unlocks only",
+  'pk.upgrade': "Set up for sign-in",
+  'pk.upgradeNeedsPassphrase': "Enter your passphrase below, then choose Set up for sign-in again. It makes a new passkey that signs in and unlocks, and removes this one.",
+  'pk.upgraded': "Passkey set up for sign-in",
 } as const
 
 export type MessageKey = keyof typeof en

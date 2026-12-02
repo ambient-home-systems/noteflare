@@ -1320,4 +1320,10 @@ export const fr: Record<MessageKey, string> = {
   'totp.wrongCode': "Ce code ne correspond pas. Essayez le plus récent.",
   'set.totpBody': "Un code de votre téléphone quand vous vous connectez dans un nouveau navigateur",
   'set.recoveryNoSignIn': "Votre code de récupération ne peut pas encore vous connecter, seulement déverrouiller. Créez-en un nouveau et il fera les deux.",
+  'signin.passkey': "Se connecter avec une clé d’accès",
+  'signin.passkeyFailed': "Cette clé d’accès ne vous a pas connecté. Essayez-en une autre, ou utilisez votre e-mail et votre phrase secrète.",
+  'pk.unlocksOnly': "Déverrouille seulement",
+  'pk.upgrade': "Configurer pour la connexion",
+  'pk.upgradeNeedsPassphrase': "Saisissez votre phrase secrète ci-dessous, puis choisissez à nouveau « Configurer pour la connexion ». Une nouvelle clé d’accès qui connecte et déverrouille est créée, et celle-ci est supprimée.",
+  'pk.upgraded': "Clé d’accès configurée pour la connexion",
 }
