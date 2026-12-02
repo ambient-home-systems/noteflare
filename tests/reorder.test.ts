@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { neighbourId, reorderChanges, reorderPosition } from '../src/lib/reorder'
+import { insertChanges, neighbourId, reorderChanges, reorderPosition } from '../src/lib/reorder'
+import { withPreview } from '../src/lib/dragPreview'
 
 // Displayed order: highest position first.
 const list = [
@@ -81,5 +82,61 @@ describe('reorderChanges', () => {
   })
   it('does nothing for the same note', () => {
     expect(reorderChanges(list, 'a', 'a')).toBeNull()
+  })
+})
+
+describe('insertChanges', () => {
+  const rest = [
+    { id: 'a', position: 40 },
+    { id: 'b', position: 30 },
+    { id: 'c', position: 20 },
+  ]
+  const moved = { id: 'x', position: 5 }
+  const orderAfter = (items: { id: string; position: number }[], changes: { id: string; position: number }[]) => {
+    const next = new Map([...items, moved].map((n) => [n.id, n.position]))
+    for (const c of changes) next.set(c.id, c.position)
+    return [...next].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).map(([id]) => id).join('')
+  }
+  it('puts the note at the index, changing only its own position', () => {
+    for (const [at, order] of [[0, 'xabc'], [1, 'axbc'], [2, 'abxc'], [3, 'abcx']] as const) {
+      const changes = insertChanges(rest, moved, at)
+      expect(changes.map((c) => c.id)).toEqual(['x'])
+      expect(orderAfter(rest, changes)).toBe(order)
+    }
+  })
+  it('keeps its position in an empty section', () => {
+    expect(insertChanges([], moved, 0)).toEqual([{ id: 'x', position: 5 }])
+  })
+  it('numbers the section afresh when no position lies between the neighbours', () => {
+    const tight = [
+      { id: 'a', position: 7 },
+      { id: 'b', position: 7 },
+      { id: 'c', position: 7 },
+    ]
+    const changes = insertChanges(tight, moved, 1)
+    expect(orderAfter(tight, changes)).toBe('axbc')
+    expect(changes.some((c) => c.id === 'x')).toBe(true)
+  })
+  it('clamps an index past the end', () => {
+    expect(orderAfter(rest, insertChanges(rest, moved, 99))).toBe('abcx')
+  })
+})
+
+describe('withPreview', () => {
+  const n = (id: string) => ({ id })
+  const pinned = [n('a'), n('b')]
+  const others = [n('c'), n('d'), n('e')]
+  const ids = (s: { pinned: { id: string }[]; others: { id: string }[] }) => `${s.pinned.map((x) => x.id).join('')}|${s.others.map((x) => x.id).join('')}`
+  it('shows the note at its new place in its own section', () => {
+    expect(ids(withPreview(pinned, others, 'c', { pinned: false, index: 2 }))).toBe('ab|dec')
+    expect(ids(withPreview(pinned, others, 'e', { pinned: false, index: 0 }))).toBe('ab|ecd')
+  })
+  it('shows it in the other section', () => {
+    expect(ids(withPreview(pinned, others, 'd', { pinned: true, index: 1 }))).toBe('adb|ce')
+    expect(ids(withPreview(pinned, others, 'a', { pinned: false, index: 3 }))).toBe('b|cdea')
+  })
+  it('leaves the lists alone for a note that is not there', () => {
+    expect(withPreview(pinned, others, 'zz', { pinned: true, index: 0 })).toEqual({ pinned, others })
+    expect(pinned.length + others.length).toBe(5)
   })
 })

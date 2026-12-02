@@ -1,10 +1,6 @@
 import { useLayoutEffect, useRef, type HTMLAttributes } from 'react'
 import { cn } from '@/lib/utils'
-import { columnCount, place, type Item } from '@/lib/masonry'
-
-/** Columns at least this wide (in rem), this far apart; a label has half the space under it. */
-const MIN_REM = 15
-const GAP_REM = 1
+import { columnCount, GAP_REM, MIN_REM, place, type Item } from '@/lib/masonry'
 
 /**
  * The board: cards in columns, each card in the shortest column so far (src/lib/masonry.ts), placed
@@ -14,7 +10,8 @@ const GAP_REM = 1
  *
  * Cards are laid out again when one changes height (a picture loads, a note is edited), when cards
  * come and go, and when the board's width changes. A child with the class `board-label` stays with
- * the card after it.
+ * the card after it. `data-capped` says the columns are limited to the number of cards, for
+ * src/lib/dragPreview.ts, which works out the same layout with a dragged card somewhere else.
  */
 export function Masonry({ max, className, children, ...rest }: { max?: number } & HTMLAttributes<HTMLDivElement>) {
   const box = useRef<HTMLDivElement>(null)
@@ -26,7 +23,6 @@ export function Masonry({ max, className, children, ...rest }: { max?: number } 
     const el = box.current!
     const sizer = el.firstElementChild as HTMLElement
     const items = () => Array.from(el.children).slice(1) as HTMLElement[]
-    let laid = ''
     const layout = () => {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
       const gap = GAP_REM * rem
@@ -41,14 +37,16 @@ export function Masonry({ max, className, children, ...rest }: { max?: number } 
         return { height: kid.offsetHeight, space: label ? gap / 2 : gap, label }
       })
       const { at, height } = place(list, width, cols, gap)
-      const key = `${width}|${at.map((p) => `${p.left},${p.top}`).join(';')}|${height}`
-      if (key === laid) return
-      laid = key
+      // Each card gets its own place, every time: after a reorder the same places can belong to
+      // other cards (a row of pinned notes swapped round), so "nothing moved" can't be told from
+      // the places alone. Writing only what changed keeps this cheap.
       kids.forEach((kid, i) => {
-        kid.style.left = `${at[i].left}px`
-        kid.style.top = `${at[i].top}px`
+        const left = `${at[i].left}px`
+        const top = `${at[i].top}px`
+        if (kid.style.left !== left) kid.style.left = left
+        if (kid.style.top !== top) kid.style.top = top
       })
-      el.style.height = `${height}px`
+      if (el.style.height !== `${height}px`) el.style.height = `${height}px`
     }
 
     relayout.current = layout
@@ -85,7 +83,7 @@ export function Masonry({ max, className, children, ...rest }: { max?: number } 
   useLayoutEffect(() => relayout.current(), [max])
 
   return (
-    <div ref={box} className={cn('board-columns', className)} {...rest}>
+    <div ref={box} className={cn('board-columns', className)} data-capped={max === undefined ? undefined : ''} {...rest}>
       <div aria-hidden data-board-sizer="" />
       {children}
     </div>

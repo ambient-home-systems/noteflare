@@ -237,6 +237,13 @@
   top: 0;
   height: 0;
 }
+/* While a note is dragged, the cards make room for it: they glide to their new places. */
+#board[data-dragging] .board-columns > :is([data-note], .board-label) {
+  transition:
+    left 180ms var(--ease-out),
+    top 180ms var(--ease-out),
+    opacity 200ms var(--ease-out);
+}
 /* Phones: cards' text a step smaller (14px), so two or three cards fit on a screen. */
 [data-note] .md {
   @variant phone {
