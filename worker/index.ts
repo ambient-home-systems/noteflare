@@ -2,13 +2,13 @@ import { Hono, type Context, type Next } from 'hono'
 import { cors } from 'hono/cors'
 import { adminList, getAccessUser, isAccessMissing, isAdmin, isAllowed, LOCAL_HOSTS, type AccessEnv } from './auth'
 import { addPerson, listPeople, removePerson } from './people'
-import { d1Settings, explicitAuthMode, iosShortcutUrl, isUnset, needsSetup, resolveAccess, resolveAuthMode, type AuthMode } from './setup'
+import { clearSettingsCache, d1Settings, explicitAuthMode, iosShortcutUrl, isUnset, needsSetup, resolveAccess, resolveAuthMode, type AuthMode } from './setup'
 import { clearSessionCache, clearSessionCookie, createSession, endOtherSessions, endSession, endSessionsOfRemoved, hasSessionCookie, purgeSessions, readSessionToken, sessionCookie, verifySession } from './sessions'
 import { clearFailures, purgeThrottle, recordFailure, retryAfterMs, throttleKey } from './authThrottle'
 import { fakeSalt, forgetOtherDevices, keyMatches, normalizeEmail, parseKey, trustDevice, trustedDevice, verifierOf } from './signIn'
 import { confirmTotp, hasTotp, otpauthUri, removeTotp, startTotp, useTotp } from './totp'
 import { b64url, fromB64url, relyingParty, saveChallenge, spendChallenge, transportsOf, webauthnUserId } from './webauthn'
-import { createInvite, ensureSetupCode, inviteFor, latestInvites, replaceSetupCode, setupCodeMatches, spendInvite } from './invites'
+import { createInvite, ensureSetupCode, inviteFor, latestInvites, nameFirstAdmin, replaceSetupCode, setupCodeMatches, spendInvite } from './invites'
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -710,19 +710,30 @@ api.post('/auth/invite/redeem', async (c) => {
 })
 
 // The first administrator, or one locked out: an address named in ALLOWED_EMAILS (not by "@domain")
-// and the setup code from D1. Without a vault yet, the first call says so (the code isn't used up);
-// the second brings the new vault. The code is replaced after each use.
+// and the setup code from D1. While no administrator is named anywhere (a new deployment), the code
+// alone decides: the address given becomes the first administrator, saved in D1. That is no weaker:
+// reading the code takes control of the Cloudflare account, which could name anyone in ALLOWED_EMAILS.
+// Without a vault yet, the first call says so (the code isn't used up); the second brings the new
+// vault. The code is replaced after each use, so only one first administrator can ever be named.
 api.post('/auth/bootstrap', async (c) => {
   const body = (await jsonBody(c)) as { email?: unknown; setupCode?: unknown; vault?: unknown; authKey?: unknown; recoveryAuthKey?: unknown } | null
   const db = c.env.DB
   const email = normalizeEmail(body?.email)
-  const listed = !!email && adminList(await accessFor(c)).includes(email)
+  const admins = adminList(await accessFor(c))
+  const first = admins.length === 0
+  const listed = !!email && (first || admins.includes(email))
   const code = await setupCodeMatches(db, body?.setupCode)
   if (!listed || !code) return invalidCredentials(c)
   const existing = await hasVault(db, email!)
   const fresh = existing ? null : newVaultOf(body)
   if (!existing && !fresh) return c.json({ error: 'vault_required' }, body?.vault === undefined ? 409 : 400)
   if (!(await replaceSetupCode(db, code))) return invalidCredentials(c)
+  if (first) {
+    // The code is spent (one winner); name them unless an administrator was named meanwhile.
+    const named = await nameFirstAdmin(db, email!)
+    clearSettingsCache()
+    if (!named && !adminList(await accessFor(c)).includes(email!)) return invalidCredentials(c)
+  }
   if (fresh) await insertVault(db, email!, fresh.kdf, fresh.record, fresh.authKey, fresh.recoveryAuthKey, Date.now())
   return signedIn(c, email!, true)
 })

@@ -61,7 +61,7 @@ Details: [SECURITY.md](SECURITY.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE
 
 ## Deploy
 
-1. In `wrangler.jsonc`, set `ALLOWED_EMAILS` to your own email (it makes you the administrator), both custom domains under `routes` (the app's and the share host's) with `"workers_dev": false`, and `SHARE_HOST`. In a fork of this repository, also delete the `database_id` line under `d1_databases`: it names this deployment's database, and your first deploy creates your own and writes its id. To keep your address out of a public repository, leave `ALLOWED_EMAILS` out and store it in D1 instead (the comment in `wrangler.jsonc` has the command).
+1. In `wrangler.jsonc`, set both custom domains under `routes` (the app's and the share host's) with `"workers_dev": false`, and `SHARE_HOST`. In a fork of this repository, also delete the `database_id` line under `d1_databases`: it names this deployment's database, and your first deploy creates your own and writes its id. Leave `ALLOWED_EMAILS` unset: the setup screen names you the administrator and keeps your address in D1, out of your repository. (Or set it to your email in `wrangler.jsonc`; then only that address can use the setup code.)
 2. Run `bun install`, then `bunx wrangler login`, then `bun run deploy` (build → deploy the Worker → apply D1 migrations). The first deploy writes the D1 `database_id` into `wrangler.jsonc`; commit it.
 3. Open the app. It shows **Set up NoteFlare**: enter your email and the setup code, which only someone with your Cloudflare account can read:
 
@@ -69,7 +69,7 @@ Details: [SECURITY.md](SECURITY.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE
    bunx wrangler d1 execute noteflare --remote --command "SELECT value FROM settings WHERE key = 'setup_code'"
    ```
 
-   (or open the `noteflare` database in the dashboard under **Storage & databases → D1**, choose **Console** and run the same `SELECT`). Then choose your passphrase and store your recovery code.
+   (or open the `noteflare` database in the dashboard under **Storage & databases → D1**, choose **Console** and run the same `SELECT`). With no administrator named yet, the address you enter becomes the administrator, saved in D1 (`settings`, key `allowed_emails`); the code is replaced once used, so only one person can do this. Then choose your passphrase and store your recovery code.
 4. In **Settings → Security**, add a passkey (one touch signs you in and unlocks) and set up the authenticator app (asked when your passphrase signs in on a new browser).
 5. To let family in, follow [Add a family member](#add-a-family-member).
 

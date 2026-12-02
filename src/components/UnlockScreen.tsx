@@ -129,9 +129,24 @@ function NewPassphraseFields({ pass, setPass, repeat, setRepeat }: { pass: strin
 /** The command that reads the setup code from D1 (the database's name, as in wrangler.jsonc). */
 const SETUP_CODE_COMMAND = `bunx wrangler d1 execute noteflare --remote --command "SELECT value FROM settings WHERE key = 'setup_code'"`
 
+/** A command to copy and run elsewhere, with Copy. */
+function CommandBox({ command }: { command: string }) {
+  const { t } = useI18n()
+  const [copied, setCopied] = useState(false)
+  return (
+    <div className="flex items-start gap-2">
+      <code className="min-w-0 flex-1 rounded-md bg-muted px-3 py-2 font-mono text-xs break-all text-foreground">{command}</code>
+      <Button type="button" variant="outline" size="sm" onClick={() => void navigator.clipboard.writeText(command).then(() => setCopied(true))}>
+        {copied ? t('first.copied') : t('first.copy')}
+      </Button>
+    </div>
+  )
+}
+
 /**
  * Built-in sign-in, an administrator with the setup code: the first one, on a deployment nobody uses
- * yet, or one who has lost every way in. The code is read from the deployment's own D1, which takes
+ * yet (with no administrator named anywhere, the address entered here becomes it), or one who has lost
+ * every way in. The code is read from the deployment's own D1, which takes
  * control of the Cloudflare account: that is the proof. With no vault yet, a passphrase follows.
  */
 function SetupCodeFlow() {
@@ -145,15 +160,6 @@ function SetupCodeFlow() {
   const [recovery, setRecovery] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
-
-  if (noAdmins)
-    return (
-      <Frame>
-        <Heading>{t('first.title')}</Heading>
-        <p className="mt-3 text-muted-foreground">{t('first.noAdmins')}</p>
-      </Frame>
-    )
 
   if (recovery)
     return (
@@ -189,24 +195,14 @@ function SetupCodeFlow() {
   return (
     <Frame>
       <Heading>{firstRun ? t('first.title') : t('first.lockedOutTitle')}</Heading>
-      <p className="mt-3 text-muted-foreground">{step === 'passphrase' ? t('first.passphraseBody') : firstRun ? t('first.body') : t('first.lockedOutBody')}</p>
+      <p className="mt-3 text-muted-foreground">{step === 'passphrase' ? t('first.passphraseBody') : noAdmins ? t('first.noAdminsBody') : firstRun ? t('first.body') : t('first.lockedOutBody')}</p>
       <form onSubmit={submit} className="mt-8 grid gap-5">
         {step === 'code' ? (
           <>
-            <Field label={t('first.email')} hint={t('first.emailHint')} type="email" inputMode="email" autoComplete="username" autoFocus spellCheck={false} value={address} onChange={(e) => setAddress(e.target.value)} />
+            <Field label={t('first.email')} hint={noAdmins ? t('first.noAdminsEmailHint') : t('first.emailHint')} type="email" inputMode="email" autoComplete="username" autoFocus spellCheck={false} value={address} onChange={(e) => setAddress(e.target.value)} />
             <div className="grid gap-2 text-sm text-muted-foreground">
               <p>{t('first.howToRead')}</p>
-              <div className="flex items-start gap-2">
-                <code className="min-w-0 flex-1 rounded-md bg-muted px-3 py-2 font-mono text-xs break-all text-foreground">{SETUP_CODE_COMMAND}</code>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void navigator.clipboard.writeText(SETUP_CODE_COMMAND).then(() => setCopied(true))}
-                >
-                  {copied ? t('first.copied') : t('first.copy')}
-                </Button>
-              </div>
+              <CommandBox command={SETUP_CODE_COMMAND} />
               <p>{t('first.orConsole')}</p>
             </div>
             <Field label={t('first.code')} autoComplete="off" spellCheck={false} className="h-12 bg-surface font-mono text-base" value={code} onChange={(e) => setCode(e.target.value)} />

@@ -113,3 +113,12 @@ export async function replaceSetupCode(db: D1Database, used: string): Promise<bo
   const res = await db.prepare('UPDATE settings SET value = ? WHERE key = ? AND value = ?').bind(newCode(), SETUP_CODE_KEY, used).run()
   return res.meta.changes === 1
 }
+
+/**
+ * The first administrator, named with the setup code when no administrator is named anywhere: their
+ * address is saved as `allowed_emails` in D1. Only if none is saved meanwhile; true when it was.
+ */
+export async function nameFirstAdmin(db: D1Database, email: string): Promise<boolean> {
+  const res = await db.prepare("INSERT INTO settings (key, value) VALUES ('allowed_emails', ?) ON CONFLICT (key) DO NOTHING").bind(email).run()
+  return res.meta.changes === 1
+}
