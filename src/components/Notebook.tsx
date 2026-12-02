@@ -20,6 +20,7 @@ import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { PHONE_QUERY, TABBAR_QUERY } from '@/lib/phone'
 import { TabBar } from './TabBar'
 import { isStandalone, setInstallHelpOpen, useInstallHelpOpen, useInstallPrompt } from '@/lib/pwa'
+import { ResizableSidebar } from './ResizableSidebar'
 import { cardName, ListHeader, NOTE_DRAG_TYPE, NoteCard, type ReorderHandlers } from './NoteCard'
 import { Masonry } from './Masonry'
 import { cardProps, MAX_REVEAL, stableHandlers, type BoardState, type CardHandlers } from '@/lib/cardProps'
@@ -2471,14 +2472,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       </header>
 
       <div className="mx-auto flex max-w-[120rem] gap-8 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] desk:pr-[max(1.5rem,env(safe-area-inset-right))] desk:pl-[max(1.5rem,env(safe-area-inset-left))]">
-      {sidebar && wide && (
-        <aside
-          className="sticky hidden w-56 shrink-0 self-start overflow-y-auto overscroll-contain pt-6 pb-8 lg:block"
-          style={{ top: headerHeight, maxHeight: `calc(100dvh - ${headerHeight}px)` }}
-        >
-          {sidebarContent(true)}
-        </aside>
-      )}
+      {sidebar && wide && <ResizableSidebar top={headerHeight}>{sidebarContent(true)}</ResizableSidebar>}
       <NavDrawer open={drawerOpen} onOpenChange={setDrawerOpen}>
         {sidebarContent(false)}
       </NavDrawer>
