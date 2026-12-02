@@ -73,22 +73,14 @@
 			]
 		}
 	],
-	// Per-IP limits against guessing: requests with an API token (60 a minute) and the
-	// first-run setup (10 a minute). Free; remove a block to turn that limit off.
+	// Per-IP limits against guessing: requests with an API token (60 a minute) and the sign-in
+	// routes anyone can call (20 a minute, AUTH_LIMITER below). Free; remove a block to turn that limit off.
 	"ratelimits": [
 		{
 			"name": "TOKEN_LIMITER",
 			"namespace_id": "1001",
 			"simple": {
 				"limit": 60,
-				"period": 60
-			}
-		},
-		{
-			"name": "SETUP_LIMITER",
-			"namespace_id": "1002",
-			"simple": {
-				"limit": 10,
 				"period": 60
 			}
 		},

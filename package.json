@@ -14,7 +14,8 @@
     "end-to-end-encryption",
     "cloudflare-workers",
     "cloudflare-d1",
-    "cloudflare-access",
+    "passkeys",
+    "webauthn",
     "react",
     "shadcn",
     "markdown",
@@ -45,16 +46,16 @@
         "description": "D1 database that stores encrypted notes. Created automatically."
       },
       "ACCESS_TEAM_DOMAIN": {
-        "description": "Keep todo. On first open, NoteFlare sets up the Cloudflare Access login for you. Only for a manual setup: your Zero Trust team domain, e.g. https://myteam.cloudflareaccess.com."
+        "description": "Keep todo: NoteFlare signs people in itself (passkeys, passphrase). Only to use Cloudflare Access instead: your Zero Trust team domain, e.g. https://myteam.cloudflareaccess.com."
       },
       "ALLOWED_EMAILS": {
-        "description": "Your email address: the administrators (emails or @domain, comma-separated). They may always use NoteFlare and can let others in from Settings → People; the first-run setup also allows them in the Cloudflare login."
+        "description": "Your email address: the administrators (emails or @domain, comma-separated). On first open, an administrator sets up NoteFlare with the setup code from its database, then lets others in from Settings → People with a link each."
       },
       "UPDATE_CHECK_REPO": {
         "description": "Public GitHub repository checked for new releases (owner/repo). Unset or off: the check is off."
       },
       "ACCESS_AUD": {
-        "description": "Keep todo. NoteFlare fills it in during its first-run setup. Only for a manual setup: the AUD tag of your Access application."
+        "description": "Keep todo: NoteFlare signs people in itself. Only to use Cloudflare Access instead: the AUD tag of your Access application."
       }
     }
   },

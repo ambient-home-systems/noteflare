@@ -68,7 +68,6 @@ type Status =
   | 'unauthorized'
   | 'not-allowed'
   | 'access-missing'
-  | 'access-setup'
   | 'error'
   | 'offline-empty'
   | 'setup'
@@ -297,7 +296,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
             return setStatus('not-allowed')
           }
           if (e.status !== 401) return setStatus('error')
-          const { reason, setup, login: mode } = (e.body as { reason?: string; setup?: boolean; login?: string } | null) ?? {}
+          const { reason, login: mode } = (e.body as { reason?: string; login?: string } | null) ?? {}
           // Built-in sign-in: the address this browser used last, ready for the passphrase.
           if (mode === 'builtin') {
             setLoginMode('builtin')
@@ -313,7 +312,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
             return setStatus('signed-out')
           }
           if (reason !== 'access_not_set_up') return setStatus('unauthorized')
-          return setStatus(setup ? 'access-setup' : 'access-missing')
+          // AUTH_MODE "access" with no Access application yet: point to the guide.
+          return setStatus('access-missing')
         }
         // No connection: unlock from the wrapped keys kept on this device.
         const vault = await localStore.getVault()

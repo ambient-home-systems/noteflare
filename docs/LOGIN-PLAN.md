@@ -1,6 +1,6 @@
 # Built-in sign-in: implementation plan
 
-Status: **planned, nothing built** (written 2026-12-01 against version 0.10.0).
+Status: **built**, in five pull requests (phases 1–4: ambient-home-systems/noteflare#56, #57, #58 and #59; phase 5 the one after). Written 2026-12-01 against version 0.10.0. Where the build departs from this brief, the pull request of that phase says so and why; the notable ones: unset `AUTH_MODE` also counts local development (`DEV_USER_EMAIL` on localhost) as Access, adding a passkey that signs in needs the passphrase's sign-in key, and the setup code is for addresses written out in `ALLOWED_EMAILS` (not a `@domain` match).
 
 This is a brief for whoever implements it. It says what to build, the decisions already taken and why, and where the existing code is. It does not repeat what the code says: read the files it points to.
 

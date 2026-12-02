@@ -34,17 +34,6 @@ const tokenCall = (e: never, ip = '203.0.113.7') =>
     e,
     ctx,
   )
-const setupCall = (e: never) =>
-  worker.fetch(
-    new Request('https://notes.example.com/api/setup', {
-      method: 'POST',
-      body: '{}',
-      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.7' },
-    }) as never,
-    e,
-    ctx,
-  )
-
 describe('rate limits', () => {
   it('answers 429 with Retry-After once a client is over the token limit, per IP', async () => {
     const l = limiter(2)
@@ -58,17 +47,11 @@ describe('rate limits', () => {
     expect((await tokenCall(e, '198.51.100.1')).status).toBe(401)
   })
 
-  it('limits the first-run setup', async () => {
-    const e = env({ SETUP_LIMITER: limiter(1) })
-    expect((await setupCall(e)).status).toBe(400)
-    expect((await setupCall(e)).status).toBe(429)
-  })
 
   it('passes everything through without the bindings, or when a binding fails', async () => {
     const broken = { limit: async () => { throw new Error('down') } }
-    for (const e of [env(), env({ TOKEN_LIMITER: broken, SETUP_LIMITER: broken })]) {
+    for (const e of [env(), env({ TOKEN_LIMITER: broken })]) {
       for (let i = 0; i < 5; i++) expect((await tokenCall(e)).status).toBe(401)
-      expect((await setupCall(e)).status).toBe(400)
     }
   })
 })

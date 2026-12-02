@@ -7,7 +7,7 @@ can be written in any language.
 
 - [How access works](#how-access-works)
 - [Quick start](#quick-start) — [SDK](#typescript-sdk) · [CLI](#cli) · [curl](#curl)
-- [Set up Cloudflare Access for API clients](#set-up-cloudflare-access-for-api-clients)
+- [Deployments behind Cloudflare Access](#deployments-behind-cloudflare-access)
 - [Endpoints](#endpoints)
 - [Syncing](#syncing)
 - [Encryption format](#encryption-format) (for clients in other languages)
@@ -161,7 +161,11 @@ Anything beyond `/me` returns ciphertext; use the SDK or the [encryption format]
 
 The full machine-readable description is served at **`/api/v1/openapi.json`** (OpenAPI 3.1, no token needed).
 
-## Set up Cloudflare Access for API clients
+## Deployments behind Cloudflare Access
+
+A deployment with built-in sign-in (the default) needs nothing here: `/api/v1`
+takes the token alone. This section is for a deployment that keeps Cloudflare
+Access as its sign-in (`AUTH_MODE` `"access"`).
 
 Cloudflare Access protects the whole NoteFlare domain with a browser login,
 which a CLI or an app can't complete. Pick one of these for the `/api/v1` path.
@@ -223,7 +227,7 @@ Identity keys and shared notebooks (`/api/keys/…`, `/api/spaces/…`) are web-
 Settings → People (`GET /api/people`, `POST /api/people { email }`, `DELETE /api/people/{email}`) is web-app only and for administrators: tokens and everyone else get `403`. A token whose owner is no longer allowed (removed from People or from `ALLOWED_EMAILS`) gets `401 invalid_token`.
 Reminder notifications are web-app only too (tokens get `403`; see `worker/push.ts`). `GET /api/push/key` → `{ publicKey }` (the VAPID key, `null` when push is off); `POST /api/push/subscribe` with a `PushSubscription` as JSON (an https endpoint at a browser vendor's push service); `DELETE /api/push/subscribe` `{ endpoint }`; `GET /api/reminders` → `{ reminders: [{ token, fireAt }] }` (yours not yet sent); `PUT /api/reminders/{token}` `{ fireAt }` (token: 22 base64url characters; `fireAt` in ms, from a day ago to 5 years ahead; `409` when the token is someone else's; a new time sends it again); `DELETE /api/reminders/{token}`. A note's payload carries the token as `reminderToken`, set with `reminder` and removed with it.
 
-Shared links are managed by the web app only (`/api/shares`, `/api/file-shares`, `/api/share-events`; Access session; tokens get `403`). Their public side is on the share host and needs no auth:
+Shared links are managed by the web app only (`/api/shares`, `/api/file-shares`, `/api/share-events`; a web session; tokens get `403`). Their public side is on the share host and needs no auth:
 
 - `GET /api/share/{id}` returns only `{ ciphertext, iv, expiresAt, kdf? }` for a note link (`kdf` for a password link: the page makes the key from the password with it). It answers `410` with `{ error: "expired", expiresAt }` for a link past its date (kept 30 days for that, then purged), and `404` when it is revoked or unknown, or its note is in the trash or gone.
 - `GET /api/share/{id}/files/{fileId}` returns one picture of a note link, still encrypted (the stored file, with its encrypted header in `X-File-Header`); only a file the link lists, and only while the link works. The file key is inside the link's snapshot.
@@ -410,5 +414,6 @@ Errors look like `{ "error": "code", "message": "…" }`.
   them. Keep write tokens for tools you trust, set an expiry, and revoke tokens you
   no longer use (the list shows when each was last used).
 - Tokens are 256-bit random strings; only their SHA-256 hash is stored.
-- `/api/v1` never accepts the browser's Access cookie, only tokens, so opening it
-  to any origin doesn't expose the web session to cross-site requests.
+- `/api/v1` never accepts the browser's cookies (NoteFlare's session, or Access's),
+  only tokens, so opening it to any origin doesn't expose the web session to
+  cross-site requests. Signing in (`/api/auth/*`) is never served under `/api/v1`.

@@ -226,18 +226,7 @@ function putWithProgress(path: string, data: Uint8Array<ArrayBuffer>, { onProgre
   })
 }
 
-/** First-run setup of the Cloudflare Access login (no sign-in yet). */
-export interface SetupInfo {
-  needed: boolean
-  host?: string
-  emails?: string
-  tokenUrl?: string
-}
-
 export const api = {
-  setupInfo: () => req<SetupInfo>('/setup'),
-  setup: (token: string, emails: string) =>
-    req<{ ok: true; teamDomain: string }>('/setup', { method: 'POST', body: JSON.stringify({ token, emails }) }),
   me: () => req<AppMe>('/me'),
   listPeople: () => req<PeopleList>('/people'),
   addPerson: (email: string) => req<PeopleList['people'][number] & { invite?: NewLink }>('/people', { method: 'POST', body: JSON.stringify({ email }) }),

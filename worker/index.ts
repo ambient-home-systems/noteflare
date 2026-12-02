@@ -2,7 +2,7 @@ import { Hono, type Context, type Next } from 'hono'
 import { cors } from 'hono/cors'
 import { adminList, getAccessUser, isAccessMissing, isAdmin, isAllowed, LOCAL_HOSTS, type AccessEnv } from './auth'
 import { addPerson, listPeople, removePerson } from './people'
-import { d1Settings, iosShortcutUrl, isUnset, needsSetup, resolveAccess, resolveAuthMode, runSetup, SetupError, TOKEN_URL } from './setup'
+import { d1Settings, explicitAuthMode, iosShortcutUrl, isUnset, needsSetup, resolveAccess, resolveAuthMode, type AuthMode } from './setup'
 import { clearSessionCache, clearSessionCookie, createSession, endOtherSessions, endSession, endSessionsOfRemoved, hasSessionCookie, purgeSessions, readSessionToken, sessionCookie, verifySession } from './sessions'
 import { clearFailures, purgeThrottle, recordFailure, retryAfterMs, throttleKey } from './authThrottle'
 import { fakeSalt, forgetOtherDevices, keyMatches, normalizeEmail, parseKey, trustDevice, trustedDevice, verifierOf } from './signIn'
@@ -89,7 +89,6 @@ interface Env extends AccessEnv, UpdateEnv, push.PushEnv {
   ROOMS?: DurableObjectNamespace
   /** Optional per-IP limits (wrangler.jsonc `ratelimits`). Without them nothing is limited. */
   TOKEN_LIMITER?: RateLimiter
-  SETUP_LIMITER?: RateLimiter
   /** Per-IP limit on the sign-in routes a stranger can call (built-in sign-in). */
   AUTH_LIMITER?: RateLimiter
   /** Per-IP limit on fetching pages for bookmark previews. */
@@ -122,6 +121,8 @@ type Vars = {
   access: AccessEnv
   /** Built-in sign-in: the id of the session row this request came with. Unset in Access mode. */
   sessionId?: string
+  /** How this request is signed in: resolved once (modeFor), the same answer everywhere after. */
+  mode?: AuthMode
 }
 type Ctx = Context<{ Bindings: Env; Variables: Vars }>
 
@@ -158,7 +159,7 @@ const PUBLIC_AUTH_PATH = /^\/api\/auth\/(?:prelogin|login|recover|passkey\/(?:op
 api.use('*', async (c, next) => {
   // Sign-in is for the web app only: never under /api/v1, where a token would reach it.
   if (isV1(c) && c.req.path.startsWith('/api/v1/auth/')) return c.json({ error: 'not_found' }, 404)
-  const mode = resolveAuthMode(c.env)
+  const mode = await modeFor(c)
   if (mode === 'builtin' && !isV1(c)) {
     // With NoteFlare's own cookie, a change must come from NoteFlare's own pages (on top of the
     // SameSite=Strict cookie and the JSON rule below).
@@ -216,10 +217,10 @@ api.use('*', async (c, next) => {
   } else {
     const user = await getAccessUser(c.req.raw, access)
     if (!user) {
-      // Tell a first-time deployer apart from an expired session (see isAccessMissing);
-      // `setup` sends a new deployment to the in-app setup instead of a guide.
+      // Tell a deployment that chose Access without setting it up apart from an expired session
+      // (see isAccessMissing): the app then points to the Access guide.
       const reason = isAccessMissing(c.req.raw, access)
-        ? { reason: 'access_not_set_up', setup: canSetUp(c, access) }
+        ? { reason: 'access_not_set_up' }
         : {}
       return c.json({ error: 'unauthorized', ...reason }, 401)
     }
@@ -260,9 +261,14 @@ const hasVaults = new WeakSet<object>()
 /** True while this deployment has no vault at all: the built-in sign-in shows its first-run screen. */
 async function isFirstRun(db: D1Database): Promise<boolean> {
   if (hasVaults.has(db)) return false
-  const row = await db.prepare('SELECT 1 FROM vaults LIMIT 1').first()
-  if (row) hasVaults.add(db)
-  return !row
+  // Best effort: a failed lookup must not turn "sign in" into a server error; it reads as "not first run".
+  try {
+    const row = await db.prepare('SELECT 1 FROM vaults LIMIT 1').first()
+    if (row) hasVaults.add(db)
+    return !row
+  } catch {
+    return false
+  }
 }
 
 function unauthorized(c: Ctx, error: string, message: string) {
@@ -306,7 +312,7 @@ api.get('/me', async (c) => {
   if (c.get('via') !== 'session') return c.json(me)
   // The web app only: whether Settings → People is yours to manage, and whether anyone manages it.
   const access = c.get('access')
-  const builtin = resolveAuthMode(c.env) === 'builtin' ? { login: 'builtin' as const } : {}
+  const builtin = c.get('mode') === 'builtin' ? { login: 'builtin' as const } : {}
   return c.json({ ...me, admin: isAdmin(c.get('user'), access), peopleManaged: adminList(access).length > 0, ...builtin })
 })
 
@@ -1535,7 +1541,7 @@ api.get('/keys/:email', sessionOnly, async (c) => {
 
 // ---------- Settings → People (administrators only; the web app only) ----------
 
-const builtinMode = (c: Ctx) => resolveAuthMode(c.env) === 'builtin'
+const builtinMode = (c: Ctx) => c.get('mode') === 'builtin'
 
 api.get('/people', sessionOnly, async (c) => {
   const r = await listPeople(c.env.DB, c.get('access'), c.get('user'))
@@ -1585,7 +1591,7 @@ api.delete('/people/:email', sessionOnly, async (c) => {
 // /api/signout does. Access mode has no sessions: signing out there is Access's own logout.
 api.post('/auth/signout', sessionOnly, async (c) => {
   const id = c.get('sessionId')
-  if (resolveAuthMode(c.env) !== 'builtin' || !id) return c.json({ error: 'not_found' }, 404)
+  if (!builtinMode(c) || !id) return c.json({ error: 'not_found' }, 404)
   await endSession(c.env.DB, id)
   return c.body(null, 204, { 'Set-Cookie': clearSessionCookie(c.req.raw), 'Clear-Site-Data': '"cache"', 'Cache-Control': 'no-store' })
 })
@@ -2056,14 +2062,13 @@ app.get('/api/v1/openapi.json', (c) => c.json(openApiSpec(new URL(c.req.url).ori
 // No version here: with a Bypass policy this is public, and a version helps target old deployments.
 app.get('/api/v1/health', (c) => c.json({ ok: true, api: 'v1' }))
 
-// ---------- In-app setup of Cloudflare Access (see worker/setup.ts) ----------
-// Public until it is done; it only accepts an API token from the account this deployment runs in.
+// ---------- Which way people sign in ----------
 
 /**
- * Access settings in effect: from wrangler.jsonc, or from D1 after the in-app setup.
+ * Access settings in effect: from wrangler.jsonc, or values the old in-app Access setup saved in D1.
  * Local development (DEV_USER_EMAIL on localhost, Access unset) skips the D1 lookup.
  */
-async function accessFor(c: Ctx): Promise<AccessEnv> {
+async function accessSettings(c: Ctx): Promise<AccessEnv> {
   const local = LOCAL_HOSTS.has(new URL(c.req.url).hostname)
   if (local && c.env.DEV_USER_EMAIL && (isUnset(c.env.ACCESS_TEAM_DOMAIN) || isUnset(c.env.ACCESS_AUD))) {
     return { ...c.env, ACCESS_TEAM_DOMAIN: '', ACCESS_AUD: '', ALLOWED_EMAILS: isUnset(c.env.ALLOWED_EMAILS) ? '' : c.env.ALLOWED_EMAILS }
@@ -2071,39 +2076,32 @@ async function accessFor(c: Ctx): Promise<AccessEnv> {
   return resolveAccess(c.env, d1Settings(c.env.DB))
 }
 
-function canSetUp(c: Ctx, access: AccessEnv) {
-  // Built-in sign-in needs no Access application, so the Access setup never runs then.
-  return resolveAuthMode(c.env) === 'access' && needsSetup(access) && !LOCAL_HOSTS.has(new URL(c.req.url).hostname)
+/**
+ * The sign-in mode for this request (resolveAuthMode in worker/setup.ts), resolved once. Access
+ * "resolves" when its two variables are set, when values the old in-app setup saved in D1 exist,
+ * or in local development (DEV_USER_EMAIL on localhost). Only the last case needs D1, and only
+ * when AUTH_MODE is unset and the variables are too.
+ */
+async function modeFor(c: Ctx): Promise<AuthMode> {
+  const known = c.get('mode')
+  if (known) return known
+  const env = c.env
+  let mode = explicitAuthMode(env.AUTH_MODE)
+  if (!mode) {
+    // Unset, or a value that names no mode (a typo): follow the deployment.
+    let resolves = !isUnset(env.ACCESS_TEAM_DOMAIN) && !isUnset(env.ACCESS_AUD)
+    if (!resolves && env.DEV_USER_EMAIL && LOCAL_HOSTS.has(new URL(c.req.url).hostname)) resolves = true
+    if (!resolves) resolves = !needsSetup(await accessSettings(c))
+    mode = resolveAuthMode(env, resolves)
+  }
+  c.set('mode', mode)
+  return mode
 }
 
-app.get('/api/setup', async (c) => {
-  c.header('Cache-Control', 'no-store')
-  const access = await accessFor(c)
-  if (!canSetUp(c, access)) return c.json({ needed: false })
-  return c.json({ needed: true, host: new URL(c.req.url).hostname, emails: access.ALLOWED_EMAILS ?? '', tokenUrl: TOKEN_URL })
-})
-
-app.post('/api/setup', async (c) => {
-  c.header('Cache-Control', 'no-store')
-  if (await isRateLimited(c.env.SETUP_LIMITER, c.req.raw)) return tooMany(c)
-  if (!c.req.header('Content-Type')?.toLowerCase().startsWith('application/json')) {
-    return c.json({ error: 'unsupported_media_type' }, 415)
-  }
-  if (!canSetUp(c, await accessFor(c))) {
-    return c.json({ error: 'already_set_up', message: 'The login is already set up. Reload the page to sign in.' }, 409)
-  }
-  const body = await c.req.json<{ token?: unknown; emails?: unknown }>().catch(() => null)
-  if (typeof body?.token !== 'string' || typeof body?.emails !== 'string') {
-    return c.json({ error: 'bad_request', message: 'Send token and emails.' }, 400)
-  }
-  try {
-    const teamDomain = await runSetup(d1Settings(c.env.DB), new URL(c.req.url).hostname, body.token, body.emails)
-    return c.json({ ok: true, teamDomain })
-  } catch (e) {
-    if (e instanceof SetupError) return c.json({ error: e.code, message: e.message, detail: e.detail }, 400)
-    throw e
-  }
-})
+/** Access settings and the mode in effect, together: isAllowed and the rest read the mode from here. */
+async function accessFor(c: Ctx): Promise<AccessEnv> {
+  return { ...(await accessSettings(c)), AUTH_MODE: await modeFor(c) }
+}
 
 // Signing out: the app calls this before leaving, so the browser empties its HTTP cache for this
 // origin. Behind Access like the rest of /api; it changes nothing on the server.

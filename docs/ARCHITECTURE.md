@@ -11,14 +11,14 @@ flowchart LR
     SW[Service worker] -.caches app shell.-> UI
   end
   subgraph Cloudflare
-    Access[Cloudflare Access] --> Worker[Worker · Hono]
+    Worker[Worker · Hono]
     Worker --> D1[(D1 SQLite)]
     Worker -- "id + version" --> Live[LiveSync<br/>Durable Object]
     Cron[Cron trigger] --> Worker
   end
-  Sync -- "/api (Access session)" --> Access
+  Sync -- "/api (session cookie)" --> Worker
   Sync <-. "WebSocket /api/live" .-> Live
-  CLI[CLI / SDK / other apps] -- "/api/v1 (Bearer token)" --> Access
+  CLI[CLI / SDK / other apps] -- "/api/v1 (Bearer token)" --> Worker
 ```
 
 ## Repository map
@@ -26,9 +26,15 @@ flowchart LR
 | Path | What it is |
 | --- | --- |
 | `worker/index.ts` | The Worker: API routes, auth middleware, static assets, daily trash purge |
-| `worker/auth.ts` | Verifies the Cloudflare Access JWT (signature, issuer, audience): who it is. `isAllowed` decides whether they may use NoteFlare |
+| `worker/auth.ts` | `isAllowed`: whether someone may use NoteFlare. In Access mode, verifies the Cloudflare Access JWT (signature, issuer, audience) |
+| `worker/sessions.ts` | Built-in sign-in's sessions: hashed tokens in an `HttpOnly` cookie, 30 days idle, 180 at most |
+| `worker/signIn.ts` | Sign-in keys and their verifiers, the fake salt for unknown addresses, trusted browsers |
+| `worker/totp.ts` | Authenticator-app codes (RFC 6238) |
+| `worker/webauthn.ts` | What passkey sign-in expects (RP ID, origins, single-use challenges); `@simplewebauthn/server` checks the answers |
+| `worker/invites.ts` | Invites, sign-in links and the setup code |
+| `worker/authThrottle.ts` | Failed sign-in attempts counted per account or trusted browser |
 | `worker/people.ts` | Settings → People: the administrators (`ALLOWED_EMAILS`) and the people they let in (`/api/people`, administrators only) |
-| `worker/setup.ts` | First-run setup: creates the Access login with the owner's API token and keeps its settings in D1 |
+| `worker/setup.ts` | Which way people sign in (`AUTH_MODE` and its default), the Access values, settings kept in D1 |
 | `worker/tokens.ts` | Personal access tokens: generate, hash, verify |
 | `worker/openapi.ts` | OpenAPI 3.1 description served at `/api/v1/openapi.json` |
 | `worker/live.ts`, `worker/liveObject.ts` | Live sync: `notifyLive` builds the message, `LiveSync` is the Durable Object that holds a user's WebSockets |
@@ -79,15 +85,16 @@ flowchart LR
 | `src/sw/sw.js` | Service worker; the Vite plugin in `vite.config.ts` fills in its precache list |
 | `src/components/` | UI, built on shadcn/ui and Tailwind |
 | `src/i18n/` | English (source of truth), Vietnamese, Spanish, French, German and Portuguese (Brazil) messages |
-| `tests/` | Vitest suites for crypto, auth, sync, merge, import and tokens |
+| `tests/` | Vitest suites for crypto, auth and sign-in, sync, merge, import and tokens |
 
 ## Data model
 
-D1 holds the data in these tables (plus `settings` for the app's own setup).
+D1 holds the data in these tables (plus `settings`: the setup code, the secret behind fake salts, and Access values an older in-app setup saved).
 
 - **`vaults`**, one row per user: Argon2id salt and parameters, the data key wrapped by the passphrase key, and the data key wrapped by the recovery key.
 - **`notes`**, keyed by user and note id: `ciphertext` and `iv`, plus the plaintext fields the server needs to sort and filter (`pinned`, `archived`, `trashed_at`, `position`), a `version` counter and timestamps.
-- **`passkeys`**: per user, the credential id, a name, the PRF salt and one more wrapped copy of the data key.
+- **`passkeys`**: per user, the credential id, a name, the PRF salt and one more wrapped copy of the data key; for a passkey that signs in, also its public key, counter, transports and backup flag.
+- **Sign-in** (migration `0020`): the verifiers on `vaults` (SHA-256 of the sign-in keys) and its WebAuthn user handle; `sessions`, `trusted_devices`, `auth_challenges`, `auth_throttle`, `totp` and `invites`.
 - **`shares`**: read-only links to one note. Per link: a random id, the note id, the snapshot's `ciphertext` and `iv`, an expiry and a timestamp. The snapshot is `{ title, body }` encrypted with AES-GCM under a fresh random 128-bit key per link (additional data `share:<id>`); the key exists only in the link's `#fragment`. A link is `/s/<11-character id>#<22-character key>`; links made before v0.9 (22-character id, 256-bit key in 43 characters) keep working.
 - **`api_tokens`**: token name, scope, prefix, SHA-256 hash, expiry and last use. The token itself is never stored.
 - **`file_shares`**: public links to one file: the file key wrapped under the link key, the owner's copy of the link key (under the data key), an optional encrypted message, the password's PBKDF2 salt and rounds, expiry, download limit, and counts. **`file_share_tickets`** holds downloads in progress (6 hours each). **`share_events`** logs each view and download of a note or file link with its country and browser family; no IP address.
@@ -127,21 +134,26 @@ A passkey adds one more wrap (`src/lib/passkeys.ts`): after the passphrase unloc
 
 The same API is mounted twice:
 
-- **`/api`** is for the web app. The caller must have a Cloudflare Access session. It can do everything, including changing the vault and managing tokens.
+- **`/api`** is for the web app. The caller must be signed in (below). It can do everything, including changing the vault and managing tokens.
 - **`/api/v1`** is for everything else. It accepts only `Authorization: Bearer nf_…` tokens, never cookies, and allows any origin (CORS `*`). Tokens can't change the vault or manage tokens.
 
-Who someone is and whether they may come in are two steps. `getAccessUser` verifies the Access JWT (or, in local development, `DEV_USER_EMAIL`) and returns the email. `isAllowed` then checks it, for sessions, tokens and dev mode alike: the administrators (`ALLOWED_EMAILS`, or the emails the in-app setup saved) are always allowed, and so are the people they added in Settings → People (`allowed_people`, read through a per-isolate cache of 30 seconds that a write in the same isolate clears). With neither, everyone Access lets in may use NoteFlare. A session that isn't allowed gets `403 { error: 'not_allowed', email }` with only its own address, and the app shows "This NoteFlare is private"; a token gets `401 invalid_token`. `GET/POST /api/people` and `DELETE /api/people/:email` are for administrators only (session only; others get `403`), and can't add or remove an administrator. Removing someone stops their sign-in and tokens; their data stays.
+How someone is signed in depends on `AUTH_MODE` (resolved once per request in `modeFor`):
+
+- **`builtin`** (the default when Access isn't set up): NoteFlare's own session cookie, made by signing in with a passkey (`/api/auth/passkey/*`, verified with `@simplewebauthn/server`), the passphrase (`/api/auth/prelogin` and `/login`: the browser sends a key derived from it, never the passphrase; a browser the account hasn't used also needs an authenticator code), the recovery code (`/api/auth/recover`), a link from an administrator (`/api/auth/invite/*`), or the setup code (`/api/auth/bootstrap`). These public routes pass a per-IP limit first and answer `404` in Access mode. Every `/api` request other than `GET` must come from the app's own origin. The full design is in [LOGIN-PLAN.md](LOGIN-PLAN.md).
+- **`access`** (the default when its two variables are set, or values an older in-app setup saved): `getAccessUser` verifies the Cloudflare Access JWT (or, in local development, `DEV_USER_EMAIL` on localhost) and returns the email.
+
+Whether that person may come in is a second step. `isAllowed` checks it, for sessions, tokens and dev mode alike: the administrators (`ALLOWED_EMAILS`) are always allowed, and so are the people they added in Settings → People (`allowed_people`, read through a per-isolate cache of 30 seconds that a write in the same isolate clears). With neither, built-in mode lets nobody in, and Access mode lets in everyone Access does. A session that isn't allowed gets `403 { error: 'not_allowed', email }` with only its own address, and the app shows "This NoteFlare is private"; a token gets `401 invalid_token`. `GET/POST /api/people` and `DELETE /api/people/:email` are for administrators only (session only; others get `403`), and can't add or remove an administrator. Removing someone stops their sign-in and tokens, and ends their sessions; their data stays.
 
 POST requests must be `application/json`, which blocks simple cross-site form posts. Every API response is `Cache-Control: no-store`.
 
-Shared links are the only public routes. They are served on their own hostname, `SHARE_HOST` (`share.mallownetwork.com`), which has no Access application. That host answers only the link routes below; anything else, the app included, is a 404. The Worker runs first for every request (`run_worker_first: true`) so it can refuse there; on the main host it hands everything outside `/api` to the static assets. Without `SHARE_HOST`, links are served on the main host as before.
+Shared links are the only public routes besides signing in. They are served on their own hostname, `SHARE_HOST` (`share.mallownetwork.com`), where signing in is never served. That host answers only the link routes below; anything else, the app included, is a 404. The Worker runs first for every request (`run_worker_first: true`) so it can refuse there; on the main host it hands everything outside `/api` to the static assets. Without `SHARE_HOST`, links are served on the main host as before.
 
 - **Note links:** `GET /s/<id>` serves a self-contained page (inline script and style under a nonce CSP, no app code). It fetches `GET /api/share/<id>` and decrypts it with the key from the fragment. Each fetch counts a view.
 - **File links:** `GET /f/<id>` is the same kind of page. `GET /f/<id>/info` returns the wrapped file key, the file's encrypted header and the limits, and counts a view. `POST /f/<id>/start` counts a download in one statement that also checks the limit and expiry, and returns a ticket. `GET /f/<id>/data?t=<ticket>` streams the encrypted file, with Range. The page decrypts as the file arrives. It shows images and videos only, and saves everything else.
 
 The web app manages links through `/api/shares`, `/api/file-shares` and `/api/share-events` (session only). A note link stops working when revoked, expired, or when its note is trashed or deleted. A file link stops when revoked, expired, used up, or when its file is deleted. A per-IP rate limit (`SHARE_LIMITER`) covers the public routes, and the daily cron removes expired links and tickets.
 
-In production Cloudflare Access sits in front of the whole Worker. For `/api/v1` you either add a Bypass policy (the token is then the only gate) or use Access service tokens; the [API guide](API.md) covers both.
+With built-in sign-in nothing sits in front of the Worker, so `/api/v1` needs only its token. A deployment in Access mode has Access in front of the whole Worker; for `/api/v1` it either adds a Bypass policy (the token is then the only gate) or uses Access service tokens. The [API guide](API.md) covers both.
 
 ## Sync
 
@@ -246,7 +258,7 @@ The service worker precaches the built app, including the code-split notebook ch
 
 A new deploy changes the precache hash. The new worker installs in the background and **waits**: the app shows "A new version is ready", and only when the user taps Reload does it send `SKIP_WAITING` and reload. A page therefore never runs against another version's assets.
 
-The manifest declares a `share_target` (GET, so shares pass through Cloudflare Access like any page), `file_handlers` for `.md` files and `launch_handler: focus-existing`. `src/lib/launch.ts` turns URL parameters and `launchQueue` launches into actions that wait until the notebook is unlocked. A shared link, the bookmarklet (`/?bookmark=<url>&title=…&popup=1`, which closes its window once the bookmark is saved) and the New bookmark shortcut (`/?bookmark`) open the bookmark form; other shared text becomes a note.
+The manifest declares a `share_target` (GET, so a share is an ordinary page load, through Access too where a deployment uses it), `file_handlers` for `.md` files and `launch_handler: focus-existing`. `src/lib/launch.ts` turns URL parameters and `launchQueue` launches into actions that wait until the notebook is unlocked. A shared link, the bookmarklet (`/?bookmark=<url>&title=…&popup=1`, which closes its window once the bookmark is saved) and the New bookmark shortcut (`/?bookmark`) open the bookmark form; other shared text becomes a note.
 
 ## Scheduled work
 
@@ -263,7 +275,7 @@ A second cron trigger runs every minute and sends reminder notifications (`worke
 
 ## Design choices
 
-- **Cloudflare-only on purpose.** Workers, D1 and Access give a free, zero-maintenance deployment with login built in. The cost is portability; the API, SDK and Markdown export are there so data never gets stuck.
+- **Cloudflare-only on purpose.** Workers and D1 give a free, zero-maintenance deployment, and the app signs people in itself (or behind Cloudflare Access, if a deployment prefers). The cost is portability; the API, SDK and Markdown export are there so data never gets stuck.
 - **No server-side search.** The server can't read notes, so search runs in the browser over decrypted notes.
 - **One codebase for crypto.** The web app, SDK and CLI share `packages/client`, so there is one implementation to review.
 - **No telemetry.** Nothing about you or your notes ever leaves your deployment. The only outbound request is the Worker's optional release check, which is off unless `UPDATE_CHECK_REPO` is set.

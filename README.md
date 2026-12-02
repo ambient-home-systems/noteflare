@@ -9,7 +9,7 @@
 
 **Private notes on my own Cloudflare account, end-to-end encrypted.**
 
-Served at `notes.mallownetwork.com` behind Cloudflare Access. One Worker, one D1 database, one R2 bucket.
+Served at `notes.mallownetwork.com`, which signs people in itself: a passkey, or the passphrase. One Worker, one D1 database, one R2 bucket.
 
 <img src="public/screenshots/wide-notes.jpg" width="880" alt="The NoteFlare board: pinned and other notes as colored cards with checklists, code and quotes, labels across the top" />
 
@@ -28,7 +28,7 @@ Served at `notes.mallownetwork.com` behind Cloudflare Access. One Worker, one D1
 - 🖼️ **Encrypted images, video and files**: up to 250 MB each, encrypted in chunks before upload and stored in R2; pause an upload, or finish one after a reload. Animated GIF, APNG, WebP and AVIF and short MP4/WebM loops play in notes. An image gallery, a Files tab, a storage meter and an optional limit for each person.
 - 📱 **Installable and offline**: read, write and unlock without a connection; changes sync when you're back.
 - 🔀 **Multi-device sync**: a note open on two of your devices is edited live on both. Edits made apart merge line by line, and only a true clash becomes a separate copy. Changes show up on other open devices right away.
-- 🗝️ **Recovery code and passkeys**: unlock with Face ID, Touch ID, Windows Hello or a security key; change the passphrase without re-encrypting.
+- 🗝️ **Sign in and unlock in one go**: one Face ID, Touch ID, Windows Hello or security-key touch with a passkey, or the passphrase once (with a code from an authenticator app on a new browser). A recovery code for when both are lost; change the passphrase without re-encrypting.
 - 🔗 **Share by link**: a read-only snapshot of a note, or a file (or an image in a note) with an expiry, a download limit, a password and a message. Links are encrypted with a key that lives only in the link (or comes from the password) and are served on their own hostname. A Shared links screen shows views and downloads.
 - 🔒 **Auto-lock** after 15 minutes idle (1 to 60, in Settings), or with one click.
 - 🌗 **Light and dark, grid or list**, keyboard shortcuts (`?`), reduced-motion support, six UI languages.
@@ -48,27 +48,36 @@ random 256-bit DEK ──AES-GCM, AAD = "note:<id>"──► note ciphertext    
 
 - The passphrase, the data key (DEK) and note content never leave the browser unencrypted. Titles, bodies, labels and colors are all inside the ciphertext.
 - In a session the DEK is a non-extractable `CryptoKey` kept in memory only. Locking discards it.
-- The Worker verifies the Cloudflare Access JWT itself instead of trusting headers, and the client refuses weak Argon2 parameters, so a malicious server can't downgrade the KDF.
+- Signing in sends the server only keys derived from the passphrase or recovery code (it keeps their SHA-256), or a passkey's signature. A passkey's PRF output, which unlocks, never leaves the browser.
+- The client refuses weak Argon2 parameters, so a malicious server can't downgrade the KDF.
 
 Details: [SECURITY.md](SECURITY.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Deploy
 
-1. In Zero Trust, go to **Access → Applications** and create a self-hosted app for the hostname. Give it an Allow policy that lists your email (add your family's too, see [Add a family member](#add-a-family-member)). Don't cover the share hostname with it (no wildcard): shared links must open without a login.
-2. In `wrangler.jsonc`, set `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and `ALLOWED_EMAILS` (your own email: it makes you the administrator), both custom domains under `routes` (the app's and the share host's) with `"workers_dev": false`, and `SHARE_HOST`. Because these are set by hand, the in-app setup screen never turns on.
-3. Run `bun install`, then `bunx wrangler login`, then `bun run deploy` (build → deploy the Worker → apply D1 migrations). The first deploy writes the D1 `database_id` into `wrangler.jsonc`; commit it.
-4. To let family in, follow [Add a family member](#add-a-family-member).
+1. In `wrangler.jsonc`, set `ALLOWED_EMAILS` to your own email (it makes you the administrator), both custom domains under `routes` (the app's and the share host's) with `"workers_dev": false`, and `SHARE_HOST`.
+2. Run `bun install`, then `bunx wrangler login`, then `bun run deploy` (build → deploy the Worker → apply D1 migrations). The first deploy writes the D1 `database_id` into `wrangler.jsonc`; commit it.
+3. Open the app. It shows **Set up NoteFlare**: enter your email and the setup code, which only someone with your Cloudflare account can read:
+
+   ```bash
+   bunx wrangler d1 execute noteflare --remote --command "SELECT value FROM settings WHERE key = 'setup_code'"
+   ```
+
+   (or open the `noteflare` database in the dashboard under **Storage & databases → D1**, choose **Console** and run the same `SELECT`). Then choose your passphrase and store your recovery code.
+4. In **Settings → Security**, add a passkey (one touch signs you in and unlocks) and set up the authenticator app (asked when your passphrase signs in on a new browser).
+5. To let family in, follow [Add a family member](#add-a-family-member).
+
+Locked out? **Administrator? Setup code** on the sign-in screen takes the same code. It signs you in; your notes still need your passphrase, a passkey or your recovery code.
+
+**Cloudflare Access instead.** A deployment can keep Cloudflare Access as its sign-in: create a self-hosted Access application for the hostname (not the share host), set `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `wrangler.jsonc`, and Access mode follows (or set `AUTH_MODE` to `"access"`). A deployment that had Access and wants to move to built-in sign-in should follow "Switching a deployment over" in [docs/LOGIN-PLAN.md](docs/LOGIN-PLAN.md), which keeps everyone able to get in throughout.
 
 ### Add a family member
 
-Each person needs to be let in twice: once by Cloudflare Access (the login), once by NoteFlare itself.
+1. **Add them.** Open **Settings → People** as the administrator and add their email address. NoteFlare shows a link, once: copy it and send it to them by a message you trust. It works once, for 7 days, and only for that address. (To make someone another administrator instead, add them to `ALLOWED_EMAILS` in `wrangler.jsonc` and deploy; send them a link the same way.)
+2. **They join.** They open the link, choose their own passphrase and store their recovery code. Then, in Settings → Security, a passkey and the authenticator app.
+3. **Share.** Make a shared notebook (notebook switcher → **New shared notebook**), add them under **People**, and move notes into it. You can invite them before step 2: the invite waits until they've joined, then the app offers **Add now**.
 
-1. **Access policy.** In Zero Trust, open **Access → Applications → NoteFlare → Policies**, edit the Allow policy and add their email address (or an email domain such as `@family.example`).
-2. **NoteFlare's list.** Open NoteFlare as the administrator and add the same address under **Settings → People** (no redeploy needed). To make someone another administrator instead, add them to `ALLOWED_EMAILS` in `wrangler.jsonc`: comma- or space-separated addresses, `@domain` for everyone at a domain, e.g. `"you@example.com, partner@example.com"`, then deploy.
-3. **They set up.** Send them the app's address. They sign in with that email, choose their own passphrase and save their recovery code.
-4. **Share.** Make a shared notebook (notebook switcher → **New shared notebook**), add them under **People**, and move notes into it. You can invite them before step 3: the invite waits until they've set up, then the app offers **Add now**.
-
-Each person's own notes stay their own; nobody, you included, can read anyone else's. Someone who signs in but isn't on the list sees "This NoteFlare is private", with their address and a way to use a different account.
+If someone loses every way in but still knows their passphrase or recovery code, **New link** beside their name makes a sign-in link (24 hours, once): it signs them in, and their notes still need their passphrase, a passkey or their recovery code. Each person's own notes stay their own; nobody, you included, can read anyone else's.
 
 To update, merge into `main`: GitHub Actions deploys it (below). Read what you merge: the app's JavaScript sees your passphrase, so whoever writes that code can read your notes.
 
@@ -129,10 +138,10 @@ The iPhone section then shows one **Get the Shortcut** button, with the steps fo
 Add a line here for each feature or change, so it's clear what differs from the base version (0.10.0).
 
 - The original CI, release and auto-update GitHub workflows and Dependabot were removed. The only workflow is this copy's own deploy workflow.
-- `wrangler.jsonc` serves the app only at `notes.mallownetwork.com`, with workers.dev and preview URLs off. Access values are set by hand from the Zero Trust application.
+- `wrangler.jsonc` serves the app only at `notes.mallownetwork.com`, with workers.dev and preview URLs off. It signs people in itself (`AUTH_MODE` `"builtin"`); Cloudflare Access was removed by the plan's switch-over steps.
 - Encrypted attachments and daily backups are on (R2 bucket `noteflare-attachments`).
 - The release check is off (`UPDATE_CHECK_REPO` is `"off"`), so the Worker makes no outbound requests. The "Update now" button, the donation links and the links to the original project's website are gone. In-app links (source, problem reports, guides) live in `src/lib/links.ts` and point at this repository.
-- `dev.vars.sample` empties the Access values, so local login works even though `wrangler.jsonc` sets them.
+- `dev.vars.sample` sets `DEV_USER_EMAIL` for local development (Access dev mode on `localhost`).
 - A new logo (the card stack, see [branding/](branding/)) replaces the note-with-a-cloud, in every icon and screenshot.
 - `.github/workflows/deploy.yml` checks pull requests and deploys `main` with GitHub Actions, applying migrations before the new code goes live.
 - Addresses and history (`src/lib/router.ts`, no router library): every place, notebook, folder, label, open note and Settings tab has a URL; Back closes the note, drawer and Settings first.
@@ -143,7 +152,8 @@ Add a line here for each feature or change, so it's clear what differs from the 
 - Shared note links use a small Markdown renderer of their own (`src/share/renderMarkdown.ts`), with no library and no pictures.
 - Settings → General → Animations (Follow system, On, Off) is the kill switch for page transitions; no transition runs on unlock.
 - Cards build their menus only when reached, and the first screen of notes is decrypted and shown first, so the board appears in a fraction of a second.
-- `ALLOWED_EMAILS` names the administrators. They let other people in from **Settings → People** (D1 table `allowed_people`, migration `0015`), without a redeploy. Someone signed in to Cloudflare but not on the list sees "This NoteFlare is private" instead of a sign-in loop.
+- `ALLOWED_EMAILS` names the administrators. They let other people in from **Settings → People** (D1 table `allowed_people`, migration `0015`), with a link each, without a redeploy.
+- Built-in sign-in ([docs/LOGIN-PLAN.md](docs/LOGIN-PLAN.md)): passkeys that sign in, passphrase sign-in with an authenticator app on new browsers, invites and sign-in links, the setup code, and Settings → Security → Browsers. Cloudflare Access remains available as a mode.
 
 ## Documentation
 
@@ -159,7 +169,7 @@ Add a line here for each feature or change, so it's clear what differs from the 
 
 ## Tech stack
 
-Cloudflare Workers (Static Assets, Cron Triggers, Durable Objects), D1, R2 and Access; [Hono](https://hono.dev/); [React 19](https://react.dev/), [Tailwind CSS 4](https://tailwindcss.com/), [shadcn/ui](https://ui.shadcn.com/) and [lucide](https://lucide.dev/); [TanStack Markdown](https://github.com/TanStack/markdown) and [TanStack Highlight](https://github.com/TanStack/highlight); WebCrypto and [hash-wasm](https://github.com/Daninet/hash-wasm) (Argon2id); [idb](https://github.com/jakearchibald/idb) and a service worker for offline use.
+Cloudflare Workers (Static Assets, Cron Triggers, Durable Objects, rate limiting), D1 and R2; [SimpleWebAuthn](https://simplewebauthn.dev/) for passkeys; [Hono](https://hono.dev/); [React 19](https://react.dev/), [Tailwind CSS 4](https://tailwindcss.com/), [shadcn/ui](https://ui.shadcn.com/) and [lucide](https://lucide.dev/); [TanStack Markdown](https://github.com/TanStack/markdown) and [TanStack Highlight](https://github.com/TanStack/highlight); WebCrypto and [hash-wasm](https://github.com/Daninet/hash-wasm) (Argon2id); [idb](https://github.com/jakearchibald/idb) and a service worker for offline use.
 
 ## License
 

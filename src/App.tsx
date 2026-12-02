@@ -3,7 +3,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { ConfirmHost } from '@/components/ConfirmDialog'
 import { VaultProvider, useVault } from '@/lib/vault'
 import { I18nProvider, useI18n } from '@/i18n'
-import { AccessSetupScreen, UnlockScreen } from '@/components/UnlockScreen'
+import { UnlockScreen } from '@/components/UnlockScreen'
 import { lazy, Suspense } from 'react'
 
 import { loadNotebook } from '@/lib/lazy'
@@ -48,7 +48,6 @@ function Gate() {
         </a>
       </Centered>
     )
-  if (status === 'access-setup') return <AccessSetupScreen />
   if (status === 'access-missing')
     return (
       <Centered>

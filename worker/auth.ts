@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose'
-import { resolveAuthMode } from './setup'
+import { explicitAuthMode } from './setup'
 
 export interface AccessEnv {
   ACCESS_TEAM_DOMAIN: string
@@ -13,8 +13,9 @@ export interface AccessEnv {
    */
   ALLOWED_EMAILS?: string
   /**
-   * `access` (unset) or `builtin`: where identity comes from (resolveAuthMode in worker/setup.ts,
-   * docs/LOGIN-PLAN.md). In built-in mode the Access JWT and DEV_USER_EMAIL are ignored.
+   * `access` or `builtin`: where identity comes from (resolveAuthMode in worker/setup.ts,
+   * docs/LOGIN-PLAN.md). In built-in mode the Access JWT and DEV_USER_EMAIL are ignored. The /api
+   * middleware puts the mode in effect here, so everything after it reads one answer.
    */
   AUTH_MODE?: string
 }
@@ -78,7 +79,8 @@ export async function isAllowed(email: string, env: Pick<AccessEnv, 'ALLOWED_EMA
   const admins = adminList(env)
   if (listMatches(admins, email)) return true
   const people = await allowedPeople(db)
-  if (!admins.length && !people.length) return resolveAuthMode(env) === 'access'
+  // The mode in effect is set explicitly on every request path (see the /api middleware).
+  if (!admins.length && !people.length) return explicitAuthMode(env.AUTH_MODE) !== 'builtin'
   return listMatches(people, email)
 }
 

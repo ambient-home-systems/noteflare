@@ -1,9 +1,16 @@
 # Local development only: cp dev.vars.sample .dev.vars
 # Do NOT rename this to .dev.vars.example — the Deploy to Cloudflare button treats that file as production secrets.
 DEV_USER_EMAIL=you@example.com
-# wrangler.jsonc carries the production Access values. Empty them here so the local login works.
-ACCESS_TEAM_DOMAIN=
-ACCESS_AUD=
+# DEV_USER_EMAIL must be on the list: an address in wrangler.jsonc's ALLOWED_EMAILS, or uncomment this
+# to have no administrators locally (Access dev mode then lets anyone in; built-in mode lets nobody in).
+# ALLOWED_EMAILS=todo
+# The quick local login: Access dev mode, where you're signed in as DEV_USER_EMAIL on localhost.
+# wrangler.jsonc may say AUTH_MODE "builtin" (which ignores DEV_USER_EMAIL); this overrides it locally.
+# To try built-in sign-in instead (setup code, passkeys, links), set AUTH_MODE=builtin: see docs/DEVELOPMENT.md.
+AUTH_MODE=access
+# If wrangler.jsonc carries Access values, unset them here ("todo" counts as unset; Wrangler ignores empty values).
+ACCESS_TEAM_DOMAIN=todo
+ACCESS_AUD=todo
 # Optional: reminder notifications (Web Push). Make a key pair with `node scripts/vapid.mjs`.
 # VAPID_PUBLIC_KEY=
 # VAPID_PRIVATE_KEY=

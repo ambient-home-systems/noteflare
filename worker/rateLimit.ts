@@ -1,6 +1,6 @@
 /**
- * Per-IP limits on requests that can be used to guess secrets: API tokens and the
- * first-run setup. Uses Workers rate-limit bindings (wrangler.jsonc `ratelimits`).
+ * Per-IP limits on requests that can be used to guess secrets: API tokens and the sign-in
+ * routes anyone can call. Uses Workers rate-limit bindings (wrangler.jsonc `ratelimits`).
  * A deployment whose config has no binding is simply not limited.
  */
 export interface RateLimiter {

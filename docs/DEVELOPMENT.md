@@ -8,13 +8,15 @@ You need [Bun](https://bun.sh) and Node.js 20 or newer. A Cloudflare account is 
 git clone https://github.com/ambient-home-systems/noteflare
 cd noteflare
 bun install
-cp dev.vars.sample .dev.vars       # sets DEV_USER_EMAIL for local login
+cp dev.vars.sample .dev.vars       # sets DEV_USER_EMAIL and AUTH_MODE=access for the quick local login
 bun run db:migrate:local
 bun run dev:api                    # terminal 1: Worker + local D1 on :8787
 bun run dev                        # terminal 2: Vite on :5173
 ```
 
-Open http://localhost:5173. Locally you're signed in as `DEV_USER_EMAIL`. This only works while the Access variables are empty and only on `localhost`, so use `localhost` rather than a LAN IP when testing from another device. Because `wrangler.jsonc` sets the Access variables for production, put empty values for `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `.dev.vars` too.
+Open http://localhost:5173. Locally you're signed in as `DEV_USER_EMAIL`: Access dev mode, which needs `AUTH_MODE=access` (or `AUTH_MODE` unset), no Access values, and a request to `localhost`, so use `localhost` rather than a LAN IP when testing from another device. `dev.vars.sample` sets all that, because `wrangler.jsonc` may say `AUTH_MODE` `"builtin"`, which ignores `DEV_USER_EMAIL`.
+
+To work on built-in sign-in itself, set `AUTH_MODE=builtin` in `.dev.vars` and keep `ALLOWED_EMAILS` naming you. The app then opens on **Set up NoteFlare**; read the setup code from the local database with `bunx wrangler d1 execute DB --local --command "SELECT value FROM settings WHERE key = 'setup_code'"`. Passkeys work on `localhost` (Chromium's DevTools has a virtual authenticator under **WebAuthn**). Built-in mode's cookies need `localhost` too: over plain http browsers refuse the `__Host-` cookies a real host gets.
 
 To try offline mode, run `bun run build && bun run dev:api` and open http://localhost:8787. The service worker exists only in production builds.
 
@@ -25,7 +27,7 @@ The demo runs with no server: the API is answered from the browser's IndexedDB (
 ### Running the built app with Wrangler (gotchas)
 
 ```bash
-printf 'DEV_USER_EMAIL=tester@example.com\nACCESS_TEAM_DOMAIN=todo\nACCESS_AUD=todo\nALLOWED_EMAILS=todo\n' > .dev.vars
+printf 'DEV_USER_EMAIL=tester@example.com\nAUTH_MODE=access\nACCESS_TEAM_DOMAIN=todo\nACCESS_AUD=todo\nALLOWED_EMAILS=todo\n' > .dev.vars
 bun run build
 bunx wrangler d1 migrations apply DB --local
 bunx wrangler dev --port 8787 --local-upstream localhost:8787

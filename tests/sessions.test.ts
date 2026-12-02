@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { exportJWK, generateKeyPair, SignJWT } from 'jose'
 import worker from '../worker/index'
-import { clearSettingsCache, resolveAuthMode } from '../worker/setup'
+import { clearSettingsCache, explicitAuthMode, resolveAuthMode } from '../worker/setup'
 import {
   clearSessionCache,
   clearSessionCookie,
@@ -67,14 +67,53 @@ const json = async (res: Response) => (await res.json()) as Record<string, unkno
 beforeEach(() => clearSettingsCache())
 
 describe('AUTH_MODE', () => {
-  it('is builtin only when it says so; unset, "todo" and anything else are access', () => {
-    expect(resolveAuthMode({})).toBe('access')
-    expect(resolveAuthMode({ AUTH_MODE: '' })).toBe('access')
-    expect(resolveAuthMode({ AUTH_MODE: 'todo' })).toBe('access')
-    expect(resolveAuthMode({ AUTH_MODE: 'access' })).toBe('access')
-    expect(resolveAuthMode({ AUTH_MODE: 'built-in' })).toBe('access')
-    expect(resolveAuthMode({ AUTH_MODE: 'builtin' })).toBe('builtin')
-    expect(resolveAuthMode({ AUTH_MODE: ' Builtin ' })).toBe('builtin')
+  it('"builtin" or "access" decides; unset, "todo" or anything else follows whether Access is set up', () => {
+    expect(explicitAuthMode(' Builtin ')).toBe('builtin')
+    expect(explicitAuthMode('ACCESS')).toBe('access')
+    for (const v of [undefined, '', 'todo', 'built-in']) expect(explicitAuthMode(v)).toBeNull()
+    expect(resolveAuthMode({ AUTH_MODE: 'builtin' }, true)).toBe('builtin')
+    expect(resolveAuthMode({ AUTH_MODE: 'access' }, false)).toBe('access')
+    expect(resolveAuthMode({}, true)).toBe('access')
+    expect(resolveAuthMode({}, false)).toBe('builtin')
+    expect(resolveAuthMode({ AUTH_MODE: 'todo' }, false)).toBe('builtin')
+    expect(resolveAuthMode({ AUTH_MODE: 'buitlin' }, true)).toBe('access')
+  })
+
+  // Phase 5: unset means Access only where Access is set up; a new deployment signs people in itself.
+  const me = (vars: Record<string, unknown>, base = HOST) => deployment({ ALLOWED_EMAILS: ADMIN, ...vars }).call('/api/me', { base })
+  it('unset, with nothing set up: built-in sign-in', async () => {
+    expect(await json(await me({}))).toMatchObject({ error: 'unauthorized', login: 'builtin' })
+  })
+  it('unset, with the Access variables: Access, as before', async () => {
+    expect(await json(await me({ ACCESS_TEAM_DOMAIN: 'https://demo.cloudflareaccess.com', ACCESS_AUD: 'aud' }))).toEqual({ error: 'unauthorized', reason: 'access_not_set_up' })
+  })
+  it('unset, with Access values the old in-app setup saved in D1: Access, as before (a typo in AUTH_MODE too)', async () => {
+    for (const AUTH_MODE of [undefined, 'buitlin']) {
+      clearSettingsCache()
+      const d = deployment({ ALLOWED_EMAILS: ADMIN, AUTH_MODE })
+      d.db.sqlite.exec(`INSERT INTO settings (key, value) VALUES ('access_team_domain', 'https://demo.cloudflareaccess.com'), ('access_aud', 'aud')`)
+      expect(await json(await d.call('/api/me'))).toEqual({ error: 'unauthorized', reason: 'access_not_set_up' })
+    }
+  })
+  it('unset, in local development (DEV_USER_EMAIL on localhost): Access dev mode, as before; elsewhere it is ignored', async () => {
+    expect(await json(await me({ DEV_USER_EMAIL: ADMIN }, 'http://localhost:8787'))).toMatchObject({ email: ADMIN })
+    expect(await json(await me({ DEV_USER_EMAIL: ADMIN }))).toMatchObject({ error: 'unauthorized', login: 'builtin' })
+  })
+  it('"access" set, with nothing set up: Access, which says it is not set up', async () => {
+    expect(await json(await me({ AUTH_MODE: 'access' }))).toEqual({ error: 'unauthorized', reason: 'access_not_set_up' })
+  })
+  it('unset and built-in by default: with no administrators nobody is allowed, on the public sign-in routes too', async () => {
+    const d = deployment({ ALLOWED_EMAILS: '' })
+    d.db.sqlite.prepare(`INSERT INTO vaults (user_id, kdf, wrapped_dek, recovery_dek, version, created_at, updated_at) VALUES (?, ?, 'AA==', 'AA==', 1, 0, 0)`).run(
+      'anyone@example.com',
+      JSON.stringify({ name: 'argon2id', salt: 'AwMDAwMDAwMDAwMDAwMDAw==', memoryKiB: 65536, iterations: 3, parallelism: 1 }),
+    )
+    const res = await d.call('/api/auth/prelogin', { method: 'POST', json: { email: 'anyone@example.com' } })
+    expect(res.status).toBe(200)
+    // Not allowed, so the real salt is not served: a fake one is.
+    expect(((await json(res)).kdf as { salt: string }).salt).not.toBe('AwMDAwMDAwMDAwMDAwMDAw==')
+    const s = await signIn(d.db, 'anyone@example.com')
+    expect((await d.call('/api/me', { cookie: s.cookie })).status).toBe(403)
   })
 })
 
@@ -157,10 +196,10 @@ describe('built-in mode: who you are comes from the session cookie (phase 1 "don
     expect(await json(await d.call('/api/me', { cookie: s.cookie }))).toEqual({ error: 'not_allowed', email: 'sam@example.com' })
   })
 
-  it('/api/setup (the Access setup) never runs', async () => {
+  it('/api/setup (the old in-app Access setup) is gone', async () => {
     const d = builtin({ ALLOWED_EMAILS: ADMIN })
-    expect(await json(await d.call('/api/setup'))).toEqual({ needed: false })
-    expect((await d.call('/api/setup', { method: 'POST', json: { token: 'x', emails: ADMIN } })).status).toBe(409)
+    expect((await json(await d.call('/api/setup'))).needed).toBeUndefined()
+    expect((await d.call('/api/setup', { method: 'POST', json: { token: 'x', emails: ADMIN } })).status).not.toBe(200)
   })
 })
 
@@ -170,7 +209,7 @@ describe('access mode is unchanged', () => {
     const s = await signIn(d.db, ADMIN)
     const res = await d.call('/api/me', { cookie: s.cookie })
     expect(res.status).toBe(401)
-    expect(await json(res)).toEqual({ error: 'unauthorized', reason: 'access_not_set_up', setup: false })
+    expect(await json(res)).toEqual({ error: 'unauthorized', reason: 'access_not_set_up' })
     expect(res.headers.get('Set-Cookie')).toBeNull()
 
     const dev = deployment({ DEV_USER_EMAIL: 'sam@example.com', ALLOWED_EMAILS: '' })
@@ -196,10 +235,15 @@ describe('the sign-in routes a stranger may call', () => {
 
   it('are 404 in Access mode, before any limit or D1 work', async () => {
     const limiter = { limit: vi.fn(async () => ({ success: false })) }
-    for (const vars of [{}, { DEV_USER_EMAIL: ADMIN }, { AUTH_MODE: 'access' }]) {
+    const cases: [Record<string, unknown>, string][] = [
+      [{ ACCESS_TEAM_DOMAIN: 'https://demo.cloudflareaccess.com', ACCESS_AUD: 'aud' }, HOST],
+      [{ DEV_USER_EMAIL: ADMIN }, 'http://localhost:8787'],
+      [{ AUTH_MODE: 'access' }, HOST],
+    ]
+    for (const [vars, base] of cases) {
       const d = deployment({ ...vars, AUTH_LIMITER: limiter })
       for (const p of PUBLIC) {
-        const res = await d.call(`/api/auth${p}`, { method: 'POST', json: {} })
+        const res = await d.call(`/api/auth${p}`, { method: 'POST', json: {}, base })
         expect(res.status).toBe(404)
         expect(res.headers.get('Cache-Control')).toBe('no-store')
       }
