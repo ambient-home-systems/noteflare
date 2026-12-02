@@ -112,6 +112,7 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- Dragging a note to reorder it shows where it will land: as you drag, the note (faint, outlined) moves to the place nearest the pointer and the other cards make room, in the grid and the list, and letting go keeps exactly what is shown. Before, the note went before or after the card under the pointer depending on which way it had come, could end up in another column, and a drop between cards went to the card last passed over. Dragging into or out of Pinned still pins or unpins; a note near the line between Pinned and Others stays in its own section unless it is dragged clearly into the other. Leaving the board, or Esc, puts the note back. Bookmarks are unchanged.
 - The header keeps search, sync, Lock and your account. The sync cloud opens its details with Sync now; the theme switch is in the account menu (with Keyboard shortcuts), and the notes layout switch is beside Select.
 - Wide screens have no floating New note button over the notes; phones and tablets keep it, with room below the last card.
 - Cards on pointer screens show Color, Archive and ⋯ on hover (Pin stays in the corner).
@@ -174,6 +175,7 @@ All notable changes to NoteFlare are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- Reordering notes in one row (a row of pinned notes, or notes of the same height) changed their order but not where they were drawn, until the page was loaded again: the board skipped laying out when the same places merely belonged to other cards. Dragging and Alt+↑/↓ both showed it.
 - iPhone and iPad in Safari: reminders said they ring only while NoteFlare is open. They now say that alerts with NoteFlare closed need it on the Home Screen, with **Add to Home Screen…** for the steps. In NoteFlare on the Home Screen, blocked notifications point to the Settings app (Notifications, then NoteFlare) instead of an address bar it doesn't have.
 - The Add to Home Screen steps fit Safari's newer layout too: if Share isn't on the toolbar, tap ••• first; leave "Open as Web App" on.
 - Opening NoteFlare in the dark theme no longer flashes light first, and the phone's status bar takes the theme's color from the start, also when NoteFlare's theme differs from the system's.

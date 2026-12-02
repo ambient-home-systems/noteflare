@@ -230,7 +230,8 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
         compact ? 'hover:shadow-card' : 'hover:-translate-y-0.5 hover:shadow-raised active:scale-[0.985]',
         note.color === 'default' ? 'border-border' : 'border-transparent',
         lifted && 'opacity-0',
-        dragging && 'opacity-40',
+        // Being dragged: a faint copy marks where it will land.
+        dragging && 'opacity-40 ring-2 ring-ring',
         dropTarget && 'ring-[3px] ring-ring',
         selected && 'ring-[3px] ring-primary',
       )}

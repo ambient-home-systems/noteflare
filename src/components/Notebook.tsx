@@ -23,7 +23,8 @@ import { isStandalone, setInstallHelpOpen, useInstallHelpOpen, useInstallPrompt 
 import { cardName, NOTE_DRAG_TYPE, NoteCard, type ReorderHandlers } from './NoteCard'
 import { Masonry } from './Masonry'
 import { cardProps, MAX_REVEAL, stableHandlers, type BoardState, type CardHandlers } from '@/lib/cardProps'
-import { neighbourId, reorderChanges } from '@/lib/reorder'
+import { insertChanges, neighbourId, reorderChanges } from '@/lib/reorder'
+import { dropPlace, withPreview, type DropPlace } from '@/lib/dragPreview'
 import { NoteEditor } from './NoteEditor'
 import { EditorBoundary } from './EditorBoundary'
 import { LabelMenu } from './LabelMenu'
@@ -1204,22 +1205,49 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     if (changes) transition(() => changes.forEach((c) => update(c.id, { position: c.position }, { immediate: true })))
   }
 
-  // Drag-and-drop reordering. A drop onto a card in the other section also pins or unpins.
+  /**
+   * Drag-and-drop reordering. While a note is dragged over the board it is shown where it would
+   * land (`preview`): the place nearest the pointer, worked out from the board's own layout
+   * (src/lib/dragPreview.ts), in the other section too, which pins or unpins it. Letting go keeps
+   * exactly what is shown; leaving the board, or Esc, puts the note back.
+   */
   const [dragId, setDragId] = useState<string | null>(null)
-  const [overId, setOverId] = useState<string | null>(null)
+  const [preview, setPreview] = useState<DropPlace | null>(null)
   const dragRef = useRef<string | null>(null)
+  const previewRef = useRef<DropPlace | null>(null)
+  const showPreview = useCallback((place: DropPlace | null) => {
+    const was = previewRef.current
+    if (was === place || (was && place && was.pinned === place.pinned && was.index === place.index)) return
+    previewRef.current = place
+    setPreview(place)
+  }, [])
+  const endDrag = useCallback(() => {
+    dragRef.current = null
+    setDragId(null)
+    showPreview(null)
+  }, [showPreview])
+  /** Keep the previewed place: the note's position (and pin) change, nothing moves on screen. */
+  const commitDrag = useCallback(() => {
+    const id = dragRef.current
+    const place = previewRef.current
+    const { pinned, others } = sectionsRef.current
+    const wasPinned = pinned.some((n) => n.id === id)
+    const from = wasPinned ? pinned : others
+    const moved = from.find((n) => n.id === id)
+    if (moved && place && !(place.pinned === wasPinned && place.index === from.indexOf(moved))) {
+      const rest = (place.pinned ? pinned : others).filter((n) => n !== moved)
+      for (const { id: changed, position } of insertChanges(rest, moved, place.index)) {
+        update(changed, changed === id && wasPinned !== place.pinned ? { position, pinned: place.pinned } : { position }, { immediate: true })
+      }
+    }
+    endDrag()
+  }, [update, endDrag])
+  // Alt+↑/↓: one place earlier or later in the note's own section.
   const moveTo = useCallback(
     (id: string, targetId: string) => {
       const { pinned, others } = sectionsRef.current
-      const toPinned = pinned.some((n) => n.id === targetId)
-      const changes = reorderChanges(toPinned ? pinned : others, id, targetId)
-      if (!changes) return
-      const wasPinned = pinned.some((n) => n.id === id)
-      transition(() => {
-        for (const { id: changed, position } of changes) {
-          update(changed, changed === id && wasPinned !== toPinned ? { position, pinned: toPinned } : { position }, { immediate: true })
-        }
-      })
+      const changes = reorderChanges(pinned.some((n) => n.id === id) ? pinned : others, id, targetId)
+      if (changes) transition(() => changes.forEach((c) => update(c.id, { position: c.position }, { immediate: true })))
     },
     [update],
   )
@@ -1229,26 +1257,17 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         dragRef.current = id
         setDragId(id)
       },
-      onDragOver: (id) => setOverId(id === dragRef.current ? null : id),
-      onDrop: (id) => {
-        const moved = dragRef.current
-        dragRef.current = null
-        setDragId(null)
-        setOverId(null)
-        if (moved) moveTo(moved, id)
-      },
-      onDragEnd: () => {
-        dragRef.current = null
-        setDragId(null)
-        setOverId(null)
-      },
+      // The board's own handlers (boardDrop) follow the pointer: a card is no longer a target.
+      onDragOver: () => {},
+      onDrop: commitDrag,
+      onDragEnd: endDrag,
       onMove: (id, delta) => {
         const { pinned, others } = sectionsRef.current
         const target = neighbourId(pinned.some((n) => n.id === id) ? pinned : others, id, delta)
         if (target) moveTo(id, target)
       },
     }),
-    [moveTo],
+    [moveTo, commitDrag, endDrag],
   )
 
   /** In a sort other than Your order, dragging onto a card or Alt+↑/↓ says how to rearrange instead. */
@@ -1268,37 +1287,61 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       onDragOver: () => {},
       onDrop: (id) => {
         const moved = dragRef.current
-        dragRef.current = null
-        setDragId(null)
-        setOverId(null)
+        endDrag()
         if (moved && moved !== id) sortedHint.current()
       },
-      onDragEnd: () => {
-        dragRef.current = null
-        setDragId(null)
-        setOverId(null)
-      },
+      onDragEnd: endDrag,
       onMove: () => sortedHint.current(),
     }),
-    [],
+    [endDrag],
   )
-  const boardReorder = !canReorder ? undefined : sort === 'manual' ? reorder : sortedReorder
-  // A drop between cards (in a gap, or just past a short card's edge) goes to the card that's
-  // highlighted, so letting go does what the highlight shows instead of nothing.
-  const overRef = useRef(overId)
-  overRef.current = overId
-  const boardDrop = boardReorder && {
-    onDragOver: (e: DragEvent) => {
-      if (e.defaultPrevented || !dragRef.current || !overRef.current || !e.dataTransfer.types.includes(NOTE_DRAG_TYPE)) return
-      e.preventDefault()
-      e.dataTransfer.dropEffect = 'move'
-    },
-    onDrop: (e: DragEvent) => {
-      if (e.defaultPrevented || !dragRef.current || !overRef.current || !e.dataTransfer.types.includes(NOTE_DRAG_TYPE)) return
-      e.preventDefault()
-      boardReorder.onDrop(overRef.current)
-    },
+  const manual = sort === 'manual'
+  // The note goes where the pointer is, as it moves and (browsers repeat dragover) while it rests.
+  const followDrag = (e: DragEvent<HTMLElement>) => {
+    if (!dragRef.current || !e.dataTransfer.types.includes(NOTE_DRAG_TYPE)) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    showPreview(dropPlace(e.currentTarget, dragRef.current, e.clientX, e.clientY))
   }
+  const boardReorder = !canReorder ? undefined : manual ? reorder : sortedReorder
+  // Your order: the whole board takes the drop, between cards and past the last one too.
+  const boardDrop = boardReorder &&
+    manual && {
+      'data-dragging': dragId ? '' : undefined,
+      onDragEnter: followDrag,
+      onDragOver: followDrag,
+      // Off the board (towards a folder in the sidebar, or to give up): the note goes back.
+      onDragLeave: (e: DragEvent<HTMLElement>) => {
+        const r = e.currentTarget.getBoundingClientRect()
+        if (e.clientX <= r.left || e.clientX >= r.right || e.clientY <= r.top || e.clientY >= r.bottom) showPreview(null)
+      },
+      onDrop: (e: DragEvent<HTMLElement>) => {
+        if (e.defaultPrevented || !dragRef.current || !e.dataTransfer.types.includes(NOTE_DRAG_TYPE)) return
+        e.preventDefault()
+        commitDrag()
+      },
+    }
+  /**
+   * The end of a drag, however it ends. A card shown in the other section is a new element, and the
+   * one the drag started on is gone, so its own dragend may never reach React: the window hears
+   * it instead, or a drop anywhere (after the drop's own handler), or the mouse moving again with
+   * no button down, which a browser sends only once the drag is over.
+   */
+  useEffect(() => {
+    if (!dragId) return
+    const later = () => window.setTimeout(endDrag)
+    const moved = (e: MouseEvent) => e.buttons === 0 && endDrag()
+    window.addEventListener('dragend', endDrag, true)
+    window.addEventListener('drop', later, true)
+    window.addEventListener('mousemove', moved, true)
+    return () => {
+      window.removeEventListener('dragend', endDrag, true)
+      window.removeEventListener('drop', later, true)
+      window.removeEventListener('mousemove', moved, true)
+    }
+  }, [dragId, endDrag])
+  // The sections as shown: with the dragged note where it would land.
+  const shown = dragId && preview && manual ? withPreview(pinned, others, dragId, preview) : { pinned, others }
 
   // Cards are memoized and there may be hundreds: their handlers keep one identity for good,
   // so an edit to one note (a new `store.byId` per keystroke) re-renders only that note's card.
@@ -1309,7 +1352,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     editingId: editing?.id ?? null,
     focusId,
     dragId,
-    overId,
+    overId: null,
     selected: selecting ? selected : null,
     reorder: boardReorder,
     revealing,
@@ -2629,33 +2672,34 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         ) : (
           // "Skip to notes" lands here, so the next Tab is the first card.
           <div id="board" tabIndex={-1} className="outline-none" {...boardDrop}>
+            {/* The sections and labels follow the notes as they are; the cards, a note being dragged (`shown`). */}
             {layout === 'grid' && pinned.length > 0 && pinned.length <= MERGE_PINNED ? (
               // A short pinned row doesn't take a row of its own: one masonry, the labels inside it.
               <section className="mb-8" aria-label={`${t('nb.pinned')}, ${t('nb.others')}`}>
-                <Masonry>
-                  <h2 className="board-label px-1 text-sm font-medium text-muted-foreground">{t('nb.pinned')}</h2>
-                  {pinned.map((n, i) => (
+                <Masonry data-reorder="pinned">
+                  <h2 data-section="pinned" className="board-label px-1 text-sm font-medium text-muted-foreground">{t('nb.pinned')}</h2>
+                  {shown.pinned.map((n, i) => (
                     <NoteCard key={n.id} {...cardProps(n, i, board, cardHandlers)} />
                   ))}
-                  {others.length > 0 && <h2 className="board-label px-1 pt-2 text-sm font-medium text-muted-foreground">{t('nb.others')}</h2>}
-                  {others.map((n, i) => (
-                    <NoteCard key={n.id} {...cardProps(n, pinned.length + i, board, cardHandlers)} />
+                  {others.length > 0 && <h2 data-section="others" className="board-label px-1 pt-2 text-sm font-medium text-muted-foreground">{t('nb.others')}</h2>}
+                  {shown.others.map((n, i) => (
+                    <NoteCard key={n.id} {...cardProps(n, shown.pinned.length + i, board, cardHandlers)} />
                   ))}
                 </Masonry>
               </section>
             ) : (
               <>
                 {pinned.length > 0 && (
-                  <Section label={t('nb.pinned')} layout={layout} count={pinned.length}>
-                    {pinned.map((n, i) => (
+                  <Section label={t('nb.pinned')} layout={layout} count={shown.pinned.length} reorder="pinned">
+                    {shown.pinned.map((n, i) => (
                       <NoteCard key={n.id} {...cardProps(n, i, board, cardHandlers)} />
                     ))}
                   </Section>
                 )}
                 {others.length > 0 && (
-                  <Section label={pinned.length ? t('nb.others') : undefined} hidden={t('nb.notes')} layout={layout} count={others.length}>
-                    {others.map((n, i) => (
-                      <NoteCard key={n.id} {...cardProps(n, pinned.length + i, board, cardHandlers)} />
+                  <Section label={pinned.length ? t('nb.others') : undefined} hidden={t('nb.notes')} layout={layout} count={shown.others.length} reorder="others">
+                    {shown.others.map((n, i) => (
+                      <NoteCard key={n.id} {...cardProps(n, shown.pinned.length + i, board, cardHandlers)} />
                     ))}
                   </Section>
                 )}
@@ -3078,21 +3122,33 @@ function Chip({ active, quiet, onClick, count, title, children, icon, label }: C
   )
 }
 
-function Section({ label, hidden, layout, count, children }: { label?: string; hidden?: string; layout: Layout; count: number; children: ReactNode }) {
+function Section({ label, hidden, layout, count, reorder, children }: { label?: string; hidden?: string; layout: Layout; count: number; reorder?: 'pinned' | 'others'; children: ReactNode }) {
   return (
     <section className={cn('mb-8', layout === 'list' && 'mx-auto max-w-2xl')}>
       {label ? <h2 className="mb-3 px-1 text-sm font-medium text-muted-foreground">{label}</h2> : hidden && <h2 className="sr-only">{hidden}</h2>}
       {/* At most one column per card: two pinned notes share the row instead of leaving half of it empty. */}
-      <Board layout={layout} max={count}>
+      <Board layout={layout} max={count} reorder={reorder}>
         {children}
       </Board>
     </section>
   )
 }
 
-/** Cards as a list, or in columns. */
-function Board({ layout, max, children }: { layout: Layout; max?: number; children: ReactNode }) {
-  return layout === 'list' ? <div className="grid gap-1.5">{children}</div> : <Masonry max={max}>{children}</Masonry>
+/**
+ * Cards as a list, or in columns. `reorder` marks a section a dragged note can land in
+ * (src/lib/dragPreview.ts); while its last note is dragged elsewhere it keeps some height, so the note can come back.
+ */
+function Board({ layout, max, reorder, children }: { layout: Layout; max?: number; reorder?: 'pinned' | 'others'; children: ReactNode }) {
+  const room = reorder && max === 0 ? 'min-h-24' : undefined
+  return layout === 'list' ? (
+    <div data-reorder={reorder} className={cn('grid gap-1.5', room)}>
+      {children}
+    </div>
+  ) : (
+    <Masonry max={max} data-reorder={reorder} className={room}>
+      {children}
+    </Masonry>
+  )
 }
 
 /** Placeholder cards while notes decrypt, so the page doesn't jump when they arrive. */

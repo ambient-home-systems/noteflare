@@ -59,7 +59,28 @@ export function reorderChanges(ordered: readonly Positioned[], movedId: string, 
   if (Number.isFinite(position) && position < above && position > below) return [{ id: movedId, position }]
 
   const moved = ordered[from] ?? { id: movedId, position }
-  const list = [...rest.slice(0, at), moved, ...rest.slice(at)]
-  const top = Math.max(...ordered.map((n) => n.position).filter(Number.isFinite), 0)
+  return renumber([...rest.slice(0, at), moved, ...rest.slice(at)], movedId)
+}
+
+/** A section numbered afresh, a step apart from its highest position down: the moved note, and every other whose position changes. */
+function renumber(list: readonly Positioned[], movedId: string): { id: string; position: number }[] {
+  const top = Math.max(...list.map((n) => n.position).filter(Number.isFinite), 0)
   return list.flatMap((n, i) => (n.position === top - i * STEP && n.id !== movedId ? [] : [{ id: n.id, position: top - i * STEP }]))
+}
+
+/**
+ * The position changes that put `moved` at index `at` of `rest`: one section of the board as
+ * displayed, without the note (which may come from the other section). Dragging uses this: the
+ * board shows where the note will land, and the drop keeps exactly that place. Usually one change,
+ * the note's own; the whole section is numbered afresh when no position lies between its new
+ * neighbours (see reorderChanges). The moved note is always in the list.
+ */
+export function insertChanges(rest: readonly Positioned[], moved: Positioned, at: number): { id: string; position: number }[] {
+  const i = Math.max(0, Math.min(at, rest.length))
+  const above = rest[i - 1]?.position
+  const below = rest[i]?.position
+  const position =
+    above === undefined ? (below === undefined ? moved.position : below + 1) : below === undefined ? above - 1 : (above + below) / 2
+  if (Number.isFinite(position) && position < (above ?? Infinity) && position > (below ?? -Infinity)) return [{ id: moved.id, position }]
+  return renumber([...rest.slice(0, i), moved, ...rest.slice(i)], moved.id)
 }
