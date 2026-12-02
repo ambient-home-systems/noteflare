@@ -6,10 +6,11 @@
 	"compatibility_flags": [
 		"nodejs_compat"
 	],
-	// Served at notes.mallownetwork.com, behind Cloudflare Access, and at share.mallownetwork.com
-	// (SHARE_HOST below), which serves only shared links and must have no Access application.
+	// Served at notes.mallownetwork.com, which signs people in itself (AUTH_MODE below), and at
+	// share.mallownetwork.com (SHARE_HOST below), which serves only shared links.
 	// The deploy creates both DNS records. The workers.dev address and per-version preview URLs
-	// are off: they would be extra hostnames the Access application doesn't cover.
+	// are off: each would be another site, where passkeys (bound to notes.mallownetwork.com) and the
+	// sign-in cookies don't carry over.
 	"routes": [
 		{
 			"pattern": "notes.mallownetwork.com",
@@ -120,7 +121,7 @@
 		},
 		{
 			// Built-in sign-in (AUTH_MODE "builtin"): the sign-in routes anyone can call, per IP.
-			// Unused in Access mode, where those routes answer 404.
+			// (In Access mode those routes answer 404 and this limit is unused.)
 			"name": "AUTH_LIMITER",
 			"namespace_id": "1006",
 			"simple": {
@@ -132,21 +133,15 @@
 	"vars": {
 		// How people sign in (docs/LOGIN-PLAN.md): "builtin" = NoteFlare's own sign-in (passkey,
 		// passphrase with an authenticator code on a new browser, recovery code; links from Settings →
-		// People; the setup code for administrators). Unset or "access" = Cloudflare Access, as before.
-		// Switched here as step 2 of "Switching a deployment over", with the Access application still in
-		// front; step 3 removes it and the two ACCESS_* values below. To go back: set "access".
+		// People; the setup code for administrators, read from D1). This deployment switched by the
+		// plan's "Switching a deployment over"; no Cloudflare Access application is in front of it any
+		// more. To go back to Access: recreate the Access application for notes.mallownetwork.com, add
+		// its ACCESS_TEAM_DOMAIN and ACCESS_AUD here, and set this to "access".
 		"AUTH_MODE": "builtin",
-		// Set by hand from the Access application in Zero Trust, so the in-app setup (which
-		// asks for a broad Cloudflare API token) never turns on.
-		"ACCESS_TEAM_DOMAIN": "https://mallownetwork.cloudflareaccess.com",
-		"ACCESS_AUD": "aa64721dcc4f02199513008695ecb4bb3cae3f2cb932b1058c5c09109788497b",
-		// The administrators: emails or "@domain", comma-separated. They're always allowed in, on top of
-		// the Access policy, and can let other people in from Settings → People in the app (stored in D1).
-		// Empty, with nobody added in the app: everyone the Access policy lets in may use NoteFlare.
-		// Format: "you@example.com, partner@example.com, @family.example" (commas or spaces; "@domain"
-		// lets in everyone at that domain). Family: add them in Settings → People (no redeploy), or here
-		// as more administrators — either way, the SAME people must also be in the Cloudflare Access
-		// application's Allow policy, or Access stops them before NoteFlare sees them.
+		// The administrators: emails or "@domain", comma-separated. Only an address written out here
+		// (not a "@domain" match) can use the setup code; administrators let other people in from
+		// Settings → People, which gives each person a link (no redeploy). With no administrators,
+		// nobody can sign in. Format: "you@example.com, partner@example.com, @family.example".
 		// See README → "Add a family member". Placeholder to copy: "you@example.com, family@example.com"
 		"ALLOWED_EMAILS": "you@example.com",
 		// A public GitHub repository ("owner/repo") to check for new releases. "off" (or unset)
@@ -163,8 +158,7 @@
 		// count as theirs). Unset means no limit; for example "2000" for 2 GB each.
 		// "MAX_STORAGE_MB_PER_USER": "2000",
 		// Public links (shared notes and files) are served on this hostname only. It must also be
-		// in "routes" above, with no Access application in front of it. Remove both to serve links
-		// on the main host instead.
+		// in "routes" above. Remove both to serve links on the main host instead.
 		"SHARE_HOST": "share.mallownetwork.com"
 	},
 	// Daily at 03:17: empty the trash (notes trashed more than 30 days ago), backups and clean-up.
