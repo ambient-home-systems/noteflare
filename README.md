@@ -15,6 +15,12 @@ Served at `notes.mallownetwork.com`, which signs people in itself: a passkey, or
 
 </div>
 
+## About this repository
+
+This is one person's deployment of NoteFlare, built from version 0.10.0 of [the open-source NoteFlare project](https://github.com/homielab/noteflare) by its original authors (MIT, see [LICENSE](LICENSE)) and changed a good deal since: see [Changes in this copy](#changes-in-this-copy). Its `wrangler.jsonc` is set up for this deployment (its domains, its administrator, its D1 database). To run your own, fork it and change those values as [Deploy](#deploy) says; everything else works as it is.
+
+Found a security problem? Please don't open a public issue: see [Reporting a vulnerability](SECURITY.md#reporting-a-vulnerability).
+
 ## Features
 
 - 🔐 **End-to-end encryption**: Argon2id + AES-256-GCM in the browser. The server only ever stores ciphertext.
@@ -55,7 +61,7 @@ Details: [SECURITY.md](SECURITY.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE
 
 ## Deploy
 
-1. In `wrangler.jsonc`, set `ALLOWED_EMAILS` to your own email (it makes you the administrator), both custom domains under `routes` (the app's and the share host's) with `"workers_dev": false`, and `SHARE_HOST`.
+1. In `wrangler.jsonc`, set `ALLOWED_EMAILS` to your own email (it makes you the administrator), both custom domains under `routes` (the app's and the share host's) with `"workers_dev": false`, and `SHARE_HOST`. In a fork of this repository, also delete the `database_id` line under `d1_databases`: it names this deployment's database, and your first deploy creates your own and writes its id.
 2. Run `bun install`, then `bunx wrangler login`, then `bun run deploy` (build → deploy the Worker → apply D1 migrations). The first deploy writes the D1 `database_id` into `wrangler.jsonc`; commit it.
 3. Open the app. It shows **Set up NoteFlare**: enter your email and the setup code, which only someone with your Cloudflare account can read:
 
@@ -93,7 +99,7 @@ Deploys run one at a time, in order. Each one is labelled in Cloudflare with its
 
 ### One-time setup
 
-1. **Create a Cloudflare API token.** In the dashboard, go to **My Profile → API Tokens → Create Token**, start from the **Edit Cloudflare Workers** template and add **Account → D1 → Edit**. Limit it to your account and the `mallownetwork.com` zone. The deploy creates the DNS records for both hostnames; if it fails with a permissions error on a custom domain, also add **Zone → DNS → Edit**.
+1. **Create a Cloudflare API token.** In the dashboard, go to **My Profile → API Tokens → Create Token**, start from the **Edit Cloudflare Workers** template and add **Account → D1 → Edit**. Limit it to your account and your domain's zone. The deploy creates the DNS records for both hostnames; if it fails with a permissions error on a custom domain, also add **Zone → DNS → Edit**.
 2. **Add two repository secrets** under **Settings → Secrets and variables → Actions → New repository secret**:
    - `CLOUDFLARE_API_TOKEN`: the token.
    - `CLOUDFLARE_ACCOUNT_ID`: the long hex string after `dash.cloudflare.com/` in the dashboard's address bar.
@@ -162,7 +168,7 @@ Add a line here for each feature or change, so it's clear what differs from the 
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Local setup, tests, rules for safe changes, releases |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the Worker, D1, encryption and offline sync fit together |
 | [docs/API.md](docs/API.md) | Scripts and apps on `/api/v1`, the SDK and the CLI |
-| [SECURITY.md](SECURITY.md) | Threat model, what the server can see, hardening checklist |
+| [SECURITY.md](SECURITY.md) | Threat model, what the server can see, hardening checklist, reporting a vulnerability |
 | [docs/PLAN.md](docs/PLAN.md) | Planned features |
 | [branding/](branding/) | The logo and the concepts it was chosen from |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each version |

@@ -1038,20 +1038,12 @@ api.post('/auth/passkey/verify', async (c) => {
 
 // ---------- Live sync ----------
 
-/** Browsers send the cookie with cross-site socket upgrades: only our own pages may connect. */
-function sameOrigin(c: Ctx) {
-  try {
-    return new URL(c.req.header('Origin') ?? '').host === new URL(c.req.url).host
-  } catch {
-    return false // no or malformed Origin
-  }
-}
-
 /**
- * Built-in sign-in's origin check: the Origin is this request's own, scheme and port included
- * (stricter than `sameOrigin`, which compares hosts only, so an http page can't pass for the https
- * app). In development a page on another localhost port passes too: Vite serves the app on :5173
- * and proxies /api to the Worker on :8787. Only when the request itself is to localhost.
+ * Is this request from one of our own pages? The Origin must be this request's own, scheme and port
+ * included, so an http page can't pass for the https app. Used for every write with built-in sign-in,
+ * and for live sync's socket upgrades in both modes (browsers send the cookie with cross-site upgrades).
+ * In development a page on another localhost port passes too: Vite serves the app on :5173 and
+ * proxies /api to the Worker on :8787. Only when the request itself is to localhost.
  */
 function sameOriginOrLocal(c: Ctx) {
   try {
@@ -1069,7 +1061,7 @@ const OWN_KEY_VERSION = 1
 // WebSocket for the web app: the user's other open devices hear about changes (ids and versions only).
 api.get('/live', sessionOnly, async (c) => {
   if (c.req.header('Upgrade')?.toLowerCase() !== 'websocket') return c.json({ error: 'upgrade_required' }, 426)
-  if (!sameOrigin(c)) return c.json({ error: 'forbidden' }, 403)
+  if (!sameOriginOrLocal(c)) return c.json({ error: 'forbidden' }, 403)
   if (!c.env.LIVE) return c.json({ error: 'live_disabled' }, 501)
   const stub = c.env.LIVE.get(c.env.LIVE.idFromName(c.get('user')))
   return stub.fetch(new Request('https://live/connect', c.req.raw))
@@ -1080,7 +1072,7 @@ api.get('/live', sessionOnly, async (c) => {
 // your data key) for an app joining a session.
 api.get('/live/notes', sessionOnly, async (c) => {
   if (c.req.header('Upgrade')?.toLowerCase() !== 'websocket') return c.json({ error: 'upgrade_required' }, 426)
-  if (!sameOrigin(c)) return c.json({ error: 'forbidden' }, 403)
+  if (!sameOriginOrLocal(c)) return c.json({ error: 'forbidden' }, 403)
   if (!c.env.ROOMS) return c.json({ error: 'live_disabled' }, 501)
   const headers = new Headers(c.req.raw.headers)
   headers.set('X-Member', c.get('user'))
@@ -1651,7 +1643,7 @@ api.post('/spaces/:id/rotate', sessionOnly, async (c) => spaceChange(c, async ()
 // The notebook's room: a WebSocket that relays the encrypted edits of the notes you have open.
 api.get('/spaces/:id/live', sessionOnly, async (c) => {
   if (c.req.header('Upgrade')?.toLowerCase() !== 'websocket') return c.json({ error: 'upgrade_required' }, 426)
-  if (!sameOrigin(c)) return c.json({ error: 'forbidden' }, 403)
+  if (!sameOriginOrLocal(c)) return c.json({ error: 'forbidden' }, 403)
   const id = (c.req.param('id') ?? '').toLowerCase()
   const m = await spaces.memberOf(c.env.DB, id, c.get('user'))
   if (!m) return c.json({ error: 'not_found' }, 404)

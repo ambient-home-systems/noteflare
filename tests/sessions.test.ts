@@ -319,6 +319,21 @@ describe('the origin check (built-in mode)', () => {
   })
 })
 
+describe('live sync only connects from our own pages', () => {
+  it('a socket upgrade needs our exact origin: an http page on the same host is refused over https', async () => {
+    const d = builtin()
+    const s = await signIn(d.db, ADMIN)
+    const live = (path: string, origin: string | null) => d.call(path, { cookie: s.cookie, origin, headers: { Upgrade: 'websocket' } })
+    for (const path of ['/api/live', '/api/live/notes']) {
+      for (const origin of ['http://notes.example.com', 'https://notes.example.com:8443', 'https://evil.example', null]) {
+        expect((await live(path, origin)).status, `${path} from ${origin}`).toBe(403)
+      }
+      // Our own origin gets past the check (then there's no live binding in tests).
+      expect((await live(path, HOST)).status, path).not.toBe(403)
+    }
+  })
+})
+
 describe('/api/v1 ignores cookies', () => {
   it('a session cookie is no API token, and a token still works in built-in mode', async () => {
     const d = builtin()

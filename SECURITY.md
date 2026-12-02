@@ -2,6 +2,10 @@
 
 NoteFlare's whole promise is that the server can't read your notes. This file is the threat model for this deployment: what it protects, what it doesn't, and what the server can see. Read it again before changing anything in `packages/client/src/crypto.ts`, `worker/auth.ts`, `worker/sessions.ts`, `worker/signIn.ts`, `worker/totp.ts`, `worker/webauthn.ts`, `worker/tokens.ts`, `worker/shares.ts` or the note wire format.
 
+## Reporting a vulnerability
+
+Please report security problems privately, not in a public issue: on this repository's GitHub page, open **Security → Report a vulnerability**. Say what you found, how to reproduce it, and what it lets someone do. You'll get an answer there; please give a reasonable time to fix it before telling anyone else. A problem in code this copy shares with [the original NoteFlare project](https://github.com/homielab/noteflare) may affect other deployments too: it is worth reporting there as well, privately.
+
 ## Threat model
 
 ### What we protect against
