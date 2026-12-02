@@ -259,7 +259,8 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
         'paper group relative cursor-pointer overflow-hidden rounded-surface border shadow-card outline-none',
         compact && 'rounded-lg shadow-none',
         'transition-[box-shadow,opacity,translate,scale] duration-200 ease-[var(--ease-out)]',
-        compact ? 'hover:shadow-card' : 'hover:-translate-y-0.5 hover:shadow-raised active:scale-[0.985]',
+        // A shadow on hover, no lift: on a dense board a card moving under the pointer is noise.
+        compact ? 'hover:shadow-card' : 'hover:shadow-raised active:scale-[0.985]',
         note.color === 'default' ? 'border-border' : 'border-transparent',
         lifted && 'opacity-0',
         // Being dragged: a faint copy marks where it will land.

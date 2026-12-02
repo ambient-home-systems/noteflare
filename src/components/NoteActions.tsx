@@ -389,7 +389,7 @@ export interface MenuPoint {
  * page's body, since a card moves as the pointer goes over it and would carry a fixed element with it.
  * Focus goes back to whatever `onClose` chooses, not to that element.
  */
-function PointMenu({ at, onClose, className, children }: { at: MenuPoint; onClose: () => void; className?: string; children: ReactNode }) {
+export function PointMenu({ at, onClose, className, children }: { at: MenuPoint; onClose: () => void; className?: string; children: ReactNode }) {
   return createPortal(
     <DropdownMenu open onOpenChange={(o) => !o && onClose()}>
       <DropdownMenuTrigger asChild>

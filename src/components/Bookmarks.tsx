@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import {
   Archive,
   ArchiveRestore,
@@ -27,6 +27,7 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Segmented } from '@/components/ui/segmented'
 import { Tooltip } from '@/components/ui/tooltip'
+import { PointMenu, type MenuPoint } from './NoteActions'
 import { useI18n } from '@/i18n'
 import { deleteAttachments, gridObjectUrl, useAttachments } from '@/lib/attachments'
 import { filterBookmarks, hostOf, UNREAD_LEGEND_KEY, waybackUrl, type BookmarkFilter } from '@/lib/bookmarks'
@@ -69,8 +70,10 @@ interface Props {
   onCapture: () => void
   /** Hears which bookmarks the list shows after its own filters, for selecting them. */
   onShown?: (shown: Note[]) => void
-  /** Select mode: a click picks a bookmark instead of opening it. */
-  selection?: { selected: ReadonlySet<string>; onSelect: (id: string) => void }
+  /** Select mode: a click picks a bookmark instead of opening it; with Shift, every bookmark from the one picked last. */
+  selection?: { selected: ReadonlySet<string>; onSelect: (id: string, range?: boolean) => void }
+  /** Out of select mode, Ctrl/⌘+click and Shift+click pick a bookmark, starting it; absent where nothing can be picked (a viewer). */
+  onPick?: (id: string, range?: boolean) => void
   /** Empty the search box (offered when a search finds nothing). */
   onClearSearch?: () => void
   /** All, To read or Archived: kept by the notebook, so the sidebar's Archive can open archived bookmarks. */
@@ -85,7 +88,7 @@ interface Props {
 }
 
 /** The bookmark list: newest first, with read-later, archive, tags, sites and search, as rows or cards. */
-export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit, onChange, onTrash, onCapture, onShown, selection, onClearSearch, filter, onFilter: setFilter, onReorder, onMove, sort = 'manual', onSort }: Props) {
+export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit, onChange, onTrash, onCapture, onShown, selection, onPick, onClearSearch, filter, onFilter: setFilter, onReorder, onMove, sort = 'manual', onSort }: Props) {
   const { t, lang } = useI18n()
   const [tag, setTag] = useState<string | undefined>()
   const [site, setSite] = useState<string | undefined>()
@@ -230,14 +233,14 @@ export function Bookmarks({ bookmarks, categories, scopeId, query, onAdd, onEdit
         // Columns of a fixed least width; each card's content can shrink (min-w-0), so a long title never widens the page.
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-3">
           {shown.map((b) => (
-            <BookmarkCard key={b.id} bookmark={b} categories={categories} scopeId={scopeId} onEdit={onEdit} onChange={onChange} onTrash={onTrash} onTag={setTag} onSite={setSite} tools={tools} selection={selection} order={order} />
+            <BookmarkCard key={b.id} bookmark={b} categories={categories} scopeId={scopeId} onEdit={onEdit} onChange={onChange} onTrash={onTrash} onTag={setTag} onSite={setSite} tools={tools} selection={selection} onPick={onPick} order={order} />
           ))}
         </ul>
       ) : (
         // A column of rows, not a grid: a grid's column grows to the longest one-line title, and the page then scrolls sideways.
         <ul className="flex flex-col gap-1">
           {shown.map((b) => (
-            <BookmarkRow key={b.id} bookmark={b} categories={categories} scopeId={scopeId} onEdit={onEdit} onChange={onChange} onTrash={onTrash} onTag={setTag} onSite={setSite} tools={tools} selection={selection} order={order} />
+            <BookmarkRow key={b.id} bookmark={b} categories={categories} scopeId={scopeId} onEdit={onEdit} onChange={onChange} onTrash={onTrash} onTag={setTag} onSite={setSite} tools={tools} selection={selection} onPick={onPick} order={order} />
           ))}
         </ul>
       )}
@@ -424,7 +427,6 @@ function MoreMenu({
   className?: string
   phoneOnlyPrimary?: boolean
 }) {
-  const { t } = useI18n()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -433,31 +435,85 @@ function MoreMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {primary.map((a) => (
-          <DropdownMenuItem key={a.label} onSelect={a.run} className={phoneOnlyPrimary ? 'desk:hidden' : undefined}>
-            {a.icon} {a.label}
-          </DropdownMenuItem>
-        ))}
-        {primary.length > 0 && <DropdownMenuSeparator className={phoneOnlyPrimary ? 'desk:hidden' : undefined} />}
-        {extra.map((a) => (
-          <DropdownMenuItem key={a.label} onSelect={a.run} disabled={a.disabled}>
-            {a.icon} {a.label}
-          </DropdownMenuItem>
-        ))}
-        {moves.length > 0 && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">{t('sp.moveTo')}</DropdownMenuLabel>
-            {moves.map((a) => (
-              <DropdownMenuItem key={`move-${a.label}`} onSelect={a.run}>
-                {a.icon} <span className="truncate">{a.label}</span>
-              </DropdownMenuItem>
-            ))}
-          </>
-        )}
+        <MenuItems primary={primary} extra={extra} moves={moves} phoneOnlyPrimary={phoneOnlyPrimary} />
       </DropdownMenuContent>
     </DropdownMenu>
   )
+}
+
+/** What a bookmark's menu holds: under ⋯, or where the bookmark was right-clicked. */
+function MenuItems({ primary, extra, moves = [], phoneOnlyPrimary }: { primary: Action[]; extra: Action[]; moves?: Action[]; phoneOnlyPrimary?: boolean }) {
+  const { t } = useI18n()
+  return (
+    <>
+      {primary.map((a) => (
+        <DropdownMenuItem key={a.label} onSelect={a.run} className={phoneOnlyPrimary ? 'desk:hidden' : undefined}>
+          {a.icon} {a.label}
+        </DropdownMenuItem>
+      ))}
+      {primary.length > 0 && <DropdownMenuSeparator className={phoneOnlyPrimary ? 'desk:hidden' : undefined} />}
+      {extra.map((a) => (
+        <DropdownMenuItem key={a.label} onSelect={a.run} disabled={a.disabled}>
+          {a.icon} {a.label}
+        </DropdownMenuItem>
+      ))}
+      {moves.length > 0 && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">{t('sp.moveTo')}</DropdownMenuLabel>
+          {moves.map((a) => (
+            <DropdownMenuItem key={`move-${a.label}`} onSelect={a.run}>
+              {a.icon} <span className="truncate">{a.label}</span>
+            </DropdownMenuItem>
+          ))}
+        </>
+      )}
+    </>
+  )
+}
+
+/**
+ * A bookmark under the mouse, as a note on the board (Notebook's cards): Ctrl/⌘+click picks it, starting
+ * select mode, and Shift+click picks every bookmark from the one picked last to it. A plain click on its
+ * link still opens it. A right-click opens its menu where it was clicked, with every action in it (the
+ * row's hover buttons are far from the pointer). The browser's own menu stays on the link itself (Open
+ * in new tab, Copy link address), on selected text, in select mode and with Shift.
+ */
+function useBookmarkMouse(b: Note, selecting: boolean, onPick: Props['onPick'], actions: { primary: Action[]; extra: Action[]; moves: Action[] }) {
+  const [menuAt, setMenuAt] = useState<MenuPoint | null>(null)
+  const ref = useRef<HTMLLIElement>(null)
+  // Once it has closed (the menu keeps the focus while it's open), focus goes back to the bookmark's link,
+  // as it does to a menu's button.
+  const menuWasOpen = useRef(false)
+  useEffect(() => {
+    if (!menuAt && menuWasOpen.current) ref.current?.querySelector<HTMLElement>('a[href]:not([tabindex="-1"])')?.focus({ preventScroll: true })
+    menuWasOpen.current = !!menuAt
+  }, [menuAt])
+  const onClick = (e: MouseEvent<HTMLLIElement>) => {
+    if (selecting || !onPick || e.button !== 0 || !(e.ctrlKey || e.metaKey || e.shiftKey)) return
+    // Its buttons (⋯, a tag, the site) keep their own click; the link is picked, not opened in a new tab.
+    if (!e.currentTarget.contains(e.target as Node) || (e.target as HTMLElement).closest('button, input, [role=menu]')) return
+    e.preventDefault()
+    const range = e.shiftKey && !e.ctrlKey && !e.metaKey
+    // The browser took Shift+click as "select the text up to here".
+    if (range) getSelection()?.removeAllRanges()
+    onPick(b.id, range)
+  }
+  const onContextMenu = (e: MouseEvent<HTMLLIElement>) => {
+    const target = e.target as HTMLElement
+    if (!e.currentTarget.contains(target) || selecting || e.shiftKey || target.closest('a, input, textarea') || !(getSelection()?.isCollapsed ?? true)) return
+    e.preventDefault()
+    // From the keyboard there may be no pointer position: the bookmark's corner then.
+    const r = e.currentTarget.getBoundingClientRect()
+    const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom
+    setMenuAt(inside ? { x: e.clientX, y: e.clientY } : { x: r.left + 24, y: r.top + 24 })
+  }
+  const menu = menuAt && (
+    <PointMenu at={menuAt} onClose={() => setMenuAt(null)}>
+      <MenuItems primary={actions.primary} extra={actions.extra} moves={actions.moves} />
+    </PointMenu>
+  )
+  return { ref, onClick, onContextMenu, menu }
 }
 interface Action {
   label: string
@@ -507,6 +563,7 @@ type ItemProps = {
   onSite: (site: string) => void
   tools: Tools
   selection?: Props['selection']
+  onPick?: Props['onPick']
   order?: BookmarkOrder
 } & Pick<Props, 'onEdit' | 'onChange' | 'onTrash'>
 
@@ -518,7 +575,11 @@ function SelectLayer({ bookmark: b, selection }: { bookmark: Note; selection: No
       type="button"
       aria-pressed={picked}
       aria-label={b.title || hostOf(b.bookmark!.url)}
-      onClick={() => selection.onSelect(b.id)}
+      onClick={(e) => {
+        // Shift+click: every bookmark from the one picked last to this one.
+        if (e.shiftKey) getSelection()?.removeAllRanges()
+        selection.onSelect(b.id, e.shiftKey)
+      }}
       className={cn(
         'absolute inset-0 z-10 rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-ring',
         picked && 'ring-[3px] ring-primary',
@@ -537,17 +598,22 @@ function SelectLayer({ bookmark: b, selection }: { bookmark: Note; selection: No
 }
 
 /** A bookmark as a card: its preview image (or the site's icon), title, site, description and chips. */
-function BookmarkCard({ bookmark: b, categories, scopeId, onEdit, onChange, onTrash, onTag, onSite, tools, selection, order }: ItemProps) {
+function BookmarkCard({ bookmark: b, categories, scopeId, onEdit, onChange, onTrash, onTag, onSite, tools, selection, onPick, order }: ItemProps) {
   const { t } = useI18n()
   const info = b.bookmark!
   const host = hostOf(info.url)
   const category = b.category && b.category !== scopeId ? categories.byId.get(b.category) : undefined
   const { primary, extra, moves } = bookmarkActions(b, tools, t, { onEdit, onChange, onTrash })
+  const mouse = useBookmarkMouse(b, !!selection, onPick, { primary, extra, moves })
   return (
     <li
+      ref={mouse.ref}
       className={cn('group relative flex min-w-0 flex-col overflow-hidden rounded-surface border bg-surface shadow-card transition-shadow hover:shadow-raised focus-within:shadow-raised', dragLook(b, order))}
       {...itemProps(b, tools.readOnly || !!selection, order)}
+      onClick={mouse.onClick}
+      onContextMenu={mouse.onContextMenu}
     >
+      {mouse.menu}
       {selection && <SelectLayer bookmark={b} selection={selection} />}
       <a href={info.url} target="_blank" rel="noopener noreferrer" tabIndex={-1} aria-hidden className="block aspect-[1.91/1] bg-foreground/[0.05]">
         <Preview id={info.image} favicon={info.favicon} />
@@ -590,7 +656,7 @@ function Preview({ id, favicon }: { id?: unknown; favicon?: string }) {
   )
 }
 
-function BookmarkRow({ bookmark: b, categories, scopeId, onEdit, onChange, onTrash, onTag, onSite, tools, selection, order }: ItemProps) {
+function BookmarkRow({ bookmark: b, categories, scopeId, onEdit, onChange, onTrash, onTag, onSite, tools, selection, onPick, order }: ItemProps) {
   const { t } = useI18n()
   const info = b.bookmark!
   const host = hostOf(info.url)
@@ -603,15 +669,20 @@ function BookmarkRow({ bookmark: b, categories, scopeId, onEdit, onChange, onTra
     </Tooltip>
   )
   const { primary, extra, moves } = bookmarkActions(b, tools, t, { onEdit, onChange, onTrash })
+  const mouse = useBookmarkMouse(b, !!selection, onPick, { primary, extra, moves })
   return (
     <li
+      ref={mouse.ref}
       className={cn(
         'group relative flex gap-3 rounded-xl px-3 py-2.5 phone:-mx-2 phone:px-2 transition-colors hover:bg-foreground/[0.04] focus-within:bg-foreground/[0.04]',
         selection && 'pr-12',
         dragLook(b, order),
       )}
       {...itemProps(b, tools.readOnly || !!selection, order)}
+      onClick={mouse.onClick}
+      onContextMenu={mouse.onContextMenu}
     >
+      {mouse.menu}
       {selection && <SelectLayer bookmark={b} selection={selection} />}
       <Favicon id={info.favicon} />
       <div className="min-w-0 flex-1">

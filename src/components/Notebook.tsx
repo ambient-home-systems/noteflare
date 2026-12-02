@@ -573,12 +573,21 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     transition(() => setEditing(n), 'none')
   }
 
-  // Shortcuts: "/" to search, "c" for a new note, "?" for the list of shortcuts.
+  // Shortcuts: "/" to search, "c" (or Alt+N) for a new note, "j"/"k" to the next or previous card, "?" for the list of shortcuts.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement
       // Escape in the selection bar's label menu closes the menu, not select mode.
       if (e.key === 'Escape' && selected && !editing && !el.closest('[role=menu], [role=dialog], [role=alertdialog]')) return setSelected(null)
+      // Alt+N: a new note from anywhere on the board, the search box too, where "c" is typing. By the key's
+      // place, since on a Mac Option+N is a dead key. There, in a text field, Option+N is how ñ is typed,
+      // so it's left to the field. Not Ctrl/⌘+N: browsers keep that for a new window.
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyN') {
+        if (editing || selecting || el.closest('[role=dialog], [role=alertdialog], [role=menu]')) return
+        if (isMac && el.closest('input, textarea, [contenteditable]')) return
+        e.preventDefault()
+        return newNote()
+      }
       if (editing || el.closest('input, textarea, [contenteditable], [role=dialog], [role=alertdialog], [role=menu]')) return
       // Ctrl/⌘+A picks every note shown (not the page's text); Delete (⌘+⌫ on a Mac) trashes the
       // picked notes, or the card that has the focus. Both can be undone from the toast.
@@ -603,6 +612,14 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       if (e.ctrlKey || e.metaKey || e.altKey) return
       if (e.key === '/') (e.preventDefault(), searchRef.current?.focus())
       if (e.key === 'c' && !selecting) (e.preventDefault(), newNote())
+      // J and K go from card to card as the arrow keys do; with no card focused, J goes to the first.
+      if (e.key === 'j' || e.key === 'k') {
+        const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-card-open]'))
+        const from = el.closest('article[data-note]')?.querySelector<HTMLElement>('[data-card-open]')
+        const at = from ? cards.indexOf(from) : -1
+        const next = at < 0 ? (e.key === 'j' ? cards[0] : undefined) : cards[at + (e.key === 'j' ? 1 : -1)]
+        if (next) (e.preventDefault(), next.focus())
+      }
       if (e.key === '?') (e.preventDefault(), setKeysOpen(true))
     }
     window.addEventListener('keydown', onKey)
@@ -1605,8 +1622,12 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     <>
       {(shared.manager || protectedAvailable) && <NotebookSwitcher {...notebookNav} />}
       {withNew && canCreate && (
-        <Button className="mb-4 w-full justify-start" onClick={() => newNote()}>
+        <Button className="mb-4 w-full justify-start" aria-keyshortcuts="c Alt+N" onClick={() => newNote()}>
           <Plus /> {newLabel}
+          {/* Its shortcut, where there's a keyboard to press it on. */}
+          <kbd aria-hidden className="ml-auto rounded border border-primary-foreground/40 px-1.5 font-mono text-[11px] text-primary-foreground/90 touch-only:hidden">
+            C
+          </kbd>
         </Button>
       )}
       <PlacesNav
@@ -2395,10 +2416,10 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
               // The field's edge is --input, 3:1 against the header in both themes (scripts/contrast.mjs).
               className={cn(
                 'h-10 w-full rounded-full border border-input bg-surface pr-3 [@media(pointer:coarse)]:h-11 pl-10 phone:pl-9 text-sm text-ellipsis outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground focus:border-ring focus:shadow-[0_0_0_1px_var(--ring)] [&::-webkit-search-cancel-button]:hidden',
-                // Room for both key hints (shown only where there's a mouse or trackpad).
+                // Room for the key hints (shown only where there's a mouse or trackpad): "/", and from xl "Go to Ctrl K".
                 // Room for the clear button only when there's something to clear, so the placeholder fits a phone (M-20).
                 query && 'pr-9 [@media(pointer:coarse)]:pr-11',
-                !query && 'md:[@media(any-pointer:fine)]:pr-24',
+                !query && 'md:[@media(any-pointer:fine)]:pr-10 xl:[@media(any-pointer:fine)]:pr-36',
               )}
             />
             {query ? (
@@ -2406,13 +2427,14 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 <X className="size-4" />
               </button>
             ) : (
-              // "/" searches here; Ctrl/⌘+K goes anywhere (the quick switcher).
-              // Not on touch-only screens, which have no keys to press (M-19).
-              <span className="pointer-events-none absolute right-3 flex gap-1 phone:hidden touch-only:hidden" aria-hidden>
+              // "/" searches here. Ctrl/⌘+K is something else, the quick switcher, so it says so ("Go to"), and only
+              // where the field has room for both (xl). Not on touch-only screens, which have no keys to press (M-19).
+              <span className="pointer-events-none absolute right-3 flex items-center gap-1 phone:hidden touch-only:hidden" aria-hidden>
                 <kbd className="rounded border px-1.5 font-mono text-[11px] text-muted-foreground">/</kbd>
-                <kbd className="rounded border px-1.5 font-mono text-[11px] text-muted-foreground max-md:hidden" title={t('kb.switcher')}>
-                  {isMac ? '⌘K' : 'Ctrl K'}
-                </kbd>
+                <span className="ml-2 hidden items-center gap-1 text-[11px] text-muted-foreground xl:flex">
+                  {t('qs.title')}
+                  <kbd className="rounded border px-1.5 font-mono">{isMac ? '⌘K' : 'Ctrl K'}</kbd>
+                </span>
               </span>
             )}
           </label>
@@ -2677,6 +2699,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
               if (target) reorderBookmark(id, target)
             }}
             selection={selecting ? { selected: selected!, onSelect: toggleSelected } : undefined}
+            onPick={readOnly ? undefined : toggleSelected}
           />
         ) : view.kind === 'images' ? (
           <ImageLibrary library={library} query={appliedQuery} onOpenNote={openFromLibrary} tab={mediaTab} onTab={setMediaTab} />
