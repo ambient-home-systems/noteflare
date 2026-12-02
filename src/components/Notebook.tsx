@@ -20,7 +20,7 @@ import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { PHONE_QUERY, TABBAR_QUERY } from '@/lib/phone'
 import { TabBar } from './TabBar'
 import { isStandalone, setInstallHelpOpen, useInstallHelpOpen, useInstallPrompt } from '@/lib/pwa'
-import { cardName, NOTE_DRAG_TYPE, NoteCard, type ReorderHandlers } from './NoteCard'
+import { cardName, ListHeader, NOTE_DRAG_TYPE, NoteCard, type ReorderHandlers } from './NoteCard'
 import { Masonry } from './Masonry'
 import { cardProps, MAX_REVEAL, stableHandlers, type BoardState, type CardHandlers } from '@/lib/cardProps'
 import { insertChanges, neighbourId, reorderChanges } from '@/lib/reorder'
@@ -134,6 +134,8 @@ const GROUP_LABEL = { notes: 'search.groupNotes', bookmarks: 'search.groupBookma
 const sameView = (a: View, b: View) => a.kind === b.kind && (a.kind !== 'label' || a.label === (b as typeof a).label)
 const LAYOUT_KEY = 'noteflare:layout'
 type Layout = 'grid' | 'list'
+/** The list view's column: the width of a phone's screen or a tablet's, up to 64rem on a desktop screen (LIST-02). */
+const LIST_WIDTH = 'max-w-2xl lg:max-w-5xl'
 const SIDEBAR_KEY = 'noteflare:sidebar'
 
 function readSidebar(): boolean {
@@ -2327,6 +2329,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   // The bottom tab bar (M-09): a phone held upright, except while selecting, when the selection bar takes its place.
   const tabBar = useMediaQuery(TABBAR_QUERY) && !selecting
   const navLabel = wide ? (sidebar ? t('nav.hideSidebar') : t('nav.showSidebar')) : t('nav.menu')
+  // The list view's column names, once above its first section; Title and Edited sort where there's a Sort menu.
+  const listHeader =
+    layout === 'list' ? (
+      <ListHeader sort={sort} onSort={viewSortPlace ? (next) => setSort(viewSortPlace, next) : undefined} selecting={selecting} trash={view.kind === 'trash'} />
+    ) : undefined
 
   return (
     <AttachmentsContext.Provider value={attachmentsState}>
@@ -2478,7 +2485,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       {/* Room at the bottom so the last card scrolls clear of the New note button, and of the selection bar (two rows on phones). */}
       <main id="main" tabIndex={-1} data-toast-board className={cn("min-w-0 flex-1 pt-6 pb-[calc(8.5rem+env(safe-area-inset-bottom))] outline-none lg:pb-16", selecting && phone && "pb-[calc(10.5rem+env(safe-area-inset-bottom))]", tabBar && "pb-[calc(11.75rem+env(safe-area-inset-bottom))]")}>
         {/* The rows above the notes line up with them: centred like the list, or the bookmarks, on wide screens. */}
-        <div className={cn(view.kind === 'bookmarks' ? 'mx-auto max-w-3xl' : layout === 'list' && view.kind !== 'images' && 'mx-auto max-w-2xl')}>
+        <div className={cn(view.kind === 'bookmarks' ? 'mx-auto max-w-3xl' : layout === 'list' && view.kind !== 'images' && cn('mx-auto', LIST_WIDTH))}>
         {activeSpace && (
           <SpaceBanner
             space={activeSpace}
@@ -2546,7 +2553,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         {/* Wide screens: write from here, not from a floating button over the notes (FAB-01, BM-01). */}
         {!readOnly && !selecting && !store.loading && (view.kind === 'notes' || view.kind === 'label' || view.kind === 'bookmarks') && (
           <div className="mb-6 hidden lg:block">
-            <div className={cn('mx-auto flex max-w-2xl items-center gap-1 rounded-surface border bg-surface p-1.5 shadow-card', view.kind === 'bookmarks' && 'max-w-3xl')}>
+            <div className={cn('mx-auto flex max-w-2xl items-center gap-1 rounded-surface border bg-surface p-1.5 shadow-card', view.kind === 'bookmarks' ? 'max-w-3xl' : layout === 'list' && LIST_WIDTH)}>
               <button type="button" aria-keyshortcuts="c" className="min-w-0 flex-1 rounded-lg px-3 py-2 text-left text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" onClick={() => newNote()}>
                 {view.kind === 'bookmarks' ? t('bm.addLinkBar') : t('nb.takeNote')}
               </button>
@@ -2714,14 +2721,14 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
             ) : (
               <>
                 {pinned.length > 0 && (
-                  <Section label={t('nb.pinned')} layout={layout} count={shown.pinned.length} reorder="pinned">
+                  <Section label={t('nb.pinned')} layout={layout} count={shown.pinned.length} reorder="pinned" header={listHeader}>
                     {shown.pinned.map((n, i) => (
                       <NoteCard key={n.id} {...cardProps(n, i, board, cardHandlers)} />
                     ))}
                   </Section>
                 )}
                 {others.length > 0 && (
-                  <Section label={pinned.length ? t('nb.others') : undefined} hidden={t('nb.notes')} layout={layout} count={shown.others.length} reorder="others">
+                  <Section label={pinned.length ? t('nb.others') : undefined} hidden={t('nb.notes')} layout={layout} count={shown.others.length} reorder="others" header={pinned.length ? undefined : listHeader}>
                     {shown.others.map((n, i) => (
                       <NoteCard key={n.id} {...cardProps(n, shown.pinned.length + i, board, cardHandlers)} />
                     ))}
@@ -2733,7 +2740,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         )}
         {!store.loading &&
           searchGroups.map((g) => (
-            <section key={g.place} className={cn('mb-8', layout === 'list' && 'mx-auto max-w-2xl')} aria-label={t(GROUP_LABEL[g.place], { n: g.items.length })}>
+            <section key={g.place} className={cn('mb-8', layout === 'list' && cn('@container mx-auto', LIST_WIDTH))} aria-label={t(GROUP_LABEL[g.place], { n: g.items.length })}>
               <h2 className="mb-3 px-1">
                 <button type="button" className="text-sm font-medium text-link underline-offset-4 hover:underline" onClick={() => showGroup(g.place)}>
                   {t(GROUP_LABEL[g.place], { n: g.items.length })} →
@@ -3146,9 +3153,11 @@ function Chip({ active, quiet, onClick, count, title, children, icon, label }: C
   )
 }
 
-function Section({ label, hidden, layout, count, reorder, children }: { label?: string; hidden?: string; layout: Layout; count: number; reorder?: 'pinned' | 'others'; children: ReactNode }) {
+function Section({ label, hidden, layout, count, reorder, header, children }: { label?: string; hidden?: string; layout: Layout; count: number; reorder?: 'pinned' | 'others'; header?: ReactNode; children: ReactNode }) {
   return (
-    <section className={cn('mb-8', layout === 'list' && 'mx-auto max-w-2xl')}>
+    // The list is a container: its columns follow its own width, which the sidebar changes too (NoteCard.tsx).
+    <section className={cn('mb-8', layout === 'list' && cn('@container mx-auto', LIST_WIDTH))}>
+      {header}
       {label ? <h2 className="mb-3 px-1 text-sm font-medium text-muted-foreground">{label}</h2> : hidden && <h2 className="sr-only">{hidden}</h2>}
       {/* At most one column per card: two pinned notes share the row instead of leaving half of it empty. */}
       <Board layout={layout} max={count} reorder={reorder}>

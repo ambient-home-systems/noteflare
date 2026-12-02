@@ -25,3 +25,22 @@ export function shortDate(input: number | string) {
     ...(dateOnly ? { timeZone: 'UTC' } : null),
   })
 }
+
+/**
+ * When a row in the list view was last edited, as short as it can be told apart: the time for today
+ * ("14:32"), the day and month for this year ("Dec 2"), with the year before that ("Dec 2, 2025").
+ * `now` is passed in, so the boundary at midnight can be tested.
+ */
+export function listDate(ms: number, now: number = Date.now(), locale: string = dateLocale()): string {
+  const d = new Date(ms)
+  const n = new Date(now)
+  if (d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate())
+    return d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
+  if (d.getFullYear() === n.getFullYear()) return d.toLocaleDateString(locale, { day: 'numeric', month: 'short' })
+  return d.toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+/** The whole date and time, for a tooltip on a short one. */
+export function fullDateTime(ms: number, locale: string = dateLocale()): string {
+  return new Date(ms).toLocaleString(locale, { dateStyle: 'full', timeStyle: 'short' })
+}

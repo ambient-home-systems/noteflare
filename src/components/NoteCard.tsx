@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { Bell, Check, LayoutTemplate, Pin } from 'lucide-react'
+import { ArrowDown, Bell, Check, LayoutTemplate, Pin } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { Note, NotePatch } from '@/lib/notes'
 import { toggleTask } from '@/lib/notes'
@@ -15,7 +15,8 @@ import { useI18n } from '@/i18n'
 import { personName, useSpaceBoard } from '@/lib/spaces'
 import { useInProtected } from '@/lib/protected'
 import { CardTabContext } from '@/lib/cardFocus'
-import { shortDate } from '@/lib/time'
+import { fullDateTime, listDate, shortDate } from '@/lib/time'
+import { editedTime, type NoteSort } from '@/lib/sortNotes'
 import { isTemplate } from '@/lib/kinds'
 
 export interface NoteCardProps {
@@ -425,6 +426,34 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
 })
 
 /**
+ * The list view's columns on a desktop screen (LIST-02): from 1024px up, when the list is at least 42rem
+ * wide, a row is a line of a table: title and text, labels, reminder, edited, ⋯, and from 56rem the
+ * folder too. The widths are fixed, so the columns line up from row to row and with the header above
+ * them. They are container queries on the list's section (`@container`): the sidebar's width changes
+ * how wide the list is, not only the window. Narrower, a row is as it always was.
+ */
+const COL = {
+  /** Today's row, below the table: hidden once the columns show. */
+  narrowOnly: 'lg:@2xl:hidden',
+  folder: 'hidden w-40 shrink-0 items-center lg:@4xl:flex',
+  labels: 'hidden w-40 shrink-0 items-center gap-1 overflow-hidden lg:@2xl:flex lg:@4xl:w-56',
+  /** In the labels column while there's no room for the folder's own. */
+  folderInLabels: 'lg:@4xl:hidden',
+  bell: 'hidden w-4 shrink-0 justify-center lg:@2xl:flex',
+  date: 'hidden w-20 shrink-0 justify-end text-xs text-muted-foreground tabular-nums lg:@2xl:flex',
+  /** ⋯ (Restore and Delete forever in the trash), a fixed width so the date lines up while selecting too. */
+  actions: 'lg:@2xl:justify-end',
+} as const
+/** The actions' column: one ⋯, or the trash's two buttons. */
+const actionsWidth = (trash: boolean) => (trash ? 'lg:@2xl:w-16' : 'lg:@2xl:w-8')
+
+/** "+n" after the labels shown, the rest named in its tooltip. */
+const MORE = 'shrink-0 rounded-full px-1 py-0.5 text-xs text-muted-foreground tabular-nums'
+
+/** The row's padding and gaps, shared with the header so its words sit over the columns. */
+const ROW = 'flex items-center gap-3 pr-2 pl-3'
+
+/**
  * A note as one row of the list view (LIST-01): a stripe of its color, its title (or first line) and
  * one line of its text, its folder and labels, a bell when it has a reminder, when it last changed,
  * and ⋯ for its actions (faint until hover on pointer screens). About 60 px tall.
@@ -449,8 +478,20 @@ function CompactRow({ note, name, category, selecting, selected, onClick, action
     // Untitled: the name is the first line already, so the excerpt starts after it.
     return (note.title.trim() ? lines : lines.slice(1)).join(' · ')
   }, [note.body, note.title])
+  const edited = editedTime(note)
+  const reminder = !!note.reminder && !note.trashedAt && !inProtected
+  // The table's labels column: two chips, then "+n" naming the rest. While the folder shares the column
+  // (a narrower list), one label beside it, so neither is cut down to a letter.
+  const more = note.labels.slice(2)
+  const moreBesideFolder = category ? note.labels.slice(1) : more
+  const folderChip = category && (
+    <span title={category.title} className="flex min-w-0 items-center gap-1 rounded-full bg-foreground/[0.07] py-0.5 pr-2 pl-0.5 text-xs font-medium">
+      <CategoryIcon icon={category.icon} color={category.color} className="size-4 shrink-0 rounded-full [&_svg]:size-2.5" />
+      <span className="truncate">{category.title}</span>
+    </span>
+  )
   return (
-    <div onClick={onClick} className="relative z-[1] flex min-h-14 items-center gap-3 py-2 pr-2 pl-3">
+    <div onClick={onClick} className={cn(ROW, 'relative z-[1] min-h-14 py-2')}>
       <span aria-hidden className={cn('w-1 self-stretch rounded-full', note.color === 'default' ? 'bg-foreground/10' : 'bg-foreground/25')} />
       {selecting && (
         <span aria-hidden className={cn('grid size-6 shrink-0 place-items-center rounded-full border-2', selected ? 'border-primary bg-primary text-primary-foreground' : 'border-foreground/30 bg-background/60')}>
@@ -465,7 +506,7 @@ function CompactRow({ note, name, category, selecting, selected, onClick, action
         {excerpt && <p className="truncate text-xs text-muted-foreground">{excerpt}</p>}
       </div>
       {(category || note.labels.length > 0 || template) && (
-        <ul className="hidden max-w-[40%] shrink items-center gap-1 overflow-hidden md:flex">
+        <ul className={cn('hidden max-w-[40%] shrink items-center gap-1 overflow-hidden md:flex', COL.narrowOnly)}>
           {template && <TemplateChip />}
           {category && <li className="truncate rounded-full bg-foreground/[0.07] px-2 py-0.5 text-xs font-medium">{category.title}</li>}
           {note.labels.slice(0, 2).map((l) => (
@@ -475,11 +516,82 @@ function CompactRow({ note, name, category, selecting, selected, onClick, action
           ))}
         </ul>
       )}
-      {note.reminder && !note.trashedAt && !inProtected && <Bell aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
-      <time dateTime={new Date(note.updatedAt).toISOString()} className="shrink-0 text-xs text-muted-foreground tabular-nums phone:hidden">
+      <div className={COL.folder}>{folderChip}</div>
+      <ul className={COL.labels}>
+        {template && <TemplateChip />}
+        {folderChip && <li className={cn('flex min-w-0 shrink', COL.folderInLabels)}>{folderChip}</li>}
+        {note.labels.slice(0, 2).map((l, i) => (
+          <li key={l} title={l} className={cn('min-w-0 shrink truncate rounded-full bg-foreground/[0.07] px-2 py-0.5 text-xs', i === 1 && category && 'hidden lg:@4xl:block')}>
+            {l}
+          </li>
+        ))}
+        {moreBesideFolder.length > 0 && (
+          <li title={moreBesideFolder.join(', ')} className={cn(MORE, category && COL.folderInLabels)}>
+            +{moreBesideFolder.length}
+          </li>
+        )}
+        {category && more.length > 0 && (
+          <li title={more.join(', ')} className={cn(MORE, 'hidden lg:@4xl:block')}>
+            +{more.length}
+          </li>
+        )}
+      </ul>
+      {reminder && <Bell aria-hidden className={cn('size-4 shrink-0 text-muted-foreground', COL.narrowOnly)} />}
+      <span className={COL.bell}>{reminder && <Bell aria-hidden className="size-4 text-muted-foreground" />}</span>
+      <time dateTime={new Date(note.updatedAt).toISOString()} className={cn('shrink-0 text-xs text-muted-foreground tabular-nums phone:hidden', COL.narrowOnly)}>
         {shortDate(note.updatedAt)}
       </time>
-      {!selecting && actions && <div className={cn('flex shrink-0', !live && !HOVERLESS && 'opacity-60 group-hover:opacity-100')}>{actions}</div>}
+      <time dateTime={new Date(edited).toISOString()} title={fullDateTime(edited)} className={COL.date}>
+        {listDate(edited)}
+      </time>
+      {!selecting && actions ? (
+        <div className={cn('flex shrink-0', COL.actions, actionsWidth(!!note.trashedAt), !live && !HOVERLESS && 'opacity-60 group-hover:opacity-100')}>{actions}</div>
+      ) : (
+        <span aria-hidden className={cn('hidden shrink-0 lg:@2xl:block', actionsWidth(!!note.trashedAt))} />
+      )}
+    </div>
+  )
+}
+
+/**
+ * Above the list view's first section on a desktop screen: the columns' names. Title and Edited sort the
+ * place (the same choice as the Sort menu), and choosing the sort that's on goes back to Your order.
+ * Where there's no sort (Trash, Reminders) they're words only. Not inside the list itself: dragging
+ * measures the rows there (src/lib/dragPreview.ts).
+ */
+export function ListHeader({ sort, onSort, selecting, trash }: { sort?: NoteSort; onSort?: (sort: NoteSort) => void; selecting?: boolean; trash?: boolean }) {
+  const { t } = useI18n()
+  const column = (key: 'title' | 'edited', label: string, className?: string) => {
+    if (!onSort) return <span className={className}>{label}</span>
+    const on = sort === key
+    return (
+      <button
+        type="button"
+        aria-pressed={on}
+        title={on ? t('sort.useManual') : t('sort.trigger', { sort: t(key === 'title' ? 'sort.title' : 'sort.edited') })}
+        onClick={() => onSort(on ? 'manual' : key)}
+        className={cn(
+          '-mx-1 flex items-center gap-1 rounded px-1 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
+          on && 'font-medium text-foreground',
+          className,
+        )}
+      >
+        {label}
+        {/* Newest first, A to Z: the arrow points down the list. */}
+        {on && <ArrowDown aria-hidden className="size-3" />}
+      </button>
+    )
+  }
+  return (
+    <div className={cn(ROW, 'mb-1 hidden h-7 border border-transparent text-xs text-muted-foreground lg:@2xl:flex')}>
+      <span aria-hidden className="w-1 shrink-0" />
+      {selecting && <span aria-hidden className="w-6 shrink-0" />}
+      <div className="flex min-w-0 flex-1">{column('title', t('list.colTitle'))}</div>
+      <span className={cn(COL.folder, 'truncate')}>{t('list.colFolder')}</span>
+      <span className={cn(COL.labels, 'truncate')}>{t('list.colLabels')}</span>
+      <span aria-hidden className={COL.bell} />
+      <div className={COL.date}>{column('edited', t('list.colEdited'), '-mr-1')}</div>
+      <span aria-hidden className={cn('hidden shrink-0 lg:@2xl:block', actionsWidth(!!trash))} />
     </div>
   )
 }
