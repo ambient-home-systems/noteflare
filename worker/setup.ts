@@ -77,6 +77,17 @@ export async function resolveAccess<E extends AccessEnv>(env: E, store: Settings
 /** True when nobody can sign in yet and the in-app setup may run. */
 export const needsSetup = (resolved: AccessEnv) => !resolved.ACCESS_TEAM_DOMAIN || !resolved.ACCESS_AUD
 
+/**
+ * Who someone is comes from: `access` (the Cloudflare Access JWT, or DEV_USER_EMAIL on localhost),
+ * or `builtin` (NoteFlare's own session cookie; docs/LOGIN-PLAN.md). Only the exact word "builtin"
+ * (any case, trimmed) turns built-in sign-in on. Unset, "todo" or anything else is `access`, which
+ * is what every deployment ran before this setting existed, so a typo can't open a new way in.
+ */
+export type AuthMode = 'access' | 'builtin'
+export function resolveAuthMode(env: { AUTH_MODE?: string }): AuthMode {
+  return !isUnset(env.AUTH_MODE) && env.AUTH_MODE!.trim().toLowerCase() === 'builtin' ? 'builtin' : 'access'
+}
+
 /** Opens the dashboard's token form with the permissions setup needs already selected. */
 export const TOKEN_URL =
   'https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=' +

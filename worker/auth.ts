@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose'
+import { resolveAuthMode } from './setup'
 
 export interface AccessEnv {
   ACCESS_TEAM_DOMAIN: string
@@ -11,6 +12,11 @@ export interface AccessEnv {
    * `isAllowed`). Empty, with nobody added: whoever Access lets in.
    */
   ALLOWED_EMAILS?: string
+  /**
+   * `access` (unset) or `builtin`: where identity comes from (resolveAuthMode in worker/setup.ts,
+   * docs/LOGIN-PLAN.md). In built-in mode the Access JWT and DEV_USER_EMAIL are ignored.
+   */
+  AUTH_MODE?: string
 }
 
 export const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
@@ -64,14 +70,15 @@ export function clearPeopleCache(db: D1Database) {
 
 /**
  * May this verified email use NoteFlare? Administrators (ALLOWED_EMAILS) and the people they added
- * are allowed. With neither, everyone Cloudflare Access lets in is, as before people existed.
+ * are allowed. With neither, everyone Cloudflare Access lets in is, as before people existed; in
+ * built-in mode there is no Access policy behind the list, so then nobody is.
  * Sessions, API tokens and dev mode all ask here.
  */
-export async function isAllowed(email: string, env: Pick<AccessEnv, 'ALLOWED_EMAILS'>, db: D1Database): Promise<boolean> {
+export async function isAllowed(email: string, env: Pick<AccessEnv, 'ALLOWED_EMAILS' | 'AUTH_MODE'>, db: D1Database): Promise<boolean> {
   const admins = adminList(env)
   if (listMatches(admins, email)) return true
   const people = await allowedPeople(db)
-  if (!admins.length && !people.length) return true
+  if (!admins.length && !people.length) return resolveAuthMode(env) === 'access'
   return listMatches(people, email)
 }
 
@@ -129,7 +136,7 @@ export function isAccessMissing(req: Request, env: AccessEnv): boolean {
   return !req.headers.get('Cf-Access-Jwt-Assertion') && !getCookie(req.headers.get('Cookie'), 'CF_Authorization')
 }
 
-function getCookie(header: string | null, name: string): string | null {
+export function getCookie(header: string | null, name: string): string | null {
   if (!header) return null
   for (const part of header.split(';')) {
     const [k, ...v] = part.trim().split('=')

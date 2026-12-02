@@ -64,6 +64,7 @@ The Deploy workflow runs the same checks on every pull request and before every 
 | `attachments` | Images and files are lost, or served to someone else |
 | `sdkUnknownFields` | An SDK edit deletes note fields added by a newer version |
 | `revisions` | A save or a delete fails, or earlier versions of notes leak to another person, outlive their note, or are lost |
+| `sessions`, `authThrottle` | Built-in sign-in lets someone in without a valid session, keeps a session past its end, or turns on in Access mode; a stranger's failed attempts lock the owner out |
 
 A new test file joins `test:critical` in `package.json` only when it guards one of these.
 

@@ -2,7 +2,9 @@ import { Hono, type Context, type Next } from 'hono'
 import { cors } from 'hono/cors'
 import { adminList, getAccessUser, isAccessMissing, isAdmin, isAllowed, LOCAL_HOSTS, type AccessEnv } from './auth'
 import { addPerson, listPeople, removePerson } from './people'
-import { d1Settings, iosShortcutUrl, isUnset, needsSetup, resolveAccess, runSetup, SetupError, TOKEN_URL } from './setup'
+import { d1Settings, iosShortcutUrl, isUnset, needsSetup, resolveAccess, resolveAuthMode, runSetup, SetupError, TOKEN_URL } from './setup'
+import { clearSessionCookie, endSession, endSessionsOfRemoved, hasSessionCookie, purgeSessions, readSessionToken, verifySession } from './sessions'
+import { purgeThrottle } from './authThrottle'
 import { generateToken, hashToken, toApiToken, tokenPrefix, verifyToken, type TokenRow } from './tokens'
 import { openApiSpec } from './openapi'
 import { backupKey, isBackupDate, listBackups, runScheduledBackups, toNote, toVault, type NoteRow, type VaultRow } from './backups'
@@ -73,6 +75,8 @@ interface Env extends AccessEnv, UpdateEnv, push.PushEnv {
   /** Optional per-IP limits (wrangler.jsonc `ratelimits`). Without them nothing is limited. */
   TOKEN_LIMITER?: RateLimiter
   SETUP_LIMITER?: RateLimiter
+  /** Per-IP limit on the sign-in routes a stranger can call (built-in sign-in). */
+  AUTH_LIMITER?: RateLimiter
   /** Per-IP limit on fetching pages for bookmark previews. */
   UNFURL_LIMITER?: RateLimiter
   /** Largest file, in MB before encryption (default 250). */
@@ -96,7 +100,14 @@ interface Env extends AccessEnv, UpdateEnv, push.PushEnv {
 export { LiveSync } from './liveObject'
 export { SpaceRoom } from './roomObject'
 
-type Vars = { user: string; scope: TokenScope; via: 'session' | 'token'; access: AccessEnv }
+type Vars = {
+  user: string
+  scope: TokenScope
+  via: 'session' | 'token'
+  access: AccessEnv
+  /** Built-in sign-in: the id of the session row this request came with. Unset in Access mode. */
+  sessionId?: string
+}
 type Ctx = Context<{ Bindings: Env; Variables: Vars }>
 
 const MAX_CIPHERTEXT = MAX_NOTE_CIPHERTEXT // ~384 KB plaintext / note
@@ -122,7 +133,35 @@ const inRange = (v: unknown, [lo, hi]: readonly [number, number]) => Number.isIn
 const api = new Hono<{ Bindings: Env; Variables: Vars }>()
 const isV1 = (c: Ctx) => c.req.path.startsWith('/api/v1/')
 
+/**
+ * The sign-in routes a stranger may call (built-in sign-in, docs/LOGIN-PLAN.md). They have no
+ * identity, are `404` in Access mode, and pass the per-IP AUTH_LIMITER before any D1 work.
+ * Every other /api/auth route needs a signed-in session like the rest of /api.
+ */
+const PUBLIC_AUTH_PATH = /^\/api\/auth\/(?:prelogin|login|recover|passkey\/(?:options|verify)|invite\/(?:check|redeem)|bootstrap)$/
+
 api.use('*', async (c, next) => {
+  // Sign-in is for the web app only: never under /api/v1, where a token would reach it.
+  if (isV1(c) && c.req.path.startsWith('/api/v1/auth/')) return c.json({ error: 'not_found' }, 404)
+  const mode = resolveAuthMode(c.env)
+  if (mode === 'builtin' && !isV1(c)) {
+    // With NoteFlare's own cookie, a change must come from NoteFlare's own pages (on top of the
+    // SameSite=Strict cookie and the JSON rule below).
+    if (c.req.method !== 'GET' && !sameOriginOrLocal(c)) {
+      return c.json({ error: 'forbidden', message: 'Cross-origin request refused.' }, 403, { 'Cache-Control': 'no-store' })
+    }
+  }
+  if (PUBLIC_AUTH_PATH.test(c.req.path)) {
+    if (mode !== 'builtin') return c.json({ error: 'not_found' }, 404, { 'Cache-Control': 'no-store' })
+    if (await isRateLimited(c.env.AUTH_LIMITER, c.req.raw)) return tooMany(c, { 'Cache-Control': 'no-store' })
+    if (c.req.method === 'POST' && !c.req.header('Content-Type')?.toLowerCase().startsWith('application/json')) {
+      return c.json({ error: 'unsupported_media_type', message: 'Send JSON with Content-Type: application/json.' }, 415, { 'Cache-Control': 'no-store' })
+    }
+    await next()
+    c.header('Cache-Control', 'no-store')
+    return
+  }
+
   const access = await accessFor(c)
   if (isV1(c)) {
     const m = /^Bearer\s+(\S+)$/i.exec(c.req.header('Authorization') ?? '')
@@ -135,6 +174,21 @@ api.use('*', async (c, next) => {
     c.set('scope', t.scope)
     c.set('via', 'token')
     c.set('access', access)
+  } else if (mode === 'builtin') {
+    // Built-in sign-in: NoteFlare's own session cookie only. An Access JWT and DEV_USER_EMAIL are ignored.
+    const token = readSessionToken(c.req.raw)
+    const session = token ? await verifySession(c.env.DB, token, c.executionCtx) : null
+    if (!session) {
+      const body = { error: 'unauthorized', login: 'builtin', ...((await isFirstRun(c.env.DB)) && { firstRun: true }) }
+      // A cookie that no longer signs in is removed, so the browser stops sending it.
+      return c.json(body, 401, hasSessionCookie(c.req.raw) ? { 'Set-Cookie': clearSessionCookie(c.req.raw) } : {})
+    }
+    if (!(await isAllowed(session.user, access, c.env.DB))) return c.json({ error: 'not_allowed', email: session.user }, 403)
+    c.set('user', session.user)
+    c.set('scope', 'write')
+    c.set('via', 'session')
+    c.set('access', access)
+    c.set('sessionId', session.id)
   } else {
     const user = await getAccessUser(c.req.raw, access)
     if (!user) {
@@ -166,8 +220,18 @@ api.use('*', async (c, next) => {
   if (c.res.status !== 101 && !c.res.headers.has('Cache-Control')) c.header('Cache-Control', 'no-store')
 })
 
-function tooMany(c: Context) {
-  return c.json(rateLimitedBody, 429, { 'Retry-After': String(RETRY_AFTER_S) })
+function tooMany(c: Context, headers: Record<string, string> = {}) {
+  return c.json(rateLimitedBody, 429, { 'Retry-After': String(RETRY_AFTER_S), ...headers })
+}
+
+// Once a vault exists it never stops existing, so that answer is kept for the isolate's life.
+const hasVaults = new WeakSet<object>()
+/** True while this deployment has no vault at all: the built-in sign-in shows its first-run screen. */
+async function isFirstRun(db: D1Database): Promise<boolean> {
+  if (hasVaults.has(db)) return false
+  const row = await db.prepare('SELECT 1 FROM vaults LIMIT 1').first()
+  if (row) hasVaults.add(db)
+  return !row
 }
 
 function unauthorized(c: Ctx, error: string, message: string) {
@@ -344,6 +408,22 @@ function sameOrigin(c: Ctx) {
     return new URL(c.req.header('Origin') ?? '').host === new URL(c.req.url).host
   } catch {
     return false // no or malformed Origin
+  }
+}
+
+/**
+ * Built-in sign-in's origin check: the Origin is this request's own, scheme and port included
+ * (stricter than `sameOrigin`, which compares hosts only, so an http page can't pass for the https
+ * app). In development a page on another localhost port passes too: Vite serves the app on :5173
+ * and proxies /api to the Worker on :8787. Only when the request itself is to localhost.
+ */
+function sameOriginOrLocal(c: Ctx) {
+  try {
+    const own = new URL(c.req.url)
+    const origin = new URL(c.req.header('Origin') ?? '')
+    return origin.origin === own.origin || (LOCAL_HOSTS.has(own.hostname) && LOCAL_HOSTS.has(origin.hostname))
+  } catch {
+    return false // no or malformed Origin ("null" included)
   }
 }
 
@@ -827,9 +907,25 @@ api.get('/keys/:email', sessionOnly, async (c) => {
 
 api.get('/people', sessionOnly, async (c) => send(c, await listPeople(c.env.DB, c.get('access'), c.get('user'))))
 api.post('/people', sessionOnly, async (c) => send(c, await addPerson(c.env.DB, c.get('access'), c.get('user'), await jsonBody(c))))
-api.delete('/people/:email', sessionOnly, async (c) =>
-  send(c, await removePerson(c.env.DB, c.get('access'), c.get('user'), decodeURIComponent(c.req.param('email') ?? ''))),
-)
+api.delete('/people/:email', sessionOnly, async (c) => {
+  const entry = decodeURIComponent(c.req.param('email') ?? '').trim().toLowerCase()
+  const r = await removePerson(c.env.DB, c.get('access'), c.get('user'), entry)
+  // Built-in sign-in: their sessions end now (Access mode has none). Being off the list already
+  // stops them on the next request; this also removes the rows.
+  if (r.status === 204) await endSessionsOfRemoved(c.env.DB, entry, (u) => isAllowed(u, c.get('access'), c.env.DB))
+  return send(c, r)
+})
+
+// ---------- Built-in sign-in (docs/LOGIN-PLAN.md) ----------
+
+// End this session: the row goes and the cookie with it. The browser's HTTP cache is emptied too, as
+// /api/signout does. Access mode has no sessions: signing out there is Access's own logout.
+api.post('/auth/signout', sessionOnly, async (c) => {
+  const id = c.get('sessionId')
+  if (resolveAuthMode(c.env) !== 'builtin' || !id) return c.json({ error: 'not_found' }, 404)
+  await endSession(c.env.DB, id)
+  return c.body(null, 204, { 'Set-Cookie': clearSessionCookie(c.req.raw), 'Clear-Site-Data': '"cache"', 'Cache-Control': 'no-store' })
+})
 
 api.get('/spaces', sessionOnly, async (c) => c.json(await spaces.listSpaces(c.env.DB, c.get('user'))))
 // Your shared notebooks for a downloaded backup, still encrypted (null when there are none).
@@ -1313,7 +1409,8 @@ async function accessFor(c: Ctx): Promise<AccessEnv> {
 }
 
 function canSetUp(c: Ctx, access: AccessEnv) {
-  return needsSetup(access) && !LOCAL_HOSTS.has(new URL(c.req.url).hostname)
+  // Built-in sign-in needs no Access application, so the Access setup never runs then.
+  return resolveAuthMode(c.env) === 'access' && needsSetup(access) && !LOCAL_HOSTS.has(new URL(c.req.url).hostname)
 }
 
 app.get('/api/setup', async (c) => {
@@ -1519,6 +1616,13 @@ export default {
     await spaces.purgeSpaceTrash(env.DB).catch(() => {})
     await live.purgeNoteUpdates(env.DB)
     await push.purgeSentReminders(env.DB).catch(() => {}) // the table may not exist yet
+    // Built-in sign-in: what has expired (the tables may not exist yet).
+    await purgeSessions(env.DB).catch(() => {})
+    await purgeThrottle(env.DB).catch(() => {})
+    const now = Date.now()
+    await env.DB.prepare('DELETE FROM auth_challenges WHERE expires_at <= ?').bind(now).run().catch(() => {})
+    await env.DB.prepare('DELETE FROM trusted_devices WHERE expires_at <= ?').bind(now).run().catch(() => {})
+    await env.DB.prepare('DELETE FROM invites WHERE expires_at <= ?').bind(now).run().catch(() => {})
     // Thin and expire earlier versions, then count what each person's take.
     await revisions.dailyRevisions(env.DB).catch(() => {})
     if (env.ATTACHMENTS) await purgeStaleUploads(env.DB, env.ATTACHMENTS).catch(() => {})

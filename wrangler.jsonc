@@ -117,6 +117,16 @@
 				"limit": 120,
 				"period": 60
 			}
+		},
+		{
+			// Built-in sign-in (AUTH_MODE "builtin"): the sign-in routes anyone can call, per IP.
+			// Unused in Access mode, where those routes answer 404.
+			"name": "AUTH_LIMITER",
+			"namespace_id": "1006",
+			"simple": {
+				"limit": 20,
+				"period": 60
+			}
 		}
 	],
 	"vars": {
