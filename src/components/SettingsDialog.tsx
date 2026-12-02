@@ -23,6 +23,8 @@ export interface SettingsActions {
   recoveryCode?: () => void
   /** Settings → Security → Authenticator app (built-in sign-in's second proof). */
   authenticator?: () => void
+  /** Settings → Security → Browsers: where you're signed in, and the trusted ones. */
+  browsers?: () => void
   identity?: () => void
   backup: () => void
   storage?: () => void
@@ -206,6 +208,7 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
                   {actions.identity && <Row icon={<ShieldCheck />} title={t('nb.yourKey')} body={t('set.identityBody')} onClick={actions.identity} />}
                   {actions.recoveryCode && <Row icon={<LifeBuoy />} title={t('rc.title')} body={t('set.recoveryBody')} onClick={actions.recoveryCode} />}
                   {actions.authenticator && <Row icon={<Smartphone />} title={t('totp.title')} body={t('set.totpBody')} onClick={actions.authenticator} />}
+                  {actions.browsers && <Row icon={<MonitorSmartphone />} title={t('br.title')} body={t('set.browsersBody')} onClick={actions.browsers} />}
                   <li className="px-3 pt-2 text-xs text-pretty text-muted-foreground">{t('set.recoveryNote')}</li>
                   {/* Accounts made before built-in sign-in: the recovery code signs in only once a new one is made. */}
                   {signInStatus && !signInStatus.recovery && <li className="px-3 pt-1 text-xs text-pretty text-muted-foreground">{t('set.recoveryNoSignIn')}</li>}

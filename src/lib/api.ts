@@ -133,7 +133,47 @@ export interface PeopleList {
   admins: string[]
   people: { email: string; addedBy: string; addedAt: number }[]
   editable: boolean
+  /** Built-in sign-in: each address's latest link. */
+  invites?: InviteInfo[]
 }
+
+/** A link an administrator made (built-in sign-in): to join, or to sign in once. Never its token. */
+export interface InviteInfo {
+  email: string
+  kind: 'join' | 'signin'
+  createdAt: number
+  expiresAt: number
+  usedAt: number | null
+}
+
+/** A new link, shown once: `${origin}/join#${token}`. */
+export interface NewLink {
+  token: string
+  expiresAt: number
+  kind: 'join' | 'signin'
+}
+
+/** A signed-in browser (built-in sign-in), for Settings → Security. */
+export interface SessionInfo {
+  id: string
+  browser: string | null
+  createdAt: number
+  lastSeenAt: number
+  current: boolean
+}
+
+/** A trusted browser: the passphrase alone signs in there. */
+export interface DeviceInfo {
+  id: string
+  browser: string | null
+  createdAt: number
+  lastUsedAt: number | null
+  expiresAt: number
+  current: boolean
+}
+
+/** The address of a link, from its token. The token goes after #, so the browser never sends it anywhere. */
+export const linkUrl = (token: string) => `${location.origin}/join#${token}`
 
 /** Binary requests (attachments). The server marks them no-store; the app keeps its own encrypted copy (blobCache). */
 async function raw(path: string, init?: RequestInit): Promise<Response> {
@@ -200,7 +240,8 @@ export const api = {
     req<{ ok: true; teamDomain: string }>('/setup', { method: 'POST', body: JSON.stringify({ token, emails }) }),
   me: () => req<AppMe>('/me'),
   listPeople: () => req<PeopleList>('/people'),
-  addPerson: (email: string) => req<PeopleList['people'][number]>('/people', { method: 'POST', body: JSON.stringify({ email }) }),
+  addPerson: (email: string) => req<PeopleList['people'][number] & { invite?: NewLink }>('/people', { method: 'POST', body: JSON.stringify({ email }) }),
+  newLink: (email: string) => req<NewLink>(`/people/${encodeURIComponent(email)}/link`, { method: 'POST', body: '{}' }),
   removePerson: (email: string) => req<void>(`/people/${encodeURIComponent(email)}`, { method: 'DELETE' }),
   version: (refresh = false) => req<VersionInfo>(refresh ? '/version?refresh=1' : '/version'),
   getVault: () => req<VaultRecord>('/vault'),
@@ -220,10 +261,20 @@ export const api = {
     req<{ totp: true }>('/auth/totp/confirm', { method: 'POST', body: JSON.stringify({ code, ...(currentAuthKey && { currentAuthKey }) }) }),
   removeTotp: (currentAuthKey: string) => req<void>('/auth/totp', { method: 'DELETE', body: JSON.stringify({ currentAuthKey }) }),
   /** Add a passkey's wrapped key; with `registration` the server verifies it and it also signs in. */
-  addPasskey: (p: Omit<PasskeyRecord, 'createdAt' | 'signIn'> & { registration?: unknown }) => req<PasskeyRecord>('/passkeys', { method: 'POST', body: JSON.stringify(p) }),
+  addPasskey: (p: Omit<PasskeyRecord, 'createdAt' | 'signIn'> & { registration?: unknown; currentAuthKey?: string }) => req<PasskeyRecord>('/passkeys', { method: 'POST', body: JSON.stringify(p) }),
   passkeyOptions: () => req<CreationOptionsJSON>('/auth/passkeys/options', { method: 'POST', body: '{}' }),
   passkeySignInOptions: () => req<RequestOptionsJSON>('/auth/passkey/options', { method: 'POST', body: '{}' }),
   passkeySignIn: (assertion: unknown) => req<VaultRecord>('/auth/passkey/verify', { method: 'POST', body: JSON.stringify(assertion) }),
+  inviteCheck: (token: string) => req<{ email: string; hasVault: boolean }>('/auth/invite/check', { method: 'POST', body: JSON.stringify({ token }) }),
+  inviteRedeem: (token: string, fresh?: { vault: VaultRecord } & VaultKeys) =>
+    req<VaultRecord>('/auth/invite/redeem', { method: 'POST', body: JSON.stringify({ token, ...fresh }) }),
+  bootstrap: (email: string, setupCode: string, fresh?: { vault: VaultRecord } & VaultKeys) =>
+    req<VaultRecord>('/auth/bootstrap', { method: 'POST', body: JSON.stringify({ email, setupCode, ...fresh }) }),
+  sessions: () => req<SessionInfo[]>('/auth/sessions'),
+  endOneSession: (id: string) => req<void>(`/auth/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  endOtherSessions: () => req<void>('/auth/sessions', { method: 'DELETE' }),
+  devices: () => req<DeviceInfo[]>('/auth/devices'),
+  forgetDevice: (id: string) => req<void>(`/auth/devices/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   listShares: () => req<ShareInfo[]>('/shares'),
   createShare: (body: CreateShareBody) => req<ShareInfo>('/shares', { method: 'POST', body: JSON.stringify(body) }),
   revokeShare: (id: string) => req<void>(`/shares/${id}`, { method: 'DELETE' }),

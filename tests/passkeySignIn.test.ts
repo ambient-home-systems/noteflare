@@ -129,6 +129,24 @@ describe('adding a passkey that signs in', () => {
     expect((await addSignInPasskey(d, mine, { salt: btoa('s'.repeat(32)) })).res.status).toBe(400)
   })
 
+  it('once the account has a sign-in key, a session alone can\'t add a passkey that signs in: it needs the passphrase\'s key', async () => {
+    const d = deployment()
+    const authKey = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', Uint8Array.from(atob(authKey), (ch) => ch.charCodeAt(0))))
+    d.db.sqlite.prepare('UPDATE vaults SET auth_verifier = ?').run([...digest].map((b) => b.toString(16).padStart(2, '0')).join(''))
+    const cookie = await signedIn(d)
+    const attempt = async (currentAuthKey?: string) => {
+      const options = (await d.call('POST', '/api/auth/passkeys/options', {}, { cookie })).body
+      const pk = await newSoftPasskey(fromB64url(options.user.id))
+      const registration = await softRegister(pk, { challenge: options.challenge, origin: HOST, rpId: RP })
+      return d.call('POST', '/api/passkeys', { id: pk.id, name: 'k', salt: SIGNIN_PRF_SALT, wrappedDek: WRAPPED, registration, ...(currentAuthKey && { currentAuthKey }) }, { cookie })
+    }
+    expect((await attempt()).body).toEqual({ error: 'wrong_key' })
+    expect((await attempt(btoa('x'.repeat(32)))).body).toEqual({ error: 'wrong_key' })
+    expect((await attempt(authKey)).status).toBe(201)
+    expect(d.db.sqlite.prepare('SELECT COUNT(*) AS n FROM passkeys').get()).toEqual({ n: 1 })
+  })
+
   it('a passkey added without a registration only unlocks, as before', async () => {
     const d = deployment()
     const cookie = await signedIn(d)

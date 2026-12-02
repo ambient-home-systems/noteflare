@@ -76,6 +76,13 @@ type Status =
   | 'unlocked'
   /** Built-in sign-in, and this browser isn't signed in: one passphrase both signs in and unlocks. */
   | 'signed-out'
+  /** Built-in sign-in: an administrator with the setup code (the first one, or one locked out). */
+  | 'setup-code'
+  /** Built-in sign-in: opened from a link (/join#…), to join or to sign in once. */
+  | 'joining'
+
+/** What a link (/join#…) is for: someone new joining, or someone with a vault signing in once. Null: it doesn't work (used, expired, or not a link). */
+export type JoinInfo = { email: string; hasVault: boolean } | null
 
 /** What signIn answers when the server wants a second proof on this browser: the ways it takes (`totp`), maybe none. */
 export interface NeedsSecondFactor {
@@ -172,6 +179,25 @@ interface VaultState {
   refreshSignInStatus(): Promise<void>
   /** The passphrase's sign-in key, proving it's you for a change on the server; WrongSecretError if it doesn't unlock. */
   passphraseKey(passphrase: string): Promise<string>
+  /** Built-in: nobody has a vault yet (the setup-code screen is the first administrator's). */
+  firstRun: boolean
+  /** Built-in, first run: ALLOWED_EMAILS names nobody, so nobody can be let in. */
+  noAdmins: boolean
+  /** Show the setup-code screen (an administrator who is locked out), or go back to signing in. */
+  showSetupCode(show: boolean): void
+  /**
+   * The setup code, for an address in ALLOWED_EMAILS. Resolves 'new' when that address has no vault
+   * yet (call bootstrapNew), or 'signed-in' (signed in, locked: the unlock screen follows).
+   */
+  bootstrap(email: string, code: string): Promise<'new' | 'signed-in'>
+  /** The first administrator: create the vault with this passphrase; returns the recovery code (then finishSetup). */
+  bootstrapNew(email: string, code: string, passphrase: string): Promise<string>
+  /** The link this page was opened with (status 'joining'). */
+  joinInfo: JoinInfo
+  /** Join with a new passphrase; returns the recovery code (then finishSetup). */
+  joinNew(passphrase: string): Promise<string>
+  /** A sign-in link: signed in once, then the unlock screen. */
+  joinExisting(): Promise<void>
 }
 
 const VaultContext = createContext<VaultState | null>(null)
@@ -190,6 +216,11 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   const [login, setLogin] = useState<'access' | 'builtin'>('access')
   const loginRef = useRef<'access' | 'builtin'>('access')
   const [signInStatus, setSignInStatus] = useState<SignInStatus | null>(null)
+  const [firstRun, setFirstRun] = useState(false)
+  const [noAdmins, setNoAdmins] = useState(false)
+  const [joinInfo, setJoinInfo] = useState<JoinInfo>(null)
+  /** The token from /join#…, held in memory only: it's gone from the address bar at once. */
+  const joinToken = useRef<string | null>(null)
   const record = useRef<VaultRecord | null>(null)
 
   const setLoginMode = useCallback((mode: 'access' | 'builtin') => {
@@ -233,6 +264,18 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     ;(async () => {
       const cached = await localStore.getMeta()
       if (cached?.login === 'builtin') setLoginMode('builtin')
+      // Opened from a link (built-in sign-in): the token is after #, so it never reached the server.
+      // Take it out of the address (and history) at once, then ask what it's for.
+      const link = import.meta.env.VITE_DEMO !== '1' && location.pathname === '/join' ? /^#([A-Za-z0-9_-]{43})$/.exec(location.hash) : null
+      if (location.pathname === '/join' && import.meta.env.VITE_DEMO !== '1') {
+        history.replaceState(null, '', '/join')
+        setLoginMode('builtin')
+        joinToken.current = link?.[1] ?? null
+        const info = joinToken.current ? await api.inviteCheck(joinToken.current).catch(() => null) : null
+        setJoinInfo(info)
+        if (info) setEmail(info.email)
+        return setStatus('joining')
+      }
       try {
         const me = await api.me()
         await applyMe(me)
@@ -260,6 +303,13 @@ export function VaultProvider({ children }: { children: ReactNode }) {
             setLoginMode('builtin')
             await localStore.setMeta({ login: 'builtin' })
             setEmail(cached?.email || null)
+            const b = e.body as { firstRun?: boolean; noAdmins?: boolean } | null
+            // Nobody has a vault yet: the first administrator comes in with the setup code.
+            if (b?.firstRun) {
+              setFirstRun(true)
+              setNoAdmins(!!b.noAdmins)
+              return setStatus('setup-code')
+            }
             return setStatus('signed-out')
           }
           if (reason !== 'access_not_set_up') return setStatus('unauthorized')
@@ -398,7 +448,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     async (passphrase: string, name: string) => {
       const latest = await api.getVault()
       // Check the passphrase before creating anything on the device.
-      const copy = await unlockWithPassphrase(latest, passphrase, true)
+      const { dek: copy, authKey } = await unlockWithPassphraseKeys(latest, passphrase, true)
       // A passkey that also signs in: the server's challenge, verified when it's saved, with the one
       // PRF input every sign-in passkey shares. A server not ready for it (migration 0020 not applied)
       // gets one that only unlocks, as before.
@@ -411,7 +461,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
         const { id, prf, registration } = await createSignInPasskey(options, SIGNIN_PRF_SALT)
         const wrappedDek = await wrapDekForPasskey(copy, prf, id)
         await unwrapWithPasskey(wrappedDek, prf, id) // prove the new copy unwraps before saving it
-        added = await api.addPasskey({ id, name, salt: SIGNIN_PRF_SALT, wrappedDek, registration })
+        // The passphrase's sign-in key proves it's the owner adding a way in, not just a session.
+        added = await api.addPasskey({ id, name, salt: SIGNIN_PRF_SALT, wrappedDek, registration, currentAuthKey: authKey })
       } else {
         const salt = newPasskeySalt()
         const { id, prf } = await createPasskey(email ?? 'NoteFlare', salt)
@@ -614,6 +665,81 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     [addPasskey, removePasskey],
   )
 
+  /** Created in this browser by the first administrator or someone joining: kept until the recovery code is saved. */
+  const startNewAccount = useCallback((dek: CryptoKey) => {
+    startOnboarding()
+    offerPasskey()
+    pendingDek.current = dek
+  }, [])
+
+  const showSetupCode = useCallback((show: boolean) => setStatus(show ? 'setup-code' : 'signed-out'), [])
+
+  const bootstrap = useCallback(
+    async (emailIn: string, code: string): Promise<'new' | 'signed-in'> => {
+      let rec: VaultRecord
+      try {
+        rec = await api.bootstrap(emailIn.trim().toLowerCase(), code.trim())
+      } catch (e) {
+        if (apiErrorCode(e) === 'vault_required') return 'new'
+        throw signInError(e)
+      }
+      await enterSession(rec)
+      setStatus('locked')
+      return 'signed-in'
+    },
+    [enterSession],
+  )
+
+  const bootstrapNew = useCallback(
+    async (emailIn: string, code: string, passphrase: string) => {
+      const created = await createVault(passphrase)
+      let rec: VaultRecord
+      try {
+        rec = await api.bootstrap(emailIn.trim().toLowerCase(), code.trim(), { vault: created.record, authKey: created.authKey, recoveryAuthKey: created.recoveryAuthKey })
+      } catch (e) {
+        throw signInError(e)
+      }
+      await enterSession(rec)
+      setFirstRun(false)
+      startNewAccount(created.dek)
+      return created.recoveryCode
+    },
+    [enterSession, startNewAccount],
+  )
+
+  const joinNew = useCallback(
+    async (passphrase: string) => {
+      if (!joinToken.current) throw new SignInError('invalid_link')
+      const created = await createVault(passphrase)
+      let rec: VaultRecord
+      try {
+        rec = await api.inviteRedeem(joinToken.current, { vault: created.record, authKey: created.authKey, recoveryAuthKey: created.recoveryAuthKey })
+      } catch (e) {
+        throw apiErrorCode(e) === 'invalid_link' ? new SignInError('invalid_link') : e
+      }
+      joinToken.current = null
+      history.replaceState(null, '', '/')
+      await enterSession(rec)
+      startNewAccount(created.dek)
+      return created.recoveryCode
+    },
+    [enterSession, startNewAccount],
+  )
+
+  const joinExisting = useCallback(async () => {
+    if (!joinToken.current) throw new SignInError('invalid_link')
+    let rec: VaultRecord
+    try {
+      rec = await api.inviteRedeem(joinToken.current)
+    } catch (e) {
+      throw apiErrorCode(e) === 'invalid_link' ? new SignInError('invalid_link') : e
+    }
+    joinToken.current = null
+    history.replaceState(null, '', '/')
+    await enterSession(rec)
+    setStatus('locked')
+  }, [enterSession])
+
   const sessionExpired = useCallback(() => {
     if (loginRef.current !== 'builtin') return location.assign('/') // Access signs in again on the way back
     setDek(null)
@@ -667,6 +793,14 @@ export function VaultProvider({ children }: { children: ReactNode }) {
         signInStatus,
         refreshSignInStatus,
         passphraseKey,
+        firstRun,
+        noAdmins,
+        showSetupCode,
+        bootstrap,
+        bootstrapNew,
+        joinInfo,
+        joinNew,
+        joinExisting,
       }}
     >
       {children}

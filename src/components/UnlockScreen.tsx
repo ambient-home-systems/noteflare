@@ -97,7 +97,208 @@ export function UnlockScreen() {
   if (status === 'setup') return <SetupFlow />
   if (status === 'locked') return <LockedFlow />
   if (status === 'signed-out') return <SignInFlow />
+  if (status === 'setup-code') return <SetupCodeFlow />
+  if (status === 'joining') return <JoinFlow />
   return null
+}
+
+/** The two passphrase fields of a new account, with the running count until it's long enough. */
+function NewPassphraseFields({ pass, setPass, repeat, setRepeat }: { pass: string; setPass: (v: string) => void; repeat: string; setRepeat: (v: string) => void }) {
+  const { t } = useI18n()
+  return (
+    <>
+      <Field
+        label={t('unlock.passphrase')}
+        reveal
+        autoComplete="new-password"
+        autoFocus
+        value={pass}
+        onChange={(e) => setPass(e.target.value)}
+        hint={t('unlock.passphraseHint', { n: MIN_PASSPHRASE })}
+        note={
+          pass.length < MIN_PASSPHRASE ? (
+            <p aria-live="polite" className="text-sm tabular-nums text-muted-foreground">
+              {t('unlock.counter', { n: pass.length, min: MIN_PASSPHRASE })}
+            </p>
+          ) : null
+        }
+      />
+      <Field label={t('unlock.confirmPassphrase')} reveal repeatOf={pass} autoComplete="new-password" value={repeat} onChange={(e) => setRepeat(e.target.value)} />
+    </>
+  )
+}
+
+/** The command that reads the setup code from D1 (the database's name, as in wrangler.jsonc). */
+const SETUP_CODE_COMMAND = `bunx wrangler d1 execute noteflare --remote --command "SELECT value FROM settings WHERE key = 'setup_code'"`
+
+/**
+ * Built-in sign-in, an administrator with the setup code: the first one, on a deployment nobody uses
+ * yet, or one who has lost every way in. The code is read from the deployment's own D1, which takes
+ * control of the Cloudflare account: that is the proof. With no vault yet, a passphrase follows.
+ */
+function SetupCodeFlow() {
+  const { t } = useI18n()
+  const { email: lastEmail, firstRun, noAdmins, showSetupCode, bootstrap, bootstrapNew, finishSetup } = useVault()
+  const [address, setAddress] = useState(lastEmail ?? '')
+  const [code, setCode] = useState('')
+  const [step, setStep] = useState<'code' | 'passphrase'>('code')
+  const [pass, setPass] = useState('')
+  const [repeat, setRepeat] = useState('')
+  const [recovery, setRecovery] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+
+  if (noAdmins)
+    return (
+      <Frame>
+        <Heading>{t('first.title')}</Heading>
+        <p className="mt-3 text-muted-foreground">{t('first.noAdmins')}</p>
+      </Frame>
+    )
+
+  if (recovery)
+    return (
+      <Frame>
+        <Heading>{t('unlock.recoveryTitle')}</Heading>
+        <p className="mt-3 mb-6 text-muted-foreground">{t('unlock.recoveryBody')}</p>
+        <RecoveryCodeSave code={recovery} email={address.trim().toLowerCase()} doneLabel={t('unlock.open')} onDone={finishSetup} />
+      </Frame>
+    )
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      if (!address.trim()) throw new InputError(t('signin.enterEmail'))
+      if (!code.trim()) throw new InputError(t('first.enterCode'))
+      if (step === 'code') {
+        if ((await bootstrap(address, code)) === 'new') setStep('passphrase')
+      } else {
+        const problem = newPassphraseProblem(pass, repeat)
+        if (problem === 'tooShort') throw new InputError(t('unlock.tooShort', { n: MIN_PASSPHRASE }))
+        if (problem === 'mismatch') throw new InputError(t('unlock.mismatch'))
+        setRecovery(await bootstrapNew(address, code, pass))
+      }
+    } catch (err) {
+      setError(err instanceof InputError ? err.message : err instanceof SignInError && err.code === 'invalid_credentials' ? t('first.wrong') : messageOf(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Frame>
+      <Heading>{firstRun ? t('first.title') : t('first.lockedOutTitle')}</Heading>
+      <p className="mt-3 text-muted-foreground">{step === 'passphrase' ? t('first.passphraseBody') : firstRun ? t('first.body') : t('first.lockedOutBody')}</p>
+      <form onSubmit={submit} className="mt-8 grid gap-5">
+        {step === 'code' ? (
+          <>
+            <Field label={t('first.email')} hint={t('first.emailHint')} type="email" inputMode="email" autoComplete="username" autoFocus spellCheck={false} value={address} onChange={(e) => setAddress(e.target.value)} />
+            <div className="grid gap-2 text-sm text-muted-foreground">
+              <p>{t('first.howToRead')}</p>
+              <div className="flex items-start gap-2">
+                <code className="min-w-0 flex-1 rounded-md bg-muted px-3 py-2 font-mono text-xs break-all text-foreground">{SETUP_CODE_COMMAND}</code>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void navigator.clipboard.writeText(SETUP_CODE_COMMAND).then(() => setCopied(true))}
+                >
+                  {copied ? t('first.copied') : t('first.copy')}
+                </Button>
+              </div>
+              <p>{t('first.orConsole')}</p>
+            </div>
+            <Field label={t('first.code')} autoComplete="off" spellCheck={false} className="h-12 bg-surface font-mono text-base" value={code} onChange={(e) => setCode(e.target.value)} />
+          </>
+        ) : (
+          <NewPassphraseFields pass={pass} setPass={setPass} repeat={repeat} setRepeat={setRepeat} />
+        )}
+        {error && <ErrorText>{error}</ErrorText>}
+        <Button aria-busy={busy || undefined} size="lg" type="submit" disabled={busy}>
+          <KeyRound />
+          {busy ? (step === 'passphrase' ? t('unlock.creatingKey') : t('signin.working')) : step === 'passphrase' ? t('unlock.createKey') : t('first.continue')}
+        </Button>
+      </form>
+      {!firstRun && (
+        <div className="mt-6 flex justify-end text-sm">
+          <button type="button" className="-my-2 py-2 text-link underline-offset-4 hover:underline" onClick={() => showSetupCode(false)}>
+            {t('first.back')}
+          </button>
+        </div>
+      )}
+    </Frame>
+  )
+}
+
+/**
+ * Opened from a link an administrator sent (/join#…). Someone new chooses their passphrase here
+ * (their vault is made in this browser); someone with a vault is signed in once, then unlocks.
+ */
+function JoinFlow() {
+  const { t } = useI18n()
+  const { joinInfo, joinNew, joinExisting, finishSetup } = useVault()
+  const [pass, setPass] = useState('')
+  const [repeat, setRepeat] = useState('')
+  const [recovery, setRecovery] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  if (!joinInfo)
+    return (
+      <Frame>
+        <Heading>{t('join.invalidTitle')}</Heading>
+        <p className="mt-3 text-muted-foreground">{t('join.invalid')}</p>
+        <Button asChild variant="outline" size="lg" className="mt-8 w-full">
+          <a href="/">{t('join.toSignIn')}</a>
+        </Button>
+      </Frame>
+    )
+
+  if (recovery)
+    return (
+      <Frame>
+        <Heading>{t('unlock.recoveryTitle')}</Heading>
+        <p className="mt-3 mb-6 text-muted-foreground">{t('unlock.recoveryBody')}</p>
+        <RecoveryCodeSave code={recovery} email={joinInfo.email} doneLabel={t('unlock.open')} onDone={finishSetup} />
+      </Frame>
+    )
+
+  const failed = (err: unknown) => setError(err instanceof SignInError && err.code === 'invalid_link' ? t('join.invalid') : err instanceof InputError ? err.message : messageOf(err))
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      if (joinInfo.hasVault) return await joinExisting()
+      const problem = newPassphraseProblem(pass, repeat)
+      if (problem === 'tooShort') throw new InputError(t('unlock.tooShort', { n: MIN_PASSPHRASE }))
+      if (problem === 'mismatch') throw new InputError(t('unlock.mismatch'))
+      setRecovery(await joinNew(pass))
+    } catch (err) {
+      failed(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Frame>
+      <Heading>{joinInfo.hasVault ? t('join.signInTitle') : t('join.title')}</Heading>
+      <p className="mt-3 text-muted-foreground">{joinInfo.hasVault ? t('join.signInBody', { email: joinInfo.email }) : t('join.body', { email: joinInfo.email })}</p>
+      <form onSubmit={submit} className="mt-8 grid gap-5">
+        {!joinInfo.hasVault && <NewPassphraseFields pass={pass} setPass={setPass} repeat={repeat} setRepeat={setRepeat} />}
+        {error && <ErrorText>{error}</ErrorText>}
+        <Button aria-busy={busy || undefined} size="lg" type="submit" disabled={busy}>
+          {joinInfo.hasVault ? <LogIn /> : <KeyRound />}
+          {busy ? (joinInfo.hasVault ? t('signin.working') : t('unlock.creatingKey')) : joinInfo.hasVault ? t('join.signIn') : t('unlock.createKey')}
+        </Button>
+      </form>
+    </Frame>
+  )
 }
 
 // ------------------------------------------------------------------ built-in sign-in
@@ -109,7 +310,7 @@ export function UnlockScreen() {
  */
 function SignInFlow() {
   const { t } = useI18n()
-  const { email: lastEmail, signIn, signInWithRecovery, signInWithPasskey } = useVault()
+  const { email: lastEmail, signIn, signInWithRecovery, signInWithPasskey, showSetupCode } = useVault()
   const canPasskey = useMemo(webAuthnAvailable, [])
   const [mode, setMode] = useState<'pass' | 'recover'>('pass')
   const [address, setAddress] = useState(lastEmail ?? '')
@@ -271,7 +472,15 @@ function SignInFlow() {
           </Button>
         )}
       </form>
-      <div className="mt-6 flex justify-end text-sm">
+      <div className="mt-6 flex items-center justify-between gap-4 text-sm">
+        {/* An administrator who has lost every way in: the setup code from D1. */}
+        <button
+          type="button"
+          className="-my-2 shrink-0 py-2 text-muted-foreground underline underline-offset-4 hover:text-foreground [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:py-3"
+          onClick={() => showSetupCode(true)}
+        >
+          {t('first.adminLink')}
+        </button>
         <button
           type="button"
           className="-my-2 shrink-0 py-2 text-link underline-offset-4 hover:underline [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:py-3"

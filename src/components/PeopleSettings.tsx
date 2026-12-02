@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react'
-import { ExternalLink, ShieldCheck, UserPlus, UserRound } from 'lucide-react'
+import { Copy, ExternalLink, Link2, ShieldCheck, UserPlus, UserRound } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useI18n } from '@/i18n'
-import { api, ApiError, type PeopleList } from '@/lib/api'
+import { api, ApiError, linkUrl, type InviteInfo, type NewLink, type PeopleList } from '@/lib/api'
+import { useVault } from '@/lib/vault'
 import { confirm } from '@/lib/confirm'
 import { shortDate } from '@/lib/time'
 
@@ -22,8 +23,40 @@ export function plausibleEntry(input: string): string | null {
  * can't be removed; the people they added can. With no administrators the list is read-only and says
  * how to start managing it.
  */
+/**
+ * A link just made (built-in sign-in): shown once, with Copy. Its token is after #, so it reaches the
+ * server only as the hash it keeps.
+ */
+function LinkBox({ email, link }: { email: string; link: NewLink }) {
+  const { t } = useI18n()
+  const url = linkUrl(link.token)
+  return (
+    <div role="status" className="grid gap-2 rounded-lg bg-primary/10 px-3 py-2.5 text-sm text-pretty">
+      <p>{t(link.kind === 'join' ? 'people.linkJoin' : 'people.linkSignIn', { email, date: shortDate(link.expiresAt) })}</p>
+      <div className="flex items-center gap-2">
+        <code className="min-w-0 flex-1 truncate rounded-md bg-background px-2 py-1.5 font-mono text-xs">{url}</code>
+        <Button type="button" size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(url).then(() => toast(t('people.linkCopied')))}>
+          <Copy /> {t('people.copyLink')}
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">{t('people.linkOnce')}</p>
+    </div>
+  )
+}
+
+/** Where someone's latest link stands. */
+function linkState(t: ReturnType<typeof useI18n>['t'], inv: InviteInfo | undefined): string | null {
+  if (!inv) return null
+  if (inv.usedAt) return t(inv.kind === 'join' ? 'people.joined' : 'people.linkUsed', { date: shortDate(inv.usedAt) })
+  if (inv.expiresAt <= Date.now()) return t('people.linkExpired')
+  return t('people.linkPending', { date: shortDate(inv.expiresAt) })
+}
+
 export function PeopleSettings({ managed }: { managed: boolean }) {
   const { t } = useI18n()
+  const { login, email: me } = useVault()
+  const builtin = login === 'builtin'
+  const [link, setLink] = useState<{ email: string; link: NewLink } | null>(null)
   const inputId = useId()
   const errorId = useId()
   const [list, setList] = useState<PeopleList | null>(null)
@@ -45,7 +78,18 @@ export function PeopleSettings({ managed }: { managed: boolean }) {
     if (managed) void load()
   }, [managed, load])
 
-  if (!managed) return <p className="rounded-xl border bg-muted/40 p-4 text-sm text-pretty">{t('people.readOnly')}</p>
+  if (!managed) return <p className="rounded-xl border bg-muted/40 p-4 text-sm text-pretty">{t(builtin ? 'people.readOnlyBuiltin' : 'people.readOnly')}</p>
+
+  /** A new link for someone (replacing an unused one): to join, or to sign in once if they have a vault. */
+  const newLink = async (who: string) => {
+    try {
+      setLink({ email: who, link: await api.newLink(who) })
+      setAdded(null)
+      await load()
+    } catch {
+      toast.error(t('people.failed'))
+    }
+  }
 
   const add = async (e: FormEvent) => {
     e.preventDefault()
@@ -55,9 +99,10 @@ export function PeopleSettings({ managed }: { managed: boolean }) {
     setBusy(true)
     setError(null)
     try {
-      await api.addPerson(entry)
+      const person = await api.addPerson(entry)
       setEmail('')
-      setAdded(entry)
+      setAdded(person.invite ? null : entry)
+      setLink(person.invite ? { email: entry, link: person.invite } : null)
       await load()
     } catch (err) {
       const code = err instanceof ApiError ? (err.body as { error?: string } | null)?.error : undefined
@@ -122,9 +167,10 @@ export function PeopleSettings({ managed }: { managed: boolean }) {
         )}
         {added && (
           <p role="status" className="rounded-lg bg-primary/10 px-3 py-2 text-sm text-pretty">
-            {t('people.added', { email: added, host: location.host })}
+            {t(builtin ? 'people.addedDomain' : 'people.added', { email: added, host: location.host })}
           </p>
         )}
+        {link && <LinkBox email={link.email} link={link.link} />}
       </form>
 
       {loadError && (
@@ -140,8 +186,19 @@ export function PeopleSettings({ managed }: { managed: boolean }) {
           {list.admins.map((a) => (
             <li key={a} className="flex min-w-0 items-center gap-3 rounded-xl px-3 py-2.5">
               <ShieldCheck aria-hidden className="size-4.5 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 flex-1 truncate text-sm font-medium">{a}</span>
+              <span className="grid min-w-0 flex-1">
+                <span className="truncate text-sm font-medium">{a}</span>
+                {builtin && linkState(t, list.invites?.find((i) => i.email === a)) && (
+                  <span className="truncate text-xs text-muted-foreground">{linkState(t, list.invites?.find((i) => i.email === a))}</span>
+                )}
+              </span>
               <span className="shrink-0 rounded-full bg-foreground/[0.07] px-2 py-0.5 text-xs">{t('people.admin')}</span>
+              {/* Another administrator who lost every way in (not a "@domain", not yourself). */}
+              {builtin && !a.startsWith('@') && a !== me && (
+                <Button variant="outline" size="sm" aria-label={t('people.newLinkNamed', { email: a })} onClick={() => void newLink(a)}>
+                  <Link2 /> {t('people.newLink')}
+                </Button>
+              )}
             </li>
           ))}
           {list.people.map((p) => (
@@ -149,8 +206,15 @@ export function PeopleSettings({ managed }: { managed: boolean }) {
               <UserRound aria-hidden className="size-4.5 shrink-0 text-muted-foreground" />
               <span className="grid min-w-0 flex-1">
                 <span className="truncate text-sm font-medium">{p.email}</span>
-                <span className="truncate text-xs text-muted-foreground">{t('people.addedBy', { who: p.addedBy, date: shortDate(p.addedAt) })}</span>
+                <span className="truncate text-xs text-muted-foreground">
+                  {(builtin && linkState(t, list.invites?.find((i) => i.email === p.email))) || t('people.addedBy', { who: p.addedBy, date: shortDate(p.addedAt) })}
+                </span>
               </span>
+              {builtin && !p.email.startsWith('@') && (
+                <Button variant="outline" size="sm" aria-label={t('people.newLinkNamed', { email: p.email })} onClick={() => void newLink(p.email)}>
+                  <Link2 /> {t('people.newLink')}
+                </Button>
+              )}
               <Button variant="outline" size="sm" aria-label={t('people.removeNamed', { email: p.email })} onClick={() => void remove(p.email)}>
                 {t('people.remove')}
               </Button>
@@ -161,12 +225,16 @@ export function PeopleSettings({ managed }: { managed: boolean }) {
       )}
       {list && <p className="text-xs text-muted-foreground">{t('people.adminsHint')}</p>}
 
-      <div className="rounded-xl border bg-muted/40 p-4 text-sm text-pretty">
-        <p>{t('people.explain')}</p>
-        <a href={ZERO_TRUST_URL} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1.5 text-link underline">
-          {t('people.openZeroTrust')} <ExternalLink aria-hidden className="size-3.5" />
-        </a>
-      </div>
+      {builtin ? (
+        <p className="rounded-xl border bg-muted/40 p-4 text-sm text-pretty">{t('people.explainBuiltin')}</p>
+      ) : (
+        <div className="rounded-xl border bg-muted/40 p-4 text-sm text-pretty">
+          <p>{t('people.explain')}</p>
+          <a href={ZERO_TRUST_URL} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1.5 text-link underline">
+            {t('people.openZeroTrust')} <ExternalLink aria-hidden className="size-3.5" />
+          </a>
+        </div>
+      )}
     </div>
   )
 }

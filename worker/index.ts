@@ -3,11 +3,12 @@ import { cors } from 'hono/cors'
 import { adminList, getAccessUser, isAccessMissing, isAdmin, isAllowed, LOCAL_HOSTS, type AccessEnv } from './auth'
 import { addPerson, listPeople, removePerson } from './people'
 import { d1Settings, iosShortcutUrl, isUnset, needsSetup, resolveAccess, resolveAuthMode, runSetup, SetupError, TOKEN_URL } from './setup'
-import { clearSessionCookie, createSession, endOtherSessions, endSession, endSessionsOfRemoved, hasSessionCookie, purgeSessions, readSessionToken, sessionCookie, verifySession } from './sessions'
+import { clearSessionCache, clearSessionCookie, createSession, endOtherSessions, endSession, endSessionsOfRemoved, hasSessionCookie, purgeSessions, readSessionToken, sessionCookie, verifySession } from './sessions'
 import { clearFailures, purgeThrottle, recordFailure, retryAfterMs, throttleKey } from './authThrottle'
 import { fakeSalt, forgetOtherDevices, keyMatches, normalizeEmail, parseKey, trustDevice, trustedDevice, verifierOf } from './signIn'
 import { confirmTotp, hasTotp, otpauthUri, removeTotp, startTotp, useTotp } from './totp'
 import { b64url, fromB64url, relyingParty, saveChallenge, spendChallenge, transportsOf, webauthnUserId } from './webauthn'
+import { createInvite, ensureSetupCode, inviteFor, latestInvites, replaceSetupCode, setupCodeMatches, spendInvite } from './invites'
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -193,7 +194,16 @@ api.use('*', async (c, next) => {
     const token = readSessionToken(c.req.raw)
     const session = token ? await verifySession(c.env.DB, token, c.executionCtx) : null
     if (!session) {
-      const body = { error: 'unauthorized', login: 'builtin', ...((await isFirstRun(c.env.DB)) && { firstRun: true }) }
+      const firstRun = await isFirstRun(c.env.DB)
+      // The first-run and locked-out screens point at the setup code, so it must exist to be read.
+      if (c.req.path === '/api/me') await setupCodeOnce(c.env.DB)
+      const body = {
+        error: 'unauthorized',
+        login: 'builtin',
+        ...(firstRun && { firstRun: true }),
+        // Nobody can be let in without an administrator: the first-run screen says to set ALLOWED_EMAILS.
+        ...(firstRun && !adminList(access).length && { noAdmins: true }),
+      }
       // A cookie that no longer signs in is removed, so the browser stops sending it.
       return c.json(body, 401, hasSessionCookie(c.req.raw) ? { 'Set-Cookie': clearSessionCookie(c.req.raw) } : {})
     }
@@ -236,6 +246,13 @@ api.use('*', async (c, next) => {
 
 function tooMany(c: Context, headers: Record<string, string> = {}) {
   return c.json(rateLimitedBody, 429, { 'Retry-After': String(RETRY_AFTER_S), ...headers })
+}
+
+// Once made, the setup code is only ever replaced: ensured once per isolate. Best effort.
+const setupCodeMade = new WeakSet<object>()
+async function setupCodeOnce(db: D1Database) {
+  if (setupCodeMade.has(db)) return
+  await ensureSetupCode(db).then(() => setupCodeMade.add(db), () => {})
 }
 
 // Once a vault exists it never stops existing, so that answer is kept for the isolate's life.
@@ -380,62 +397,69 @@ async function trustThisDevice(c: Ctx, user: string): Promise<boolean> {
  * - a new passphrase brings its new `authKey`, a new recovery code its `recoveryAuthKey`.
  * A new passphrase ends the person's other sessions and forgets their other trusted devices.
  */
+/** A vault record as sent, checked against the safe bounds: its KDF settings as stored (JSON), or null. */
+function vaultKdfOf(body: unknown): string | null {
+  const b = body as (VaultRecord & Record<string, unknown>) | null
+  if (
+    !b ||
+    typeof b !== 'object' ||
+    !isB64(b.wrappedDek, 256) ||
+    !isB64(b.recoveryDek, 256) ||
+    b.kdf?.name !== 'argon2id' ||
+    !isB64(b.kdf.salt, 64) ||
+    b.kdf.salt.length < 24 || // ≥ 16 bytes
+    !inRange(b.kdf.memoryKiB, KDF_LIMITS.memoryKiB) ||
+    !inRange(b.kdf.iterations, KDF_LIMITS.iterations) ||
+    !inRange(b.kdf.parallelism, KDF_LIMITS.parallelism) ||
+    !Number.isInteger(b.version) ||
+    b.version < 0
+  ) {
+    return null
+  }
+  return JSON.stringify({ name: 'argon2id', salt: b.kdf.salt, memoryKiB: b.kdf.memoryKiB, iterations: b.kdf.iterations, parallelism: b.kdf.parallelism })
+}
+
+/** Create a vault with both verifiers. False when the person already has one. */
+async function insertVault(db: D1Database, user: string, kdf: string, rec: VaultRecord, authKey: Uint8Array, recoveryAuthKey: Uint8Array, now: number): Promise<boolean> {
+  let res: D1Result
+  try {
+    res = await db
+      .prepare(
+        `INSERT INTO vaults (user_id, kdf, wrapped_dek, recovery_dek, version, created_at, updated_at, auth_verifier, recovery_verifier)
+         VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?) ON CONFLICT(user_id) DO NOTHING`,
+      )
+      .bind(user, kdf, rec.wrappedDek, rec.recoveryDek, now, now, await verifierOf(authKey), await verifierOf(recoveryAuthKey))
+      .run()
+  } catch (e) {
+    if (!isMissingColumn(e)) throw e
+    // Migration 0020 isn't applied yet (`bun run deploy` applies it after the Worker): saved as
+    // before, without verifiers; the app saves them on a later unlock.
+    res = await db
+      .prepare(
+        `INSERT INTO vaults (user_id, kdf, wrapped_dek, recovery_dek, version, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 1, ?, ?) ON CONFLICT(user_id) DO NOTHING`,
+      )
+      .bind(user, kdf, rec.wrappedDek, rec.recoveryDek, now, now)
+      .run()
+  }
+  return !!res.meta.changes
+}
+
 api.put('/vault', sessionOnly, async (c) => {
   const body = await c.req.json<VaultRecord & Record<string, unknown>>().catch(() => null)
-  if (
-    !body ||
-    !isB64(body.wrappedDek, 256) ||
-    !isB64(body.recoveryDek, 256) ||
-    body.kdf?.name !== 'argon2id' ||
-    !isB64(body.kdf.salt, 64) ||
-    body.kdf.salt.length < 24 || // ≥ 16 bytes
-    !inRange(body.kdf.memoryKiB, KDF_LIMITS.memoryKiB) ||
-    !inRange(body.kdf.iterations, KDF_LIMITS.iterations) ||
-    !inRange(body.kdf.parallelism, KDF_LIMITS.parallelism) ||
-    !Number.isInteger(body.version) ||
-    body.version < 0
-  ) {
-    return c.json({ error: 'bad_request' }, 400)
-  }
+  const kdf = vaultKdfOf(body)
+  if (!body || !kdf) return c.json({ error: 'bad_request' }, 400)
   const keys = readKeys(body)
   if (!keys) return c.json({ error: 'bad_request' }, 400)
   const db = c.env.DB
   const user = c.get('user')
   const now = Date.now()
-  const kdf = JSON.stringify({
-    name: 'argon2id',
-    salt: body.kdf.salt,
-    memoryKiB: body.kdf.memoryKiB,
-    iterations: body.kdf.iterations,
-    parallelism: body.kdf.parallelism,
-  })
 
   if (body.version === 0) {
     if (!keys.authKey || !keys.recoveryAuthKey) {
       return c.json({ error: 'sign_in_keys_required', message: 'Send authKey and recoveryAuthKey with a new vault.' }, 400)
     }
-    let res: D1Result
-    try {
-      res = await db
-        .prepare(
-          `INSERT INTO vaults (user_id, kdf, wrapped_dek, recovery_dek, version, created_at, updated_at, auth_verifier, recovery_verifier)
-           VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?) ON CONFLICT(user_id) DO NOTHING`,
-        )
-        .bind(user, kdf, body.wrappedDek, body.recoveryDek, now, now, await verifierOf(keys.authKey), await verifierOf(keys.recoveryAuthKey))
-        .run()
-    } catch (e) {
-      if (!isMissingColumn(e)) throw e
-      // Migration 0020 isn't applied yet (`bun run deploy` applies it after the Worker): saved as
-      // before, without verifiers; the app saves them on a later unlock.
-      res = await db
-        .prepare(
-          `INSERT INTO vaults (user_id, kdf, wrapped_dek, recovery_dek, version, created_at, updated_at)
-           VALUES (?, ?, ?, ?, 1, ?, ?) ON CONFLICT(user_id) DO NOTHING`,
-        )
-        .bind(user, kdf, body.wrappedDek, body.recoveryDek, now, now)
-        .run()
-    }
-    if (!res.meta.changes) return c.json({ error: 'conflict' }, 409)
+    if (!(await insertVault(db, user, kdf, body, keys.authKey, keys.recoveryAuthKey, now))) return c.json({ error: 'conflict' }, 409)
     // Whoever just set the passphrase and the code has signed in fully on this browser.
     await trustThisDevice(c, user)
     return c.json({ version: 1 })
@@ -640,6 +664,105 @@ api.post('/auth/recover', async (c) => {
   return signedIn(c, email, true)
 })
 
+// ---------- Built-in sign-in: invites, sign-in links and the setup code (public; see PUBLIC_AUTH_PATH) ----------
+
+/** The new vault a joining person or the first administrator sends: the record and both sign-in keys. Null when anything is off. */
+function newVaultOf(body: { vault?: unknown; authKey?: unknown; recoveryAuthKey?: unknown } | null) {
+  const kdf = vaultKdfOf(body?.vault)
+  const authKey = parseKey(body?.authKey)
+  const recoveryAuthKey = parseKey(body?.recoveryAuthKey)
+  if (!kdf || !authKey || !recoveryAuthKey || (body!.vault as VaultRecord).version !== 0) return null
+  return { kdf, record: body!.vault as VaultRecord, authKey, recoveryAuthKey }
+}
+
+const hasVault = async (db: D1Database, email: string) => !!(await db.prepare('SELECT 1 FROM vaults WHERE user_id = ?').bind(email).first())
+
+// Who a link is for, and whether they already have a vault (then it is a sign-in link). Used, expired
+// and unknown links all get the same 404.
+api.post('/auth/invite/check', async (c) => {
+  const body = (await jsonBody(c)) as { token?: unknown } | null
+  const email = await inviteFor(c.env.DB, body?.token)
+  if (!email) return c.json({ error: 'invalid_link' }, 404)
+  return c.json({ email, hasVault: await hasVault(c.env.DB, email) })
+})
+
+// Use a link: someone new sends their new vault (made in their browser) and both sign-in keys;
+// someone with a vault is signed in once. Either way the browser is trusted. Single use.
+api.post('/auth/invite/redeem', async (c) => {
+  const body = (await jsonBody(c)) as { token?: string; vault?: unknown; authKey?: unknown; recoveryAuthKey?: unknown } | null
+  const db = c.env.DB
+  const email = await inviteFor(db, body?.token)
+  if (!email) return c.json({ error: 'invalid_link' }, 404)
+  if (!(await isAllowed(email, await accessFor(c), db))) return c.json({ error: 'not_allowed', email }, 403)
+  const existing = await hasVault(db, email)
+  const fresh = existing ? null : newVaultOf(body)
+  // Checked before the link is spent, so a bad request doesn't use it up.
+  if (!existing && !fresh) return c.json({ error: 'vault_required' }, 400)
+  if (!(await spendInvite(db, body!.token!))) return c.json({ error: 'invalid_link' }, 404)
+  if (fresh) await insertVault(db, email, fresh.kdf, fresh.record, fresh.authKey, fresh.recoveryAuthKey, Date.now())
+  return signedIn(c, email, true)
+})
+
+// The first administrator, or one locked out: an address named in ALLOWED_EMAILS (not by "@domain")
+// and the setup code from D1. Without a vault yet, the first call says so (the code isn't used up);
+// the second brings the new vault. The code is replaced after each use.
+api.post('/auth/bootstrap', async (c) => {
+  const body = (await jsonBody(c)) as { email?: unknown; setupCode?: unknown; vault?: unknown; authKey?: unknown; recoveryAuthKey?: unknown } | null
+  const db = c.env.DB
+  const email = normalizeEmail(body?.email)
+  const listed = !!email && adminList(await accessFor(c)).includes(email)
+  const code = await setupCodeMatches(db, body?.setupCode)
+  if (!listed || !code) return invalidCredentials(c)
+  const existing = await hasVault(db, email!)
+  const fresh = existing ? null : newVaultOf(body)
+  if (!existing && !fresh) return c.json({ error: 'vault_required' }, body?.vault === undefined ? 409 : 400)
+  if (!(await replaceSetupCode(db, code))) return invalidCredentials(c)
+  if (fresh) await insertVault(db, email!, fresh.kdf, fresh.record, fresh.authKey, fresh.recoveryAuthKey, Date.now())
+  return signedIn(c, email!, true)
+})
+
+// ---------- Signed-in browsers and trusted browsers (Settings → Security) ----------
+
+api.get('/auth/sessions', sessionOnly, async (c) => {
+  const current = c.get('sessionId')
+  const { results } = await c.env.DB.prepare('SELECT id, browser, created_at, last_seen_at FROM sessions WHERE user_id = ? ORDER BY last_seen_at DESC')
+    .bind(c.get('user'))
+    .all<{ id: string; browser: string | null; created_at: number; last_seen_at: number }>()
+    .catch(() => ({ results: [] as never[] }))
+  return c.json(results.map((r) => ({ id: r.id, browser: r.browser, createdAt: r.created_at, lastSeenAt: r.last_seen_at, current: r.id === current })))
+})
+
+// End one of your sessions, or (no id) every one but this.
+api.delete('/auth/sessions/:id', sessionOnly, async (c) => {
+  const res = await c.env.DB.prepare('DELETE FROM sessions WHERE id = ? AND user_id = ?').bind(c.req.param('id') ?? '', c.get('user')).run()
+  clearSessionCache(c.env.DB)
+  return res.meta.changes ? c.body(null, 204) : c.json({ error: 'not_found' }, 404)
+})
+api.delete('/auth/sessions', sessionOnly, async (c) => {
+  await endOtherSessions(c.env.DB, c.get('user'), c.get('sessionId') ?? null)
+  return c.body(null, 204)
+})
+
+api.get('/auth/devices', sessionOnly, async (c) => {
+  const db = c.env.DB
+  const user = c.get('user')
+  const current = await trustedDevice(db, c.req.raw, user).catch(() => null)
+  const { results } = await db
+    .prepare('SELECT id, browser, created_at, last_used_at, expires_at FROM trusted_devices WHERE user_id = ? AND expires_at > ? ORDER BY last_used_at DESC')
+    .bind(user, Date.now())
+    .all<{ id: string; browser: string | null; created_at: number; last_used_at: number | null; expires_at: number }>()
+    .catch(() => ({ results: [] as never[] }))
+  return c.json(
+    results.map((r) => ({ id: r.id, browser: r.browser, createdAt: r.created_at, lastUsedAt: r.last_used_at, expiresAt: r.expires_at, current: r.id === current })),
+  )
+})
+
+// Forget a trusted browser: the passphrase alone no longer signs in there.
+api.delete('/auth/devices/:id', sessionOnly, async (c) => {
+  const res = await c.env.DB.prepare('DELETE FROM trusted_devices WHERE id = ? AND user_id = ?').bind(c.req.param('id') ?? '', c.get('user')).run()
+  return res.meta.changes ? c.body(null, 204) : c.json({ error: 'not_found' }, 404)
+})
+
 // ---------- Authenticator app (signed in, either mode) ----------
 
 // Start setting one up: the secret, as text and as the otpauth:// address for a QR code. It counts once confirmed.
@@ -762,6 +885,13 @@ api.post('/passkeys', sessionOnly, async (c) => {
   const rp = relyingParty(c.req.raw, c.env.SHARE_HOST)
   if (!rp) return c.json({ error: 'not_found' }, 404)
   if (body.salt !== SIGNIN_PRF_SALT || !body.registration || typeof body.registration !== 'object') return c.json({ error: 'bad_request' }, 400)
+  // A passkey that signs in is a way in without the passphrase, so adding one needs the passphrase's
+  // sign-in key, as changing the vault does: a session alone (stolen, or from a sign-in link) can't
+  // give itself a lasting way back in.
+  const v = await verifiersOf(db, user)
+  if (v?.auth_verifier && !(await keyMatches(parseKey((body as { currentAuthKey?: unknown }).currentAuthKey), v.auth_verifier))) {
+    return c.json({ error: 'wrong_key' }, 403)
+  }
   let info: NonNullable<Awaited<ReturnType<typeof verifyRegistrationResponse>>['registrationInfo']>
   try {
     const v = await verifyRegistrationResponse({
@@ -1405,8 +1535,41 @@ api.get('/keys/:email', sessionOnly, async (c) => {
 
 // ---------- Settings → People (administrators only; the web app only) ----------
 
-api.get('/people', sessionOnly, async (c) => send(c, await listPeople(c.env.DB, c.get('access'), c.get('user'))))
-api.post('/people', sessionOnly, async (c) => send(c, await addPerson(c.env.DB, c.get('access'), c.get('user'), await jsonBody(c))))
+const builtinMode = (c: Ctx) => resolveAuthMode(c.env) === 'builtin'
+
+api.get('/people', sessionOnly, async (c) => {
+  const r = await listPeople(c.env.DB, c.get('access'), c.get('user'))
+  // Built-in sign-in: each address's latest link (when made, until when, whether used). Never a token.
+  if (r.status !== 200 || !builtinMode(c)) return send(c, r)
+  return c.json({ ...(r.body as object), invites: await latestInvites(c.env.DB) })
+})
+
+/** A link for this address: an invite (no vault yet) or a sign-in link. Shown to the administrator once. */
+async function linkFor(c: Ctx, email: string) {
+  const db = c.env.DB
+  const hasVault = !!(await db.prepare('SELECT 1 FROM vaults WHERE user_id = ?').bind(email).first())
+  return createInvite(db, email, c.get('user'), hasVault)
+}
+
+api.post('/people', sessionOnly, async (c) => {
+  const r = await addPerson(c.env.DB, c.get('access'), c.get('user'), await jsonBody(c))
+  // Built-in sign-in: someone added by address gets a link to join (a "@domain" entry lets nobody in by itself).
+  const added = r.body as { email?: string } | null
+  if (r.status !== 201 || !builtinMode(c) || !added?.email || added.email.startsWith('@')) return send(c, r)
+  return c.json({ ...added, invite: await linkFor(c, added.email) }, 201)
+})
+
+// Built-in sign-in: a new link for someone allowed in (replacing an unused one), or a sign-in link for
+// someone who has a vault but has lost every way in. Administrators only.
+api.post('/people/:email/link', sessionOnly, async (c) => {
+  if (!builtinMode(c)) return c.json({ error: 'not_found' }, 404)
+  const access = c.get('access')
+  if (!isAdmin(c.get('user'), access)) return c.json({ error: 'admin_only' }, 403)
+  const email = normalizeEmail(decodeURIComponent(c.req.param('email') ?? ''))
+  if (!email) return c.json({ error: 'invalid_email' }, 400)
+  if (!(await isAllowed(email, access, c.env.DB))) return c.json({ error: 'not_allowed' }, 403)
+  return c.json(await linkFor(c, email), 201)
+})
 api.delete('/people/:email', sessionOnly, async (c) => {
   const entry = decodeURIComponent(c.req.param('email') ?? '').trim().toLowerCase()
   const r = await removePerson(c.env.DB, c.get('access'), c.get('user'), entry)

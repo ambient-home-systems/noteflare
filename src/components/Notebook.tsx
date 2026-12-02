@@ -32,6 +32,7 @@ import { RenameLabelDialog } from './RenameLabelDialog'
 import { ChangePassphraseDialog } from './ChangePassphraseDialog'
 import { NewRecoveryCodeDialog } from './RecoveryCode'
 import { AuthenticatorDialog } from './AuthenticatorDialog'
+import { BrowsersDialog } from './BrowsersDialog'
 import { SettingsDialog, type SettingsSection } from './SettingsDialog'
 import { GettingStarted, PasskeyPrompt } from './GettingStarted'
 import { closePasskeyPrompt, useOnboarding, usePasskeyPrompt, type OnboardingStep } from '@/lib/onboarding'
@@ -190,6 +191,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   const [pwOpen, setPwOpen] = useState(false)
   const [rcOpen, setRcOpen] = useState(false)
   const [totpOpen, setTotpOpen] = useState(false)
+  const [browsersOpen, setBrowsersOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(!!initialRoute?.settings)
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(initialRoute?.settings ? initialRoute.settings : 'general')
   const [pkOpen, setPkOpen] = useState(false)
@@ -2205,6 +2207,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     changePassphrase: demo ? undefined : () => setPwOpen(true),
     recoveryCode: demo ? undefined : () => setRcOpen(true),
     authenticator: demo ? undefined : () => setTotpOpen(true),
+    browsers: demo ? undefined : () => setBrowsersOpen(true),
     identity: demo ? undefined : () => setKeyOpen(true),
     backup: () => (flush(), own.flush(), setBackupOpen(true)),
     storage: attachments && !demo ? () => setStorageOpen(true) : undefined,
@@ -2848,7 +2851,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
 
       <ImportDropzone
         ref={importer}
-        enabled={!editing && !readOnly && !unlockOpen && !drawerOpen && !settingsOpen && !pwOpen && !rcOpen && !totpOpen && !pkOpen && !intOpen && !backupOpen && !aboutOpen && !keysOpen && !switcherOpen && !storageOpen && !linksOpen && !shareFile && !keyOpen && !spaceDialog && !membersOf && !moveInto}
+        enabled={!editing && !readOnly && !unlockOpen && !drawerOpen && !settingsOpen && !pwOpen && !rcOpen && !totpOpen && !browsersOpen && !pkOpen && !intOpen && !backupOpen && !aboutOpen && !keysOpen && !switcherOpen && !storageOpen && !linksOpen && !shareFile && !keyOpen && !spaceDialog && !membersOf && !moveInto}
         // Imports go to the notebook that's open: yours, Protected, or a shared one you can edit (its images
         // stored as the notebook's). From a notebook you can only read, they go to your own notes.
         images={{ enabled: attachments, upload: (file) => uploadAttachment(dek, file, { maxBytes: maxUploadBytes, space: importsHere ? spaceTarget : undefined }) }}
@@ -2939,6 +2942,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       <ChangePassphraseDialog open={pwOpen} onOpenChange={setPwOpen} />
       <NewRecoveryCodeDialog open={rcOpen} onOpenChange={setRcOpen} />
       <AuthenticatorDialog open={totpOpen} onOpenChange={setTotpOpen} />
+      <BrowsersDialog open={browsersOpen} onOpenChange={setBrowsersOpen} />
       <SettingsDialog
         open={settingsOpen}
         onOpenChange={setSettingsOpen}

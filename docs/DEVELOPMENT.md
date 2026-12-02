@@ -42,6 +42,8 @@ bunx wrangler dev --port 8787 --local-upstream localhost:8787
 
 `node scripts/unlock-smoke.mjs [--url http://localhost:8787] [--runs 20] [--seed]` unlocks NoteFlare in fresh Chromium contexts at 1280×800 and 390×844 (touch), with motion on, and counts renderer crashes (Chromium's tab used to crash about half a second after Unlock). It presents an 8-core, 8 GB device so the unlock animation runs even on a small CI machine, sets the passphrase on first use, and exits 1 on any crash. Run it after changing the unlock animation, `cardProps`, `motion.ts` or the board's first render.
 
+`node scripts/signin-smoke.mjs --persist-to <dir>` brings up a fresh deployment with built-in sign-in, in Chromium with its virtual authenticator: the first administrator with the setup code, a passkey, a second person joining with a link, then signing in with one passkey touch and with the passphrase alone. It needs a Worker in built-in mode on an empty local database (the script's header has the commands) and reads the setup code from that database. `--local-upstream localhost:8787` matters here too: without it the Worker sees the production host and wants `__Host-` cookies, which browsers refuse over plain http. Run it after changing sign-in.
+
 ## Before you deploy
 
 ```bash
@@ -67,6 +69,7 @@ The Deploy workflow runs the same checks on every pull request and before every 
 | `sessions`, `authThrottle` | Built-in sign-in lets someone in without a valid session, keeps a session past its end, or turns on in Access mode; a stranger's failed attempts lock the owner out |
 | `login`, `totp`, `signInKeys` | A passphrase, code or recovery code signs in when it shouldn't (or not when it should); an answer tells a known address from an unknown one or serves a wrapped key before sign-in; a session can overwrite the vault without the current key; a vault made before sign-in keys stops unlocking |
 | `passkeySignIn` | A passkey signs in without a verified registration, with a wrong or reused challenge, the wrong origin or RP ID, no user verification, or as someone else; an older passkey signs in |
+| `accounts` | A link works twice, after it expires, for another address or after its person is removed; the setup code works for someone not named in `ALLOWED_EMAILS` or keeps working after use |
 
 A new test file joins `test:critical` in `package.json` only when it guards one of these.
 
