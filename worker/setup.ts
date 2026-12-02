@@ -62,8 +62,11 @@ export function clearSettingsCache() {
 export async function resolveAccess<E extends AccessEnv>(env: E, store: SettingsStore): Promise<E> {
   const emails = isUnset(env.ALLOWED_EMAILS) ? '' : env.ALLOWED_EMAILS!
   if (!isUnset(env.ACCESS_TEAM_DOMAIN) && !isUnset(env.ACCESS_AUD)) return { ...env, ALLOWED_EMAILS: emails }
-  // A finished setup never changes, so it is cached for good; "not set up yet" only briefly.
-  if (!saved || (!saved.value[K.aud] && Date.now() - saved.at > SAVED_TTL_MS)) {
+  // A finished setup never changes, so it is cached for good; "not set up yet" only briefly. While no
+  // administrator is named anywhere (a new deployment), read every time: the first one is saved in D1
+  // as they finish setting up, and their very next request must already see it, in any isolate.
+  const noAdminsYet = !emails && !saved?.value[K.emails]
+  if (!saved || (!saved.value[K.aud] && (noAdminsYet || Date.now() - saved.at > SAVED_TTL_MS))) {
     saved = { at: Date.now(), value: await store.get([K.team, K.aud, K.emails]) }
   }
   const s = saved.value

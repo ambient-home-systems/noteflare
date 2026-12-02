@@ -254,6 +254,41 @@ describe('the setup code', () => {
     expect(d.db.sqlite.prepare('SELECT COUNT(*) AS n FROM vaults').get()).toEqual({ n: 0 })
   })
 
+  it('with no administrator named anywhere, the code names the first one, saved in D1, once', async () => {
+    const d = deployment({ ALLOWED_EMAILS: '' })
+    await d.call('GET', '/api/me')
+    const code = d.setupCode()!
+    const saved = () => d.db.sqlite.prepare(`SELECT value FROM settings WHERE key = 'allowed_emails'`).get()
+    // A wrong code names nobody; the first call with the right one doesn't use it up or save anything.
+    expect((await d.call('POST', '/api/auth/bootstrap', { email: 'kim@example.com', setupCode: '0'.repeat(64), vault: vault(), authKey: key(), recoveryAuthKey: key() })).body).toEqual({ error: 'invalid_credentials' })
+    expect((await d.call('POST', '/api/auth/bootstrap', { email: 'kim@example.com', setupCode: code })).status).toBe(409)
+    expect(saved()).toBeUndefined()
+    expect(d.setupCode()).toBe(code)
+    const res = await d.call('POST', '/api/auth/bootstrap', { email: ' Kim@Example.com ', setupCode: code, vault: vault(), authKey: key(), recoveryAuthKey: key() })
+    expect(res.status).toBe(200)
+    expect(saved()).toEqual({ value: 'kim@example.com' })
+    expect(d.setupCode()).not.toBe(code)
+    // Their very next request sees it: signed in, and an administrator.
+    const cookie = res.cookies.map((c) => c.split(';')[0]).join('; ')
+    expect((await d.call('GET', '/api/me', undefined, cookie)).body).toMatchObject({ email: 'kim@example.com', admin: true })
+    // From now on the rule is the usual one: the new code works only for the administrator.
+    expect((await d.call('GET', '/api/me')).body).toEqual({ error: 'unauthorized', login: 'builtin' })
+    const next = d.setupCode()!
+    expect((await d.call('POST', '/api/auth/bootstrap', { email: 'sam@example.com', setupCode: next, vault: vault(), authKey: key(), recoveryAuthKey: key() })).body).toEqual({ error: 'invalid_credentials' })
+    expect(saved()).toEqual({ value: 'kim@example.com' })
+  })
+
+  it('a first administrator named meanwhile (in D1) wins over a code used at the same time', async () => {
+    const d = deployment({ ALLOWED_EMAILS: '' })
+    await d.call('GET', '/api/me')
+    const code = d.setupCode()!
+    // This isolate still thinks nobody is named, but another request named kim a moment ago.
+    d.db.sqlite.prepare(`INSERT INTO settings (key, value) VALUES ('allowed_emails', 'kim@example.com')`).run()
+    const res = await d.call('POST', '/api/auth/bootstrap', { email: 'sam@example.com', setupCode: code, vault: vault(), authKey: key(), recoveryAuthKey: key() })
+    expect(res.body).toEqual({ error: 'invalid_credentials' })
+    expect(d.db.sqlite.prepare('SELECT COUNT(*) AS n FROM vaults').get()).toEqual({ n: 0 })
+  })
+
   it('is 404 in Access mode', async () => {
     const d = deployment({ AUTH_MODE: 'access' })
     expect((await d.call('POST', '/api/auth/bootstrap', { email: ADMIN, setupCode: 'x' })).status).toBe(404)
