@@ -55,8 +55,9 @@ export function clearSettingsCache() {
 }
 
 /**
- * The Access settings in effect. Values set in wrangler.jsonc win; otherwise the ones the old in-app
- * setup saved in D1. Unset values come back as '' (no Access).
+ * The Access settings in effect. Values set in wrangler.jsonc win; otherwise the ones saved in D1
+ * (by the old in-app setup, or `allowed_emails` set by hand). Unset values come back as '' (no Access).
+ * A change in D1 is seen within SAVED_TTL_MS while Access isn't set up.
  */
 export async function resolveAccess<E extends AccessEnv>(env: E, store: SettingsStore): Promise<E> {
   const emails = isUnset(env.ALLOWED_EMAILS) ? '' : env.ALLOWED_EMAILS!
@@ -66,7 +67,9 @@ export async function resolveAccess<E extends AccessEnv>(env: E, store: Settings
     saved = { at: Date.now(), value: await store.get([K.team, K.aud, K.emails]) }
   }
   const s = saved.value
-  if (!s[K.team] || !s[K.aud]) return { ...env, ACCESS_TEAM_DOMAIN: '', ACCESS_AUD: '', ALLOWED_EMAILS: emails }
+  // No Access: ALLOWED_EMAILS may live in D1 (`allowed_emails`) instead of wrangler.jsonc, so a public
+  // repository needn't publish the administrators' addresses. wrangler.jsonc wins when it names any.
+  if (!s[K.team] || !s[K.aud]) return { ...env, ACCESS_TEAM_DOMAIN: '', ACCESS_AUD: '', ALLOWED_EMAILS: emails || s[K.emails] || '' }
   return { ...env, ACCESS_TEAM_DOMAIN: s[K.team], ACCESS_AUD: s[K.aud], ALLOWED_EMAILS: emails || s[K.emails] || '' }
 }
 

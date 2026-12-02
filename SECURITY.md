@@ -90,7 +90,7 @@ Tokens are accepted only on `/api/v1`, never as cookies, so they can't be used f
 
 ## Hardening checklist for your deployment
 
-- [ ] `ALLOWED_EMAILS` names your own email (the administrator), written out (not only a `@domain`), and Settings → People lists only people you mean to let in.
+- [ ] `ALLOWED_EMAILS` names your own email (the administrator), written out (not only a `@domain`), and Settings → People lists only people you mean to let in. In a public repository, keep it in D1 (`settings`, key `allowed_emails`) rather than `wrangler.jsonc`.
 - [ ] You have a passkey that signs in on each device you use, the authenticator app set up, and a recovery code stored somewhere separate from your passphrase. Settings → Security says when the recovery code can only unlock.
 - [ ] Everyone on the list has a passkey or the authenticator app, and Settings → Security → Browsers shows only browsers you recognise.
 - [ ] Your Cloudflare account has a strong password and a second factor: it holds the setup code.

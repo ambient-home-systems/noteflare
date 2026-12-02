@@ -130,12 +130,14 @@
 		// more. To go back to Access: recreate the Access application for notes.mallownetwork.com, add
 		// its ACCESS_TEAM_DOMAIN and ACCESS_AUD here, and set this to "access".
 		"AUTH_MODE": "builtin",
-		// The administrators: emails or "@domain", comma-separated. Only an address written out here
-		// (not a "@domain" match) can use the setup code; administrators let other people in from
-		// Settings → People, which gives each person a link (no redeploy). With no administrators,
-		// nobody can sign in. Format: "you@example.com, partner@example.com, @family.example".
-		// See README → "Add a family member". Placeholder to copy: "you@example.com, family@example.com"
-		"ALLOWED_EMAILS": "you@example.com",
+		// The administrators: ALLOWED_EMAILS, emails or "@domain", comma-separated. Only an address written
+		// out (not a "@domain" match) can use the setup code; administrators let other people in from
+		// Settings → People, which gives each person a link (no redeploy). With no administrators, nobody
+		// can sign in. Format: "you@example.com, partner@example.com, @family.example".
+		// This deployment keeps it out of this public repository: it lives in D1 (settings, key
+		// "allowed_emails"), which the Worker reads when ALLOWED_EMAILS isn't set here. To change it:
+		//   bunx wrangler d1 execute noteflare --remote --command "INSERT INTO settings (key, value) VALUES ('allowed_emails', 'you@example.com') ON CONFLICT (key) DO UPDATE SET value = excluded.value"
+		// Setting ALLOWED_EMAILS here instead also works, and wins over D1. See README → "Add a family member".
 		// A public GitHub repository ("owner/repo") to check for new releases. "off" (or unset)
 		// means the Worker never contacts GitHub.
 		"UPDATE_CHECK_REPO": "off",

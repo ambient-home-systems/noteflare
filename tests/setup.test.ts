@@ -41,6 +41,18 @@ describe('resolveAccess', () => {
     expect((await resolveAccess({ ...base, ALLOWED_EMAILS: 'boss@x.com' }, store)).ALLOWED_EMAILS).toBe('boss@x.com')
   })
 
+  it('with no Access, takes the administrators from D1 when wrangler.jsonc names none; wrangler.jsonc wins when it does', async () => {
+    const store = memoryStore({ allowed_emails: 'me@x.com' })
+    expect(await resolveAccess(base, store)).toMatchObject({ ACCESS_TEAM_DOMAIN: '', ACCESS_AUD: '', ALLOWED_EMAILS: 'me@x.com' })
+    clearSettingsCache()
+    expect((await resolveAccess({ ...base, ALLOWED_EMAILS: 'boss@x.com' }, store)).ALLOWED_EMAILS).toBe('boss@x.com')
+  })
+
+  it('with Access variables set, reads nothing from D1, as before', async () => {
+    const env = { ...base, ACCESS_TEAM_DOMAIN: 'https://t.cloudflareaccess.com', ACCESS_AUD: 'aud' }
+    expect((await resolveAccess(env, memoryStore({ allowed_emails: 'me@x.com' }))).ALLOWED_EMAILS).toBe('')
+  })
+
   it('reports nothing set up as empty values, never "todo"', async () => {
     expect(await resolveAccess({ ...base, ALLOWED_EMAILS: 'todo' }, memoryStore())).toMatchObject({ ACCESS_TEAM_DOMAIN: '', ACCESS_AUD: '', ALLOWED_EMAILS: '' })
   })

@@ -61,7 +61,7 @@ Details: [SECURITY.md](SECURITY.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE
 
 ## Deploy
 
-1. In `wrangler.jsonc`, set `ALLOWED_EMAILS` to your own email (it makes you the administrator), both custom domains under `routes` (the app's and the share host's) with `"workers_dev": false`, and `SHARE_HOST`. In a fork of this repository, also delete the `database_id` line under `d1_databases`: it names this deployment's database, and your first deploy creates your own and writes its id.
+1. In `wrangler.jsonc`, set `ALLOWED_EMAILS` to your own email (it makes you the administrator), both custom domains under `routes` (the app's and the share host's) with `"workers_dev": false`, and `SHARE_HOST`. In a fork of this repository, also delete the `database_id` line under `d1_databases`: it names this deployment's database, and your first deploy creates your own and writes its id. To keep your address out of a public repository, leave `ALLOWED_EMAILS` out and store it in D1 instead (the comment in `wrangler.jsonc` has the command).
 2. Run `bun install`, then `bunx wrangler login`, then `bun run deploy` (build → deploy the Worker → apply D1 migrations). The first deploy writes the D1 `database_id` into `wrangler.jsonc`; commit it.
 3. Open the app. It shows **Set up NoteFlare**: enter your email and the setup code, which only someone with your Cloudflare account can read:
 

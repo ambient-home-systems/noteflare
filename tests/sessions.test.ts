@@ -182,6 +182,15 @@ describe('built-in mode: who you are comes from the session cookie (phase 1 "don
     expect((await dev.call('/api/me', { base: 'http://localhost:8787' })).status).toBe(401)
   })
 
+  it('takes the administrators from D1 (allowed_emails) when wrangler.jsonc names none', async () => {
+    const d = builtin({ ALLOWED_EMAILS: undefined })
+    d.db.sqlite.prepare(`INSERT INTO settings (key, value) VALUES ('allowed_emails', ?)`).run(ADMIN)
+    const s = await signIn(d.db, ADMIN)
+    expect(await json(await d.call('/api/me', { cookie: s.cookie }))).toMatchObject({ email: ADMIN, admin: true })
+    const other = await signIn(d.db, 'sam@example.com')
+    expect((await d.call('/api/me', { cookie: other.cookie })).status).toBe(403)
+  })
+
   it('lets nobody in when there are no administrators and nobody was added', async () => {
     const d = builtin({ ALLOWED_EMAILS: '' })
     const s = await signIn(d.db, 'anyone@example.com')
