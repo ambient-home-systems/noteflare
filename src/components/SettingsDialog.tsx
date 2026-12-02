@@ -84,8 +84,9 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        // Phones: the whole screen, like a page of its own.
-        className="max-h-[min(40rem,calc(var(--vvh,100dvh)-2rem))] gap-0 overflow-hidden p-0 desk:max-w-2xl phone:inset-0 phone:top-0 phone:left-0 phone:h-[var(--vvh,100dvh)] phone:max-h-none phone:w-full phone:max-w-none phone:translate-x-0 phone:translate-y-0 phone:grid-rows-[auto_auto_minmax(0,1fr)] phone:rounded-none phone:p-0 phone:pt-[env(safe-area-inset-top)] phone:pr-[env(safe-area-inset-right)] phone:pl-[env(safe-area-inset-left)]"
+        // Phones: the whole screen, like a page of its own. Wider screens: a fixed size with room to read,
+        // the tabs down the side and only the panel scrolling.
+        className="max-h-[min(40rem,calc(var(--vvh,100dvh)-2rem))] gap-0 overflow-hidden p-0 desk:h-[min(46rem,calc(100dvh-4rem))] desk:max-h-none desk:max-w-4xl desk:grid-rows-[auto_minmax(0,1fr)] phone:inset-0 phone:top-0 phone:left-0 phone:h-[var(--vvh,100dvh)] phone:max-h-none phone:w-full phone:max-w-none phone:translate-x-0 phone:translate-y-0 phone:grid-rows-[auto_auto_minmax(0,1fr)] phone:rounded-none phone:p-0 phone:pt-[env(safe-area-inset-top)] phone:pr-[env(safe-area-inset-right)] phone:pl-[env(safe-area-inset-left)]"
         // Focus the dialog itself (its title is read out); Tab goes on to the sections, then the rows.
         onOpenAutoFocus={(e) => {
           e.preventDefault()
@@ -132,7 +133,7 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
             role="tabpanel"
             id={`${tabsId}-${section}-panel`}
             aria-labelledby={`${tabsId}-${section}`}
-            className="max-h-[min(32rem,calc(var(--vvh,100dvh)-10rem))] overflow-y-auto overscroll-contain p-3 phone:max-h-none phone:pb-[calc(1rem+env(safe-area-inset-bottom))] desk:p-4"
+            className="max-h-[min(32rem,calc(var(--vvh,100dvh)-10rem))] overflow-y-auto overscroll-contain p-3 phone:max-h-none phone:pb-[calc(1rem+env(safe-area-inset-bottom))] desk:max-h-none desk:p-4"
           >
             <ul className="grid gap-1">
               {section === 'general' && (
@@ -225,13 +226,14 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
                   {actions.recoveryCode && <Row icon={<LifeBuoy />} title={t('rc.title')} body={t('set.recoveryBody')} onClick={actions.recoveryCode} />}
                   {actions.authenticator && <Row icon={<Smartphone />} title={t('totp.title')} body={t('set.totpBody')} onClick={actions.authenticator} />}
                   {actions.browsers && <Row icon={<MonitorSmartphone />} title={t('br.title')} body={t('set.browsersBody')} onClick={actions.browsers} />}
-                  <li className="px-3 pt-2 text-xs text-pretty text-muted-foreground">{t('set.recoveryNote')}</li>
+                  <li className="max-w-[40rem] px-3 pt-2 text-xs text-pretty text-muted-foreground">{t('set.recoveryNote')}</li>
                   {/* Accounts made before built-in sign-in: the recovery code signs in only once a new one is made. */}
-                  {signInStatus && !signInStatus.recovery && <li className="px-3 pt-1 text-xs text-pretty text-muted-foreground">{t('set.recoveryNoSignIn')}</li>}
+                  {signInStatus && !signInStatus.recovery && <li className="max-w-[40rem] px-3 pt-1 text-xs text-pretty text-muted-foreground">{t('set.recoveryNoSignIn')}</li>}
                 </>
               )}
               {section === 'people' && people && (
-                <li className="px-1 desk:px-2">
+                // Its sentences and form read at a line length, not the panel's whole width.
+                <li className="px-1 desk:max-w-[40rem] desk:px-2">
                   <PeopleSettings managed={people.managed} />
                 </li>
               )}
