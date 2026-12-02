@@ -130,6 +130,12 @@
 		}
 	],
 	"vars": {
+		// How people sign in (docs/LOGIN-PLAN.md): "builtin" = NoteFlare's own sign-in (passkey,
+		// passphrase with an authenticator code on a new browser, recovery code; links from Settings →
+		// People; the setup code for administrators). Unset or "access" = Cloudflare Access, as before.
+		// Switched here as step 2 of "Switching a deployment over", with the Access application still in
+		// front; step 3 removes it and the two ACCESS_* values below. To go back: set "access".
+		"AUTH_MODE": "builtin",
 		// Set by hand from the Access application in Zero Trust, so the in-app setup (which
 		// asks for a broad Cloudflare API token) never turns on.
 		"ACCESS_TEAM_DOMAIN": "https://mallownetwork.cloudflareaccess.com",
