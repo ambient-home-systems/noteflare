@@ -1,11 +1,12 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { ChevronRight, Download, Fingerprint, HardDrive, HardDriveDownload, Import, Info, KeyRound, Languages, LifeBuoy, Link2, Lock, Keyboard, MonitorSmartphone, Palette, Sparkles, Plug, ShieldCheck, Smartphone } from 'lucide-react'
+import { ChevronRight, Download, Type, Fingerprint, HardDrive, HardDriveDownload, Import, Info, KeyRound, Languages, LifeBuoy, Link2, Lock, Keyboard, MonitorSmartphone, Palette, Sparkles, Plug, ShieldCheck, Smartphone } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Segmented } from '@/components/ui/segmented'
 import { LANGS, useI18n, type Lang } from '@/i18n'
 import { AUTO_LOCK_CHOICES, PROTECTED_LOCK_CHOICES, readProtectedLock, saveProtectedLock, type AutoLockMinutes } from '@/lib/autoLock'
 import { readAnimations, saveAnimations, type Animations } from '@/lib/motion'
+import { readEditFont, saveEditFont, type EditFont } from '@/lib/desktopPrefs'
 import { cn } from '@/lib/utils'
 import type { SettingsTab } from '@/lib/router'
 import { ShortcutsList } from './ShortcutsDialog'
@@ -61,6 +62,7 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
   const { t, lang, setLang } = useI18n()
   const { signInStatus } = useVault()
   const [animations, setAnimations] = useState<Animations>(readAnimations)
+  const [editFont, setEditFont] = useState<EditFont>(readEditFont)
   const sections: { id: SettingsSection; label: string; badge?: boolean }[] = [
     { id: 'general', label: t('menu.general') },
     { id: 'security', label: t('menu.security') },
@@ -174,6 +176,20 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
                       />
                     )}
                   </Row>
+                  {/* Touch screens always edit in the UI font, so there's nothing to choose there. */}
+                  <Row icon={<Type />} title={t('set.editFont')} body={t('set.editFontBody')} className="[@media(pointer:coarse)]:hidden">
+                    {() => (
+                      <Segmented
+                        label={t('set.editFont')}
+                        value={editFont}
+                        onChange={(v) => setEditFont(saveEditFont(v))}
+                        options={[
+                          { value: 'sans', label: t('set.fontSans') },
+                          { value: 'mono', label: t('set.fontMono') },
+                        ]}
+                      />
+                    )}
+                  </Row>
                   {actions.install && <Row icon={<Download />} title={t('nb.install')} body={t('set.installBody')} onClick={actions.install} />}
                   <li className="flex items-center gap-2 px-3 pt-1 pb-2 text-xs text-muted-foreground">
                     <MonitorSmartphone className="size-4 shrink-0" aria-hidden /> {t('set.perDevice')}
@@ -265,6 +281,7 @@ function Row({
   body,
   onClick,
   badge,
+  className,
   children,
 }: {
   icon: ReactNode
@@ -272,13 +289,14 @@ function Row({
   body?: string
   onClick?: () => void
   badge?: string
+  className?: string
   children?: (id: string) => ReactNode
 }) {
   const id = useId()
   if (children)
     return (
       // The control goes under the text when both don't fit side by side.
-      <li className={cn(rowClass, 'flex-wrap gap-y-2')}>
+      <li className={cn(rowClass, 'flex-wrap gap-y-2', className)}>
         <span className="flex min-w-48 flex-1">
           <RowText icon={icon} title={title} body={body} labelFor={id} />
         </span>

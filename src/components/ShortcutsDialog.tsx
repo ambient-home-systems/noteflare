@@ -10,6 +10,7 @@ const GROUPS: { title: MessageKey; rows: [string[], MessageKey][] }[] = [
     title: 'kb.anywhere',
     rows: [
       [['C'], 'kb.new'],
+      [['Alt', 'N'], 'kb.newAnywhere'],
       [['/'], 'kb.search'],
       [[MOD, 'K'], 'kb.switcher'],
       [['Alt', '↑ ↓'], 'kb.move'],
@@ -20,6 +21,7 @@ const GROUPS: { title: MessageKey; rows: [string[], MessageKey][] }[] = [
     title: 'kb.board',
     rows: [
       [['← ↑ ↓ →'], 'kb.arrows'],
+      [['J / K'], 'kb.nextPrev'],
       [['kb.rightClick'], 'kb.menu'],
       [[MOD, 'kb.click'], 'kb.pick'],
       [['Shift', 'kb.click'], 'kb.range'],
@@ -31,6 +33,7 @@ const GROUPS: { title: MessageKey; rows: [string[], MessageKey][] }[] = [
     title: 'kb.inNote',
     rows: [
       [[MOD, 'Enter'], 'kb.close'],
+      [[MOD, 'Shift', 'Enter'], 'kb.expand'],
       [['Esc'], 'kb.esc'],
       [[MOD, 'F'], 'kb.find'],
       [[MOD, 'P'], 'kb.print'],
@@ -79,8 +82,9 @@ export function ShortcutsList() {
                 <div key={label} className="flex items-center justify-between gap-4 py-2 text-sm">
                   <dt>{t(label)}</dt>
                   <dd className="flex shrink-0 gap-1">
-                    {keys.map((k) => (
-                      <kbd key={k} className="min-w-6 rounded-md border border-b-2 bg-surface px-1.5 py-0.5 text-center font-mono text-xs">
+                    {keys.map((k, i) => (
+                      // By place: a key can show twice ([ [).
+                      <kbd key={i} className="min-w-6 rounded-md border border-b-2 bg-surface px-1.5 py-0.5 text-center font-mono text-xs">
                         {k.startsWith('kb.') ? t(k as MessageKey) : k}
                       </kbd>
                     ))}
