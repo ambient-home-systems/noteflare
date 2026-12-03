@@ -4,11 +4,13 @@ import { isMac } from '@/lib/platform'
 
 const MOD = isMac ? '⌘' : 'Ctrl'
 
+/** A key is shown as written, or (`kb.click`, `kb.rightClick`) is the name of a mouse action in the reader's language. */
 const GROUPS: { title: MessageKey; rows: [string[], MessageKey][] }[] = [
   {
     title: 'kb.anywhere',
     rows: [
       [['C'], 'kb.new'],
+      [['Alt', 'N'], 'kb.newAnywhere'],
       [['/'], 'kb.search'],
       [[MOD, 'K'], 'kb.switcher'],
       [['Alt', '↑ ↓'], 'kb.move'],
@@ -16,9 +18,22 @@ const GROUPS: { title: MessageKey; rows: [string[], MessageKey][] }[] = [
     ],
   },
   {
+    title: 'kb.board',
+    rows: [
+      [['← ↑ ↓ →'], 'kb.arrows'],
+      [['J / K'], 'kb.nextPrev'],
+      [['kb.rightClick'], 'kb.menu'],
+      [[MOD, 'kb.click'], 'kb.pick'],
+      [['Shift', 'kb.click'], 'kb.range'],
+      [[MOD, 'A'], 'kb.selectAll'],
+      [isMac ? ['⌘', '⌫'] : ['Delete'], 'kb.trash'],
+    ],
+  },
+  {
     title: 'kb.inNote',
     rows: [
       [[MOD, 'Enter'], 'kb.close'],
+      [[MOD, 'Shift', 'Enter'], 'kb.expand'],
       [['Esc'], 'kb.esc'],
       [[MOD, 'F'], 'kb.find'],
       [[MOD, 'P'], 'kb.print'],
@@ -42,7 +57,8 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
   const { t } = useI18n()
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+      {/* The list is taller than many screens: it scrolls inside the dialog. */}
+      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-md overflow-y-auto overscroll-contain">
         <DialogHeader>
           <DialogTitle>{t('kb.title')}</DialogTitle>
           <DialogDescription>{t('kb.body')}</DialogDescription>
@@ -66,9 +82,10 @@ export function ShortcutsList() {
                 <div key={label} className="flex items-center justify-between gap-4 py-2 text-sm">
                   <dt>{t(label)}</dt>
                   <dd className="flex shrink-0 gap-1">
-                    {keys.map((k) => (
-                      <kbd key={k} className="min-w-6 rounded-md border border-b-2 bg-surface px-1.5 py-0.5 text-center font-mono text-xs">
-                        {k}
+                    {keys.map((k, i) => (
+                      // By place: a key can show twice ([ [).
+                      <kbd key={i} className="min-w-6 rounded-md border border-b-2 bg-surface px-1.5 py-0.5 text-center font-mono text-xs">
+                        {k.startsWith('kb.') ? t(k as MessageKey) : k}
                       </kbd>
                     ))}
                   </dd>

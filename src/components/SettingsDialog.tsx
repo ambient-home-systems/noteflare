@@ -1,11 +1,12 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { ChevronRight, Download, Fingerprint, HardDrive, HardDriveDownload, Import, Info, KeyRound, Languages, LifeBuoy, Link2, Lock, Keyboard, MonitorSmartphone, Palette, Sparkles, Plug, RotateCw, ShieldCheck, Smartphone } from 'lucide-react'
+import { ChevronRight, Download, Type, Fingerprint, HardDrive, HardDriveDownload, Import, Info, KeyRound, Languages, LifeBuoy, Link2, Lock, Keyboard, MonitorSmartphone, Palette, Sparkles, Plug, RotateCw, ShieldCheck, Smartphone } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Segmented } from '@/components/ui/segmented'
 import { LANGS, useI18n, type Lang } from '@/i18n'
 import { AUTO_LOCK_CHOICES, PROTECTED_LOCK_CHOICES, readProtectedLock, saveProtectedLock, type AutoLockMinutes } from '@/lib/autoLock'
 import { readAnimations, saveAnimations, type Animations } from '@/lib/motion'
+import { readEditFont, saveEditFont, type EditFont } from '@/lib/desktopPrefs'
 import { cn } from '@/lib/utils'
 import type { SettingsTab } from '@/lib/router'
 import { ShortcutsList } from './ShortcutsDialog'
@@ -61,6 +62,7 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
   const { t, lang, setLang } = useI18n()
   const { signInStatus, stayUnlocked, setStayUnlocked } = useVault()
   const [animations, setAnimations] = useState<Animations>(readAnimations)
+  const [editFont, setEditFont] = useState<EditFont>(readEditFont)
   const sections: { id: SettingsSection; label: string; badge?: boolean }[] = [
     { id: 'general', label: t('menu.general') },
     { id: 'security', label: t('menu.security') },
@@ -82,8 +84,9 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        // Phones: the whole screen, like a page of its own.
-        className="max-h-[min(40rem,calc(var(--vvh,100dvh)-2rem))] gap-0 overflow-hidden p-0 desk:max-w-2xl phone:inset-0 phone:top-0 phone:left-0 phone:h-[var(--vvh,100dvh)] phone:max-h-none phone:w-full phone:max-w-none phone:translate-x-0 phone:translate-y-0 phone:grid-rows-[auto_auto_minmax(0,1fr)] phone:rounded-none phone:p-0 phone:pt-[env(safe-area-inset-top)] phone:pr-[env(safe-area-inset-right)] phone:pl-[env(safe-area-inset-left)]"
+        // Phones: the whole screen, like a page of its own. Wider screens: a fixed size with room to read,
+        // the tabs down the side and only the panel scrolling.
+        className="max-h-[min(40rem,calc(var(--vvh,100dvh)-2rem))] gap-0 overflow-hidden p-0 desk:h-[min(46rem,calc(100dvh-4rem))] desk:max-h-none desk:max-w-4xl desk:grid-rows-[auto_minmax(0,1fr)] phone:inset-0 phone:top-0 phone:left-0 phone:h-[var(--vvh,100dvh)] phone:max-h-none phone:w-full phone:max-w-none phone:translate-x-0 phone:translate-y-0 phone:grid-rows-[auto_auto_minmax(0,1fr)] phone:rounded-none phone:p-0 phone:pt-[env(safe-area-inset-top)] phone:pr-[env(safe-area-inset-right)] phone:pl-[env(safe-area-inset-left)]"
         // Focus the dialog itself (its title is read out); Tab goes on to the sections, then the rows.
         onOpenAutoFocus={(e) => {
           e.preventDefault()
@@ -130,7 +133,7 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
             role="tabpanel"
             id={`${tabsId}-${section}-panel`}
             aria-labelledby={`${tabsId}-${section}`}
-            className="max-h-[min(32rem,calc(var(--vvh,100dvh)-10rem))] overflow-y-auto overscroll-contain p-3 phone:max-h-none phone:pb-[calc(1rem+env(safe-area-inset-bottom))] desk:p-4"
+            className="max-h-[min(32rem,calc(var(--vvh,100dvh)-10rem))] overflow-y-auto overscroll-contain p-3 phone:max-h-none phone:pb-[calc(1rem+env(safe-area-inset-bottom))] desk:max-h-none desk:p-4"
           >
             <ul className="grid gap-1">
               {section === 'general' && (
@@ -170,6 +173,20 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
                           { value: 'system', label: t('set.animSystem') },
                           { value: 'on', label: t('set.animOn') },
                           { value: 'off', label: t('set.animOff') },
+                        ]}
+                      />
+                    )}
+                  </Row>
+                  {/* Touch screens always edit in the UI font, so there's nothing to choose there. */}
+                  <Row icon={<Type />} title={t('set.editFont')} body={t('set.editFontBody')} className="[@media(pointer:coarse)]:hidden">
+                    {() => (
+                      <Segmented
+                        label={t('set.editFont')}
+                        value={editFont}
+                        onChange={(v) => setEditFont(saveEditFont(v))}
+                        options={[
+                          { value: 'sans', label: t('set.fontSans') },
+                          { value: 'mono', label: t('set.fontMono') },
                         ]}
                       />
                     )}
@@ -217,13 +234,14 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
                   {actions.recoveryCode && <Row icon={<LifeBuoy />} title={t('rc.title')} body={t('set.recoveryBody')} onClick={actions.recoveryCode} />}
                   {actions.authenticator && <Row icon={<Smartphone />} title={t('totp.title')} body={t('set.totpBody')} onClick={actions.authenticator} />}
                   {actions.browsers && <Row icon={<MonitorSmartphone />} title={t('br.title')} body={t('set.browsersBody')} onClick={actions.browsers} />}
-                  <li className="px-3 pt-2 text-xs text-pretty text-muted-foreground">{t('set.recoveryNote')}</li>
+                  <li className="max-w-[40rem] px-3 pt-2 text-xs text-pretty text-muted-foreground">{t('set.recoveryNote')}</li>
                   {/* Accounts made before built-in sign-in: the recovery code signs in only once a new one is made. */}
-                  {signInStatus && !signInStatus.recovery && <li className="px-3 pt-1 text-xs text-pretty text-muted-foreground">{t('set.recoveryNoSignIn')}</li>}
+                  {signInStatus && !signInStatus.recovery && <li className="max-w-[40rem] px-3 pt-1 text-xs text-pretty text-muted-foreground">{t('set.recoveryNoSignIn')}</li>}
                 </>
               )}
               {section === 'people' && people && (
-                <li className="px-1 desk:px-2">
+                // Its sentences and form read at a line length, not the panel's whole width.
+                <li className="px-1 desk:max-w-[40rem] desk:px-2">
                   <PeopleSettings managed={people.managed} />
                 </li>
               )}
@@ -273,6 +291,7 @@ function Row({
   body,
   onClick,
   badge,
+  className,
   children,
 }: {
   icon: ReactNode
@@ -280,13 +299,14 @@ function Row({
   body?: string
   onClick?: () => void
   badge?: string
+  className?: string
   children?: (id: string) => ReactNode
 }) {
   const id = useId()
   if (children)
     return (
       // The control goes under the text when both don't fit side by side.
-      <li className={cn(rowClass, 'flex-wrap gap-y-2')}>
+      <li className={cn(rowClass, 'flex-wrap gap-y-2', className)}>
         <span className="flex min-w-48 flex-1">
           <RowText icon={icon} title={title} body={body} labelFor={id} />
         </span>

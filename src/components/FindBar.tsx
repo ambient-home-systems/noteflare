@@ -383,7 +383,8 @@ export function FindBar(p: BarProps) {
             value={p.query}
             onChange={(e) => p.onQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+              // Ctrl/⌘+Enter is the note's (save and close; with Shift, expand), not the next match.
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.ctrlKey || e.metaKey) return
               e.preventDefault()
               if (e.shiftKey) p.onPrev()
               else p.onNext()
@@ -433,7 +434,7 @@ export function FindBar(p: BarProps) {
                 value={p.replacement}
                 onChange={(e) => p.onReplacement(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+                  if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.ctrlKey || e.metaKey) return
                   e.preventDefault()
                   p.onReplace()
                 }}

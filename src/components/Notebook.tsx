@@ -20,10 +20,13 @@ import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { PHONE_QUERY, TABBAR_QUERY } from '@/lib/phone'
 import { TabBar } from './TabBar'
 import { isStandalone, setInstallHelpOpen, useInstallHelpOpen, useInstallPrompt } from '@/lib/pwa'
-import { cardName, NOTE_DRAG_TYPE, NoteCard, type ReorderHandlers } from './NoteCard'
+import { ResizableSidebar } from './ResizableSidebar'
+import { cardName, ListHeader, NOTE_DRAG_TYPE, NoteCard, type ReorderHandlers } from './NoteCard'
 import { Masonry } from './Masonry'
 import { cardProps, MAX_REVEAL, stableHandlers, type BoardState, type CardHandlers } from '@/lib/cardProps'
-import { neighbourId, reorderChanges } from '@/lib/reorder'
+import { insertChanges, neighbourId, reorderChanges } from '@/lib/reorder'
+import { dropPlace, withPreview, type DropPlace } from '@/lib/dragPreview'
+import { pick } from '@/lib/selection'
 import { NoteEditor } from './NoteEditor'
 import { EditorBoundary } from './EditorBoundary'
 import { LabelMenu } from './LabelMenu'
@@ -132,6 +135,8 @@ const GROUP_LABEL = { notes: 'search.groupNotes', bookmarks: 'search.groupBookma
 const sameView = (a: View, b: View) => a.kind === b.kind && (a.kind !== 'label' || a.label === (b as typeof a).label)
 const LAYOUT_KEY = 'noteflare:layout'
 type Layout = 'grid' | 'list'
+/** The list view's column: the width of a phone's screen or a tablet's, up to 64rem on a desktop screen (LIST-02). */
+const LIST_WIDTH = 'max-w-2xl lg:max-w-5xl'
 const SIDEBAR_KEY = 'noteflare:sidebar'
 
 function readSidebar(): boolean {
@@ -568,15 +573,53 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     transition(() => setEditing(n), 'none')
   }
 
-  // Shortcuts: "/" to search, "c" for a new note, "?" for the list of shortcuts.
+  // Shortcuts: "/" to search, "c" (or Alt+N) for a new note, "j"/"k" to the next or previous card, "?" for the list of shortcuts.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement
       // Escape in the selection bar's label menu closes the menu, not select mode.
       if (e.key === 'Escape' && selected && !editing && !el.closest('[role=menu], [role=dialog], [role=alertdialog]')) return setSelected(null)
+      // Alt+N: a new note from anywhere on the board, the search box too, where "c" is typing. By the key's
+      // place, since on a Mac Option+N is a dead key. There, in a text field, Option+N is how ñ is typed,
+      // so it's left to the field. Not Ctrl/⌘+N: browsers keep that for a new window.
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyN') {
+        if (editing || selecting || el.closest('[role=dialog], [role=alertdialog], [role=menu]')) return
+        if (isMac && el.closest('input, textarea, [contenteditable]')) return
+        e.preventDefault()
+        return newNote()
+      }
       if (editing || el.closest('input, textarea, [contenteditable], [role=dialog], [role=alertdialog], [role=menu]')) return
+      // Ctrl/⌘+A picks every note shown (not the page's text); Delete (⌘+⌫ on a Mac) trashes the
+      // picked notes, or the card that has the focus. Both can be undone from the toast.
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a') {
+        if (readOnly || view.kind === 'trash' || view.kind === 'images' || !selectable.length) return
+        e.preventDefault()
+        return setSelected(new Set(selectable.map((n) => n.id)))
+      }
+      if ((e.key === 'Delete' && !e.ctrlKey && !e.metaKey && !e.altKey) || (isMac && e.metaKey && e.key === 'Backspace')) {
+        if (readOnly || view.kind === 'trash') return
+        if (selecting) return void (picked.length && (e.preventDefault(), trashSelected()))
+        const id = el.matches('[data-card-open]') ? el.closest<HTMLElement>('article[data-note]')?.dataset.note : undefined
+        if (!id) return
+        e.preventDefault()
+        // The focus goes on to the next card (the previous one after the last), so Delete can be pressed again.
+        const cards = Array.from(document.querySelectorAll<HTMLElement>('#board [data-card-open]'))
+        const next = cards[cards.indexOf(el) + 1] ?? cards[cards.indexOf(el) - 1]
+        change(id, { trashedAt: Date.now(), pinned: false }, true)
+        requestAnimationFrame(() => next?.isConnected && next.focus())
+        return
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return
       if (e.key === '/') (e.preventDefault(), searchRef.current?.focus())
-      if (e.key === 'c' && !selecting && !e.metaKey && !e.ctrlKey) (e.preventDefault(), newNote())
+      if (e.key === 'c' && !selecting) (e.preventDefault(), newNote())
+      // J and K go from card to card as the arrow keys do; with no card focused, J goes to the first.
+      if (e.key === 'j' || e.key === 'k') {
+        const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-card-open]'))
+        const from = el.closest('article[data-note]')?.querySelector<HTMLElement>('[data-card-open]')
+        const at = from ? cards.indexOf(from) : -1
+        const next = at < 0 ? (e.key === 'j' ? cards[0] : undefined) : cards[at + (e.key === 'j' ? 1 : -1)]
+        if (next) (e.preventDefault(), next.focus())
+      }
       if (e.key === '?') (e.preventDefault(), setKeysOpen(true))
     }
     window.addEventListener('keydown', onKey)
@@ -1093,13 +1136,15 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     })
   }
 
-  const toggleSelected = useCallback((id: string) => {
+  /** The note picked last, where a Shift+click's range starts; and what can be picked, in the order shown. */
+  const anchorRef = useRef<string | null>(null)
+  const selectableRef = useRef(selectable)
+  selectableRef.current = selectable
+  const toggleSelected = useCallback((id: string, range?: boolean) => {
     setSelected((cur) => {
-      // Not selecting yet: a long press on a card (touch) starts select mode with it picked (CARD-01).
-      if (!cur) return new Set([id])
-      const next = new Set(cur)
-      if (!next.delete(id)) next.add(id)
-      return next
+      const next = pick(cur, anchorRef.current, selectableRef.current.map((n) => n.id), id, range)
+      anchorRef.current = next.anchor
+      return next.selected
     })
   }, [])
   const allPicked = selecting && picked.length === selectable.length
@@ -1204,22 +1249,49 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     if (changes) transition(() => changes.forEach((c) => update(c.id, { position: c.position }, { immediate: true })))
   }
 
-  // Drag-and-drop reordering. A drop onto a card in the other section also pins or unpins.
+  /**
+   * Drag-and-drop reordering. While a note is dragged over the board it is shown where it would
+   * land (`preview`): the place nearest the pointer, worked out from the board's own layout
+   * (src/lib/dragPreview.ts), in the other section too, which pins or unpins it. Letting go keeps
+   * exactly what is shown; leaving the board, or Esc, puts the note back.
+   */
   const [dragId, setDragId] = useState<string | null>(null)
-  const [overId, setOverId] = useState<string | null>(null)
+  const [preview, setPreview] = useState<DropPlace | null>(null)
   const dragRef = useRef<string | null>(null)
+  const previewRef = useRef<DropPlace | null>(null)
+  const showPreview = useCallback((place: DropPlace | null) => {
+    const was = previewRef.current
+    if (was === place || (was && place && was.pinned === place.pinned && was.index === place.index)) return
+    previewRef.current = place
+    setPreview(place)
+  }, [])
+  const endDrag = useCallback(() => {
+    dragRef.current = null
+    setDragId(null)
+    showPreview(null)
+  }, [showPreview])
+  /** Keep the previewed place: the note's position (and pin) change, nothing moves on screen. */
+  const commitDrag = useCallback(() => {
+    const id = dragRef.current
+    const place = previewRef.current
+    const { pinned, others } = sectionsRef.current
+    const wasPinned = pinned.some((n) => n.id === id)
+    const from = wasPinned ? pinned : others
+    const moved = from.find((n) => n.id === id)
+    if (moved && place && !(place.pinned === wasPinned && place.index === from.indexOf(moved))) {
+      const rest = (place.pinned ? pinned : others).filter((n) => n !== moved)
+      for (const { id: changed, position } of insertChanges(rest, moved, place.index)) {
+        update(changed, changed === id && wasPinned !== place.pinned ? { position, pinned: place.pinned } : { position }, { immediate: true })
+      }
+    }
+    endDrag()
+  }, [update, endDrag])
+  // Alt+↑/↓: one place earlier or later in the note's own section.
   const moveTo = useCallback(
     (id: string, targetId: string) => {
       const { pinned, others } = sectionsRef.current
-      const toPinned = pinned.some((n) => n.id === targetId)
-      const changes = reorderChanges(toPinned ? pinned : others, id, targetId)
-      if (!changes) return
-      const wasPinned = pinned.some((n) => n.id === id)
-      transition(() => {
-        for (const { id: changed, position } of changes) {
-          update(changed, changed === id && wasPinned !== toPinned ? { position, pinned: toPinned } : { position }, { immediate: true })
-        }
-      })
+      const changes = reorderChanges(pinned.some((n) => n.id === id) ? pinned : others, id, targetId)
+      if (changes) transition(() => changes.forEach((c) => update(c.id, { position: c.position }, { immediate: true })))
     },
     [update],
   )
@@ -1229,26 +1301,17 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         dragRef.current = id
         setDragId(id)
       },
-      onDragOver: (id) => setOverId(id === dragRef.current ? null : id),
-      onDrop: (id) => {
-        const moved = dragRef.current
-        dragRef.current = null
-        setDragId(null)
-        setOverId(null)
-        if (moved) moveTo(moved, id)
-      },
-      onDragEnd: () => {
-        dragRef.current = null
-        setDragId(null)
-        setOverId(null)
-      },
+      // The board's own handlers (boardDrop) follow the pointer: a card is no longer a target.
+      onDragOver: () => {},
+      onDrop: commitDrag,
+      onDragEnd: endDrag,
       onMove: (id, delta) => {
         const { pinned, others } = sectionsRef.current
         const target = neighbourId(pinned.some((n) => n.id === id) ? pinned : others, id, delta)
         if (target) moveTo(id, target)
       },
     }),
-    [moveTo],
+    [moveTo, commitDrag, endDrag],
   )
 
   /** In a sort other than Your order, dragging onto a card or Alt+↑/↓ says how to rearrange instead. */
@@ -1268,37 +1331,61 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       onDragOver: () => {},
       onDrop: (id) => {
         const moved = dragRef.current
-        dragRef.current = null
-        setDragId(null)
-        setOverId(null)
+        endDrag()
         if (moved && moved !== id) sortedHint.current()
       },
-      onDragEnd: () => {
-        dragRef.current = null
-        setDragId(null)
-        setOverId(null)
-      },
+      onDragEnd: endDrag,
       onMove: () => sortedHint.current(),
     }),
-    [],
+    [endDrag],
   )
-  const boardReorder = !canReorder ? undefined : sort === 'manual' ? reorder : sortedReorder
-  // A drop between cards (in a gap, or just past a short card's edge) goes to the card that's
-  // highlighted, so letting go does what the highlight shows instead of nothing.
-  const overRef = useRef(overId)
-  overRef.current = overId
-  const boardDrop = boardReorder && {
-    onDragOver: (e: DragEvent) => {
-      if (e.defaultPrevented || !dragRef.current || !overRef.current || !e.dataTransfer.types.includes(NOTE_DRAG_TYPE)) return
-      e.preventDefault()
-      e.dataTransfer.dropEffect = 'move'
-    },
-    onDrop: (e: DragEvent) => {
-      if (e.defaultPrevented || !dragRef.current || !overRef.current || !e.dataTransfer.types.includes(NOTE_DRAG_TYPE)) return
-      e.preventDefault()
-      boardReorder.onDrop(overRef.current)
-    },
+  const manual = sort === 'manual'
+  // The note goes where the pointer is, as it moves and (browsers repeat dragover) while it rests.
+  const followDrag = (e: DragEvent<HTMLElement>) => {
+    if (!dragRef.current || !e.dataTransfer.types.includes(NOTE_DRAG_TYPE)) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    showPreview(dropPlace(e.currentTarget, dragRef.current, e.clientX, e.clientY))
   }
+  const boardReorder = !canReorder ? undefined : manual ? reorder : sortedReorder
+  // Your order: the whole board takes the drop, between cards and past the last one too.
+  const boardDrop = boardReorder &&
+    manual && {
+      'data-dragging': dragId ? '' : undefined,
+      onDragEnter: followDrag,
+      onDragOver: followDrag,
+      // Off the board (towards a folder in the sidebar, or to give up): the note goes back.
+      onDragLeave: (e: DragEvent<HTMLElement>) => {
+        const r = e.currentTarget.getBoundingClientRect()
+        if (e.clientX <= r.left || e.clientX >= r.right || e.clientY <= r.top || e.clientY >= r.bottom) showPreview(null)
+      },
+      onDrop: (e: DragEvent<HTMLElement>) => {
+        if (e.defaultPrevented || !dragRef.current || !e.dataTransfer.types.includes(NOTE_DRAG_TYPE)) return
+        e.preventDefault()
+        commitDrag()
+      },
+    }
+  /**
+   * The end of a drag, however it ends. A card shown in the other section is a new element, and the
+   * one the drag started on is gone, so its own dragend may never reach React: the window hears
+   * it instead, or a drop anywhere (after the drop's own handler), or the mouse moving again with
+   * no button down, which a browser sends only once the drag is over.
+   */
+  useEffect(() => {
+    if (!dragId) return
+    const later = () => window.setTimeout(endDrag)
+    const moved = (e: MouseEvent) => e.buttons === 0 && endDrag()
+    window.addEventListener('dragend', endDrag, true)
+    window.addEventListener('drop', later, true)
+    window.addEventListener('mousemove', moved, true)
+    return () => {
+      window.removeEventListener('dragend', endDrag, true)
+      window.removeEventListener('drop', later, true)
+      window.removeEventListener('mousemove', moved, true)
+    }
+  }, [dragId, endDrag])
+  // The sections as shown: with the dragged note where it would land.
+  const shown = dragId && preview && manual ? withPreview(pinned, others, dragId, preview) : { pinned, others }
 
   // Cards are memoized and there may be hundreds: their handlers keep one identity for good,
   // so an edit to one note (a new `store.byId` per keystroke) re-renders only that note's card.
@@ -1309,7 +1396,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     editingId: editing?.id ?? null,
     focusId,
     dragId,
-    overId,
+    overId: null,
     selected: selecting ? selected : null,
     reorder: boardReorder,
     revealing,
@@ -1535,8 +1622,12 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
     <>
       {(shared.manager || protectedAvailable) && <NotebookSwitcher {...notebookNav} />}
       {withNew && canCreate && (
-        <Button className="mb-4 w-full justify-start" onClick={() => newNote()}>
+        <Button className="mb-4 w-full justify-start" aria-keyshortcuts="c Alt+N" onClick={() => newNote()}>
           <Plus /> {newLabel}
+          {/* Its shortcut, where there's a keyboard to press it on. */}
+          <kbd aria-hidden className="ml-auto rounded border border-primary-foreground/40 px-1.5 font-mono text-[11px] text-primary-foreground/90 touch-only:hidden">
+            C
+          </kbd>
         </Button>
       )}
       <PlacesNav
@@ -2260,6 +2351,11 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
   // The bottom tab bar (M-09): a phone held upright, except while selecting, when the selection bar takes its place.
   const tabBar = useMediaQuery(TABBAR_QUERY) && !selecting
   const navLabel = wide ? (sidebar ? t('nav.hideSidebar') : t('nav.showSidebar')) : t('nav.menu')
+  // The list view's column names, once above its first section; Title and Edited sort where there's a Sort menu.
+  const listHeader =
+    layout === 'list' ? (
+      <ListHeader sort={sort} onSort={viewSortPlace ? (next) => setSort(viewSortPlace, next) : undefined} selecting={selecting} trash={view.kind === 'trash'} />
+    ) : undefined
 
   return (
     <AttachmentsContext.Provider value={attachmentsState}>
@@ -2320,10 +2416,10 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
               // The field's edge is --input, 3:1 against the header in both themes (scripts/contrast.mjs).
               className={cn(
                 'h-10 w-full rounded-full border border-input bg-surface pr-3 [@media(pointer:coarse)]:h-11 pl-10 phone:pl-9 text-sm text-ellipsis outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground focus:border-ring focus:shadow-[0_0_0_1px_var(--ring)] [&::-webkit-search-cancel-button]:hidden',
-                // Room for both key hints (shown only where there's a mouse or trackpad).
+                // Room for the key hints (shown only where there's a mouse or trackpad): "/", and from xl "Go to Ctrl K".
                 // Room for the clear button only when there's something to clear, so the placeholder fits a phone (M-20).
                 query && 'pr-9 [@media(pointer:coarse)]:pr-11',
-                !query && 'md:[@media(any-pointer:fine)]:pr-24',
+                !query && 'md:[@media(any-pointer:fine)]:pr-10 xl:[@media(any-pointer:fine)]:pr-36',
               )}
             />
             {query ? (
@@ -2331,13 +2427,14 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
                 <X className="size-4" />
               </button>
             ) : (
-              // "/" searches here; Ctrl/⌘+K goes anywhere (the quick switcher).
-              // Not on touch-only screens, which have no keys to press (M-19).
-              <span className="pointer-events-none absolute right-3 flex gap-1 phone:hidden touch-only:hidden" aria-hidden>
+              // "/" searches here. Ctrl/⌘+K is something else, the quick switcher, so it says so ("Go to"), and only
+              // where the field has room for both (xl). Not on touch-only screens, which have no keys to press (M-19).
+              <span className="pointer-events-none absolute right-3 flex items-center gap-1 phone:hidden touch-only:hidden" aria-hidden>
                 <kbd className="rounded border px-1.5 font-mono text-[11px] text-muted-foreground">/</kbd>
-                <kbd className="rounded border px-1.5 font-mono text-[11px] text-muted-foreground max-md:hidden" title={t('kb.switcher')}>
-                  {isMac ? '⌘K' : 'Ctrl K'}
-                </kbd>
+                <span className="ml-2 hidden items-center gap-1 text-[11px] text-muted-foreground xl:flex">
+                  {t('qs.title')}
+                  <kbd className="rounded border px-1.5 font-mono">{isMac ? '⌘K' : 'Ctrl K'}</kbd>
+                </span>
               </span>
             )}
           </label>
@@ -2397,21 +2494,14 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
       </header>
 
       <div className="mx-auto flex max-w-[120rem] gap-8 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] desk:pr-[max(1.5rem,env(safe-area-inset-right))] desk:pl-[max(1.5rem,env(safe-area-inset-left))]">
-      {sidebar && wide && (
-        <aside
-          className="sticky hidden w-56 shrink-0 self-start overflow-y-auto overscroll-contain pt-6 pb-8 lg:block"
-          style={{ top: headerHeight, maxHeight: `calc(100dvh - ${headerHeight}px)` }}
-        >
-          {sidebarContent(true)}
-        </aside>
-      )}
+      {sidebar && wide && <ResizableSidebar top={headerHeight}>{sidebarContent(true)}</ResizableSidebar>}
       <NavDrawer open={drawerOpen} onOpenChange={setDrawerOpen}>
         {sidebarContent(false)}
       </NavDrawer>
       {/* Room at the bottom so the last card scrolls clear of the New note button, and of the selection bar (two rows on phones). */}
       <main id="main" tabIndex={-1} data-toast-board className={cn("min-w-0 flex-1 pt-6 pb-[calc(8.5rem+env(safe-area-inset-bottom))] outline-none lg:pb-16", selecting && phone && "pb-[calc(10.5rem+env(safe-area-inset-bottom))]", tabBar && "pb-[calc(11.75rem+env(safe-area-inset-bottom))]")}>
         {/* The rows above the notes line up with them: centred like the list, or the bookmarks, on wide screens. */}
-        <div className={cn(view.kind === 'bookmarks' ? 'mx-auto max-w-3xl' : layout === 'list' && view.kind !== 'images' && 'mx-auto max-w-2xl')}>
+        <div className={cn(view.kind === 'bookmarks' ? 'mx-auto max-w-3xl' : layout === 'list' && view.kind !== 'images' && cn('mx-auto', LIST_WIDTH))}>
         {activeSpace && (
           <SpaceBanner
             space={activeSpace}
@@ -2479,7 +2569,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         {/* Wide screens: write from here, not from a floating button over the notes (FAB-01, BM-01). */}
         {!readOnly && !selecting && !store.loading && (view.kind === 'notes' || view.kind === 'label' || view.kind === 'bookmarks') && (
           <div className="mb-6 hidden lg:block">
-            <div className={cn('mx-auto flex max-w-2xl items-center gap-1 rounded-surface border bg-surface p-1.5 shadow-card', view.kind === 'bookmarks' && 'max-w-3xl')}>
+            <div className={cn('mx-auto flex max-w-2xl items-center gap-1 rounded-surface border bg-surface p-1.5 shadow-card', view.kind === 'bookmarks' ? 'max-w-3xl' : layout === 'list' && LIST_WIDTH)}>
               <button type="button" aria-keyshortcuts="c" className="min-w-0 flex-1 rounded-lg px-3 py-2 text-left text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" onClick={() => newNote()}>
                 {view.kind === 'bookmarks' ? t('bm.addLinkBar') : t('nb.takeNote')}
               </button>
@@ -2609,6 +2699,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
               if (target) reorderBookmark(id, target)
             }}
             selection={selecting ? { selected: selected!, onSelect: toggleSelected } : undefined}
+            onPick={readOnly ? undefined : toggleSelected}
           />
         ) : view.kind === 'images' ? (
           <ImageLibrary library={library} query={appliedQuery} onOpenNote={openFromLibrary} tab={mediaTab} onTab={setMediaTab} />
@@ -2629,33 +2720,34 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         ) : (
           // "Skip to notes" lands here, so the next Tab is the first card.
           <div id="board" tabIndex={-1} className="outline-none" {...boardDrop}>
+            {/* The sections and labels follow the notes as they are; the cards, a note being dragged (`shown`). */}
             {layout === 'grid' && pinned.length > 0 && pinned.length <= MERGE_PINNED ? (
               // A short pinned row doesn't take a row of its own: one masonry, the labels inside it.
               <section className="mb-8" aria-label={`${t('nb.pinned')}, ${t('nb.others')}`}>
-                <Masonry>
-                  <h2 className="board-label px-1 text-sm font-medium text-muted-foreground">{t('nb.pinned')}</h2>
-                  {pinned.map((n, i) => (
+                <Masonry data-reorder="pinned">
+                  <h2 data-section="pinned" className="board-label px-1 text-sm font-medium text-muted-foreground">{t('nb.pinned')}</h2>
+                  {shown.pinned.map((n, i) => (
                     <NoteCard key={n.id} {...cardProps(n, i, board, cardHandlers)} />
                   ))}
-                  {others.length > 0 && <h2 className="board-label px-1 pt-2 text-sm font-medium text-muted-foreground">{t('nb.others')}</h2>}
-                  {others.map((n, i) => (
-                    <NoteCard key={n.id} {...cardProps(n, pinned.length + i, board, cardHandlers)} />
+                  {others.length > 0 && <h2 data-section="others" className="board-label px-1 pt-2 text-sm font-medium text-muted-foreground">{t('nb.others')}</h2>}
+                  {shown.others.map((n, i) => (
+                    <NoteCard key={n.id} {...cardProps(n, shown.pinned.length + i, board, cardHandlers)} />
                   ))}
                 </Masonry>
               </section>
             ) : (
               <>
                 {pinned.length > 0 && (
-                  <Section label={t('nb.pinned')} layout={layout} count={pinned.length}>
-                    {pinned.map((n, i) => (
+                  <Section label={t('nb.pinned')} layout={layout} count={shown.pinned.length} reorder="pinned" header={listHeader}>
+                    {shown.pinned.map((n, i) => (
                       <NoteCard key={n.id} {...cardProps(n, i, board, cardHandlers)} />
                     ))}
                   </Section>
                 )}
                 {others.length > 0 && (
-                  <Section label={pinned.length ? t('nb.others') : undefined} hidden={t('nb.notes')} layout={layout} count={others.length}>
-                    {others.map((n, i) => (
-                      <NoteCard key={n.id} {...cardProps(n, pinned.length + i, board, cardHandlers)} />
+                  <Section label={pinned.length ? t('nb.others') : undefined} hidden={t('nb.notes')} layout={layout} count={shown.others.length} reorder="others" header={pinned.length ? undefined : listHeader}>
+                    {shown.others.map((n, i) => (
+                      <NoteCard key={n.id} {...cardProps(n, shown.pinned.length + i, board, cardHandlers)} />
                     ))}
                   </Section>
                 )}
@@ -2665,7 +2757,7 @@ export function Notebook({ dek }: { dek: CryptoKey }) {
         )}
         {!store.loading &&
           searchGroups.map((g) => (
-            <section key={g.place} className={cn('mb-8', layout === 'list' && 'mx-auto max-w-2xl')} aria-label={t(GROUP_LABEL[g.place], { n: g.items.length })}>
+            <section key={g.place} className={cn('mb-8', layout === 'list' && cn('@container mx-auto', LIST_WIDTH))} aria-label={t(GROUP_LABEL[g.place], { n: g.items.length })}>
               <h2 className="mb-3 px-1">
                 <button type="button" className="text-sm font-medium text-link underline-offset-4 hover:underline" onClick={() => showGroup(g.place)}>
                   {t(GROUP_LABEL[g.place], { n: g.items.length })} →
@@ -3078,21 +3170,35 @@ function Chip({ active, quiet, onClick, count, title, children, icon, label }: C
   )
 }
 
-function Section({ label, hidden, layout, count, children }: { label?: string; hidden?: string; layout: Layout; count: number; children: ReactNode }) {
+function Section({ label, hidden, layout, count, reorder, header, children }: { label?: string; hidden?: string; layout: Layout; count: number; reorder?: 'pinned' | 'others'; header?: ReactNode; children: ReactNode }) {
   return (
-    <section className={cn('mb-8', layout === 'list' && 'mx-auto max-w-2xl')}>
+    // The list is a container: its columns follow its own width, which the sidebar changes too (NoteCard.tsx).
+    <section className={cn('mb-8', layout === 'list' && cn('@container mx-auto', LIST_WIDTH))}>
+      {header}
       {label ? <h2 className="mb-3 px-1 text-sm font-medium text-muted-foreground">{label}</h2> : hidden && <h2 className="sr-only">{hidden}</h2>}
       {/* At most one column per card: two pinned notes share the row instead of leaving half of it empty. */}
-      <Board layout={layout} max={count}>
+      <Board layout={layout} max={count} reorder={reorder}>
         {children}
       </Board>
     </section>
   )
 }
 
-/** Cards as a list, or in columns. */
-function Board({ layout, max, children }: { layout: Layout; max?: number; children: ReactNode }) {
-  return layout === 'list' ? <div className="grid gap-1.5">{children}</div> : <Masonry max={max}>{children}</Masonry>
+/**
+ * Cards as a list, or in columns. `reorder` marks a section a dragged note can land in
+ * (src/lib/dragPreview.ts); while its last note is dragged elsewhere it keeps some height, so the note can come back.
+ */
+function Board({ layout, max, reorder, children }: { layout: Layout; max?: number; reorder?: 'pinned' | 'others'; children: ReactNode }) {
+  const room = reorder && max === 0 ? 'min-h-24' : undefined
+  return layout === 'list' ? (
+    <div data-reorder={reorder} className={cn('grid gap-1.5', room)}>
+      {children}
+    </div>
+  ) : (
+    <Masonry max={max} data-reorder={reorder} className={room}>
+      {children}
+    </Masonry>
+  )
 }
 
 /** Placeholder cards while notes decrypt, so the page doesn't jump when they arrive. */

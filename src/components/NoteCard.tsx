@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { Bell, Check, LayoutTemplate, Pin } from 'lucide-react'
+import { ArrowDown, Bell, Check, LayoutTemplate, Pin } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { Note, NotePatch } from '@/lib/notes'
 import { toggleTask } from '@/lib/notes'
@@ -7,7 +7,7 @@ import { cipherNoise, REVEAL_NOISE, VT_CLASS, vtName } from '@/lib/motion'
 import { remeasure, skipWhenOffscreen } from '@/lib/offscreen'
 import { NoteMarkdown } from './NoteMarkdown'
 import { hostOf } from '@/lib/bookmarks'
-import { NoteActions, NoteActionsPreview, PinButton } from './NoteActions'
+import { NoteActions, NoteActionsPreview, PinButton, type MenuPoint } from './NoteActions'
 import { ReminderMenu } from './ReminderMenu'
 import { colorVar } from './noteColors'
 import { CategoryIcon } from './CategoryIcon'
@@ -15,7 +15,8 @@ import { useI18n } from '@/i18n'
 import { personName, useSpaceBoard } from '@/lib/spaces'
 import { useInProtected } from '@/lib/protected'
 import { CardTabContext } from '@/lib/cardFocus'
-import { shortDate } from '@/lib/time'
+import { fullDateTime, listDate, shortDate } from '@/lib/time'
+import { editedTime, type NoteSort } from '@/lib/sortNotes'
 import { isTemplate } from '@/lib/kinds'
 
 export interface NoteCardProps {
@@ -40,7 +41,8 @@ export interface NoteCardProps {
   selecting?: boolean
   /** This card is picked (select mode). */
   selected?: boolean
-  onSelect?: (id: string) => void
+  /** Pick or unpick the note; `range`: every note from the one picked last to this one (Shift+click). */
+  onSelect?: (id: string, range?: boolean) => void
   /** The note's category, shown as a chip; left out where the board shows that category already. */
   category?: Note
   /** List view: a compact row (title, one line of text, chips, reminder, date, ⋯) instead of a card. */
@@ -101,11 +103,29 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
     if (press.current) window.clearTimeout(press.current.timer)
     press.current = null
   }
-  const activate = () => {
+  /**
+   * Open the note; in select mode, pick it. With a mouse, as in a desktop app: Ctrl/⌘+click picks
+   * it (starting select mode), and Shift+click picks every note from the one picked last to it.
+   */
+  const activate = (e?: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) => {
     if (pressed.current) return void (pressed.current = false)
-    if (selecting) onSelect?.(note.id)
+    const canPick = !!onSelect && !note.trashedAt && !space?.readOnly
+    if (canPick && e?.shiftKey) {
+      // The browser took Shift+click as "select the text up to here".
+      getSelection()?.removeAllRanges()
+      onSelect(note.id, true)
+    } else if (selecting || (canPick && (e?.ctrlKey || e?.metaKey))) onSelect?.(note.id)
     else onOpen(note.id)
   }
+  // Where the card was right-clicked: its menu opens there (NoteActions).
+  const [menuAt, setMenuAt] = useState<MenuPoint | null>(null)
+  const closeMenu = useCallback(() => setMenuAt(null), [])
+  // Once it has closed (the menu keeps the focus while it's open), focus returns to the card, as it does to a menu's button.
+  const menuWasOpen = useRef(false)
+  useEffect(() => {
+    if (!menuAt && menuWasOpen.current) cardRef.current?.querySelector<HTMLElement>('[data-card-open]')?.focus({ preventScroll: true })
+    menuWasOpen.current = !!menuAt
+  }, [menuAt])
   // In a shared notebook, a note someone else changed last says who.
   const editedBy = space && note.updatedBy && note.updatedBy !== space.me ? note.updatedBy : null
   const change = (patch: NotePatch) => onChange(note.id, patch, true)
@@ -126,7 +146,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
   /** A click anywhere on the card that isn't on one of its controls opens it (or picks it). */
   const clickCard = (e: MouseEvent) => {
     if ((e.target as HTMLElement).closest('a, button, input, label, select, textarea, [role=button], [role=menu], [role=menuitem]')) return
-    activate()
+    activate(e)
   }
   const onOpenKey = (e: KeyboardEvent<HTMLButtonElement>) => {
     const back = e.key === 'ArrowUp' || e.key === 'ArrowLeft'
@@ -172,7 +192,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
       ref={cardRef}
       data-note={note.id}
       // A click on the card itself (its content not drawn yet, just scrolled in) opens it too.
-      onClick={(e) => e.target === e.currentTarget && activate()}
+      onClick={(e) => e.target === e.currentTarget && activate(e)}
       onFocus={() => setActive(true)}
       onPointerEnter={(e) => e.pointerType === 'mouse' && setReached(true)}
       onPointerDown={(e) => {
@@ -192,7 +212,19 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
       }}
       onPointerUp={cancelPress}
       onPointerCancel={cancelPress}
-      onContextMenu={(e) => pressed.current && e.preventDefault()}
+      onContextMenu={(e) => {
+        if (pressed.current) return e.preventDefault()
+        const target = e.target as HTMLElement
+        // The browser's own menu stays: in the card's menu itself (drawn elsewhere, but its events come here),
+        // in select mode, with Shift, on a link or a field, and on selected text (to copy it).
+        if (!e.currentTarget.contains(target) || selecting || e.shiftKey || target.closest('a, input, textarea') || !(getSelection()?.isCollapsed ?? true)) return
+        e.preventDefault()
+        // From the keyboard (the Menu key, Shift+F10) there may be no pointer position: the card's corner then.
+        const r = e.currentTarget.getBoundingClientRect()
+        const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom
+        setReached(true)
+        setMenuAt(inside ? { x: e.clientX, y: e.clientY } : { x: r.left + 24, y: r.top + 24 })
+      }}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setActive(false)
       }}
@@ -227,10 +259,12 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
         'paper group relative cursor-pointer overflow-hidden rounded-surface border shadow-card outline-none',
         compact && 'rounded-lg shadow-none',
         'transition-[box-shadow,opacity,translate,scale] duration-200 ease-[var(--ease-out)]',
-        compact ? 'hover:shadow-card' : 'hover:-translate-y-0.5 hover:shadow-raised active:scale-[0.985]',
+        // A shadow on hover, no lift: on a dense board a card moving under the pointer is noise.
+        compact ? 'hover:shadow-card' : 'hover:shadow-raised active:scale-[0.985]',
         note.color === 'default' ? 'border-border' : 'border-transparent',
         lifted && 'opacity-0',
-        dragging && 'opacity-40',
+        // Being dragged: a faint copy marks where it will land.
+        dragging && 'opacity-40 ring-2 ring-ring',
         dropTarget && 'ring-[3px] ring-ring',
         selected && 'ring-[3px] ring-primary',
       )}
@@ -260,9 +294,9 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
           actions={
             touchActions || note.trashedAt ? (
               note.trashedAt ? (
-                <NoteActions note={note} onChange={change} onDeleteForever={() => onDeleteForever(note.id)} onCopy={() => onCopy(note)} />
+                <NoteActions note={note} onChange={change} onDeleteForever={() => onDeleteForever(note.id)} onCopy={() => onCopy(note)} menuAt={menuAt} onMenuClose={closeMenu} />
               ) : (
-                <NoteActions note={note} variant="touch" onChange={change} onDeleteForever={() => onDeleteForever(note.id)} onCopy={() => onCopy(note)} />
+                <NoteActions note={note} variant="touch" onChange={change} onDeleteForever={() => onDeleteForever(note.id)} onCopy={() => onCopy(note)} menuAt={menuAt} onMenuClose={closeMenu} />
               )
             ) : null
           }
@@ -373,7 +407,7 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
         ) : (
           // Pointer screens: the actions' row, faint until hover or keyboard focus. Touch screens use ⋯ (above), except in the trash.
           <div className={cn('-ml-2 mt-1 flex h-8 items-center gap-0.5', dim, touchActions && '[@media(hover:none)]:hidden', clipped && 'mt-0')}>
-            {live ? <NoteActions note={note} onChange={change} onDeleteForever={() => onDeleteForever(note.id)} onCopy={() => onCopy(note)} /> : <NoteActionsPreview note={note} />}
+            {live ? <NoteActions note={note} onChange={change} onDeleteForever={() => onDeleteForever(note.id)} onCopy={() => onCopy(note)} menuAt={menuAt} onMenuClose={closeMenu} /> : <NoteActionsPreview note={note} />}
           </div>
         )}
       </div>
@@ -391,6 +425,34 @@ export const NoteCard = memo(function NoteCard({ note, revealIndex, lifted, focu
     </article>
   )
 })
+
+/**
+ * The list view's columns on a desktop screen (LIST-02): from 1024px up, when the list is at least 42rem
+ * wide, a row is a line of a table: title and text, labels, reminder, edited, ⋯, and from 56rem the
+ * folder too. The widths are fixed, so the columns line up from row to row and with the header above
+ * them. They are container queries on the list's section (`@container`): the sidebar's width changes
+ * how wide the list is, not only the window. Narrower, a row is as it always was.
+ */
+const COL = {
+  /** Today's row, below the table: hidden once the columns show. */
+  narrowOnly: 'lg:@2xl:hidden',
+  folder: 'hidden w-40 shrink-0 items-center lg:@4xl:flex',
+  labels: 'hidden w-40 shrink-0 items-center gap-1 overflow-hidden lg:@2xl:flex lg:@4xl:w-56',
+  /** In the labels column while there's no room for the folder's own. */
+  folderInLabels: 'lg:@4xl:hidden',
+  bell: 'hidden w-4 shrink-0 justify-center lg:@2xl:flex',
+  date: 'hidden w-20 shrink-0 justify-end text-xs text-muted-foreground tabular-nums lg:@2xl:flex',
+  /** ⋯ (Restore and Delete forever in the trash), a fixed width so the date lines up while selecting too. */
+  actions: 'lg:@2xl:justify-end',
+} as const
+/** The actions' column: one ⋯, or the trash's two buttons. */
+const actionsWidth = (trash: boolean) => (trash ? 'lg:@2xl:w-16' : 'lg:@2xl:w-8')
+
+/** "+n" after the labels shown, the rest named in its tooltip. */
+const MORE = 'shrink-0 rounded-full px-1 py-0.5 text-xs text-muted-foreground tabular-nums'
+
+/** The row's padding and gaps, shared with the header so its words sit over the columns. */
+const ROW = 'flex items-center gap-3 pr-2 pl-3'
 
 /**
  * A note as one row of the list view (LIST-01): a stripe of its color, its title (or first line) and
@@ -417,8 +479,20 @@ function CompactRow({ note, name, category, selecting, selected, onClick, action
     // Untitled: the name is the first line already, so the excerpt starts after it.
     return (note.title.trim() ? lines : lines.slice(1)).join(' · ')
   }, [note.body, note.title])
+  const edited = editedTime(note)
+  const reminder = !!note.reminder && !note.trashedAt && !inProtected
+  // The table's labels column: two chips, then "+n" naming the rest. While the folder shares the column
+  // (a narrower list), one label beside it, so neither is cut down to a letter.
+  const more = note.labels.slice(2)
+  const moreBesideFolder = category ? note.labels.slice(1) : more
+  const folderChip = category && (
+    <span title={category.title} className="flex min-w-0 items-center gap-1 rounded-full bg-foreground/[0.07] py-0.5 pr-2 pl-0.5 text-xs font-medium">
+      <CategoryIcon icon={category.icon} color={category.color} className="size-4 shrink-0 rounded-full [&_svg]:size-2.5" />
+      <span className="truncate">{category.title}</span>
+    </span>
+  )
   return (
-    <div onClick={onClick} className="relative z-[1] flex min-h-14 items-center gap-3 py-2 pr-2 pl-3">
+    <div onClick={onClick} className={cn(ROW, 'relative z-[1] min-h-14 py-2')}>
       <span aria-hidden className={cn('w-1 self-stretch rounded-full', note.color === 'default' ? 'bg-foreground/10' : 'bg-foreground/25')} />
       {selecting && (
         <span aria-hidden className={cn('grid size-6 shrink-0 place-items-center rounded-full border-2', selected ? 'border-primary bg-primary text-primary-foreground' : 'border-foreground/30 bg-background/60')}>
@@ -433,7 +507,7 @@ function CompactRow({ note, name, category, selecting, selected, onClick, action
         {excerpt && <p className="truncate text-xs text-muted-foreground">{excerpt}</p>}
       </div>
       {(category || note.labels.length > 0 || template) && (
-        <ul className="hidden max-w-[40%] shrink items-center gap-1 overflow-hidden md:flex">
+        <ul className={cn('hidden max-w-[40%] shrink items-center gap-1 overflow-hidden md:flex', COL.narrowOnly)}>
           {template && <TemplateChip />}
           {category && <li className="truncate rounded-full bg-foreground/[0.07] px-2 py-0.5 text-xs font-medium">{category.title}</li>}
           {note.labels.slice(0, 2).map((l) => (
@@ -443,11 +517,82 @@ function CompactRow({ note, name, category, selecting, selected, onClick, action
           ))}
         </ul>
       )}
-      {note.reminder && !note.trashedAt && !inProtected && <Bell aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
-      <time dateTime={new Date(note.updatedAt).toISOString()} className="shrink-0 text-xs text-muted-foreground tabular-nums phone:hidden">
+      <div className={COL.folder}>{folderChip}</div>
+      <ul className={COL.labels}>
+        {template && <TemplateChip />}
+        {folderChip && <li className={cn('flex min-w-0 shrink', COL.folderInLabels)}>{folderChip}</li>}
+        {note.labels.slice(0, 2).map((l, i) => (
+          <li key={l} title={l} className={cn('min-w-0 shrink truncate rounded-full bg-foreground/[0.07] px-2 py-0.5 text-xs', i === 1 && category && 'hidden lg:@4xl:block')}>
+            {l}
+          </li>
+        ))}
+        {moreBesideFolder.length > 0 && (
+          <li title={moreBesideFolder.join(', ')} className={cn(MORE, category && COL.folderInLabels)}>
+            +{moreBesideFolder.length}
+          </li>
+        )}
+        {category && more.length > 0 && (
+          <li title={more.join(', ')} className={cn(MORE, 'hidden lg:@4xl:block')}>
+            +{more.length}
+          </li>
+        )}
+      </ul>
+      {reminder && <Bell aria-hidden className={cn('size-4 shrink-0 text-muted-foreground', COL.narrowOnly)} />}
+      <span className={COL.bell}>{reminder && <Bell aria-hidden className="size-4 text-muted-foreground" />}</span>
+      <time dateTime={new Date(note.updatedAt).toISOString()} className={cn('shrink-0 text-xs text-muted-foreground tabular-nums phone:hidden', COL.narrowOnly)}>
         {shortDate(note.updatedAt)}
       </time>
-      {!selecting && actions && <div className={cn('flex shrink-0', !live && !HOVERLESS && 'opacity-60 group-hover:opacity-100')}>{actions}</div>}
+      <time dateTime={new Date(edited).toISOString()} title={fullDateTime(edited)} className={COL.date}>
+        {listDate(edited)}
+      </time>
+      {!selecting && actions ? (
+        <div className={cn('flex shrink-0', COL.actions, actionsWidth(!!note.trashedAt), !live && !HOVERLESS && 'opacity-60 group-hover:opacity-100')}>{actions}</div>
+      ) : (
+        <span aria-hidden className={cn('hidden shrink-0 lg:@2xl:block', actionsWidth(!!note.trashedAt))} />
+      )}
+    </div>
+  )
+}
+
+/**
+ * Above the list view's first section on a desktop screen: the columns' names. Title and Edited sort the
+ * place (the same choice as the Sort menu), and choosing the sort that's on goes back to Your order.
+ * Where there's no sort (Trash, Reminders) they're words only. Not inside the list itself: dragging
+ * measures the rows there (src/lib/dragPreview.ts).
+ */
+export function ListHeader({ sort, onSort, selecting, trash }: { sort?: NoteSort; onSort?: (sort: NoteSort) => void; selecting?: boolean; trash?: boolean }) {
+  const { t } = useI18n()
+  const column = (key: 'title' | 'edited', label: string, className?: string) => {
+    if (!onSort) return <span className={className}>{label}</span>
+    const on = sort === key
+    return (
+      <button
+        type="button"
+        aria-pressed={on}
+        title={on ? t('sort.useManual') : t('sort.trigger', { sort: t(key === 'title' ? 'sort.title' : 'sort.edited') })}
+        onClick={() => onSort(on ? 'manual' : key)}
+        className={cn(
+          '-mx-1 flex items-center gap-1 rounded px-1 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
+          on && 'font-medium text-foreground',
+          className,
+        )}
+      >
+        {label}
+        {/* Newest first, A to Z: the arrow points down the list. */}
+        {on && <ArrowDown aria-hidden className="size-3" />}
+      </button>
+    )
+  }
+  return (
+    <div className={cn(ROW, 'mb-1 hidden h-7 border border-transparent text-xs text-muted-foreground lg:@2xl:flex')}>
+      <span aria-hidden className="w-1 shrink-0" />
+      {selecting && <span aria-hidden className="w-6 shrink-0" />}
+      <div className="flex min-w-0 flex-1">{column('title', t('list.colTitle'))}</div>
+      <span className={cn(COL.folder, 'truncate')}>{t('list.colFolder')}</span>
+      <span className={cn(COL.labels, 'truncate')}>{t('list.colLabels')}</span>
+      <span aria-hidden className={COL.bell} />
+      <div className={COL.date}>{column('edited', t('list.colEdited'), '-mr-1')}</div>
+      <span aria-hidden className={cn('hidden shrink-0 lg:@2xl:block', actionsWidth(!!trash))} />
     </div>
   )
 }
