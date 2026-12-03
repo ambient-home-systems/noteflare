@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { ChevronRight, Download, Type, Fingerprint, HardDrive, HardDriveDownload, Import, Info, KeyRound, Languages, LifeBuoy, Link2, Lock, Keyboard, MonitorSmartphone, Palette, Sparkles, Plug, ShieldCheck, Smartphone } from 'lucide-react'
+import { ChevronRight, Download, Type, Fingerprint, HardDrive, HardDriveDownload, Import, Info, KeyRound, Languages, LifeBuoy, Link2, Lock, Keyboard, MonitorSmartphone, Palette, Sparkles, Plug, RotateCw, ShieldCheck, Smartphone } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Segmented } from '@/components/ui/segmented'
@@ -60,7 +60,7 @@ interface Props {
  */
 export function SettingsDialog({ open, onOpenChange, section, onSection, actions, importItems, autoLock, onAutoLock, theme, onTheme, updateReady, people }: Props) {
   const { t, lang, setLang } = useI18n()
-  const { signInStatus } = useVault()
+  const { signInStatus, stayUnlocked, setStayUnlocked } = useVault()
   const [animations, setAnimations] = useState<Animations>(readAnimations)
   const [editFont, setEditFont] = useState<EditFont>(readEditFont)
   const sections: { id: SettingsSection; label: string; badge?: boolean }[] = [
@@ -216,6 +216,14 @@ export function SettingsDialog({ open, onOpenChange, section, onSection, actions
                             {m === 0 ? t('set.lockOnClose') : m === 240 ? t('set.hours', { n: 4 }) : m === 60 ? t('set.hour') : m === 1 ? t('set.minute') : t('set.minutes', { n: m })}
                           </option>
                         ))}
+                      </Select>
+                    )}
+                  </Row>
+                  <Row icon={<RotateCw />} title={t('set.stayUnlocked')} body={t('set.stayUnlockedBody')}>
+                    {(id) => (
+                      <Select id={id} value={stayUnlocked ? 'on' : 'off'} onChange={(v) => setStayUnlocked(v === 'on')}>
+                        <option value="off">{t('set.stayUnlockedOff')}</option>
+                        <option value="on">{t('set.stayUnlockedOn')}</option>
                       </Select>
                     )}
                   </Row>

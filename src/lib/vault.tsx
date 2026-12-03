@@ -7,6 +7,7 @@ import { announceOfflineReady, keepOfflineCopy } from './pwa'
 import { watchIdle } from './idleLock'
 import { offerPasskey, startOnboarding } from './onboarding'
 import { AUTO_LOCK_KEY, autoLockMs, readAutoLock, saveAutoLock, type AutoLockMinutes } from './autoLock'
+import { forgetAllKeptKeys, forgetKeptKey, keepForReload, markTabLeft, readStayUnlocked, reloadWindowMs, saveStayUnlocked, STAY_UNLOCKED_KEY, takeKeptKey } from './reloadKey'
 import {
   createVault,
   derivePassphraseKeys,
@@ -40,7 +41,7 @@ const SIGN_OUT_CHANNEL = 'noteflare:sign-out'
  */
 async function wipeDevice() {
   // Shared notebooks have a database each on this device, and protected notes one of their own; they go too.
-  const steps: Promise<unknown>[] = [localStore.destroy(), blobCache.destroy(), import('./sync/spaces').then((m) => m.deleteSpaceStores()), createLocalStore(PROTECTED_DB).destroy()]
+  const steps: Promise<unknown>[] = [localStore.destroy(), blobCache.destroy(), forgetAllKeptKeys(), import('./sync/spaces').then((m) => m.deleteSpaceStores()), createLocalStore(PROTECTED_DB).destroy()]
   try {
     const channel = new BroadcastChannel(SIGN_OUT_CHANNEL)
     channel.postMessage('sign-out')
@@ -150,6 +151,9 @@ interface VaultState {
   /** Minutes without activity before the notebook locks, on this device (Settings → Security). */
   autoLock: AutoLockMinutes
   setAutoLock(minutes: AutoLockMinutes): void
+  /** Reloading this tab keeps it unlocked, until the auto-lock time (src/lib/reloadKey.ts). Per device, off by default. */
+  stayUnlocked: boolean
+  setStayUnlocked(on: boolean): void
   /** Sign out (of NoteFlare, or of Cloudflare Access) and remove everything NoteFlare stored on this device. */
   signOut(): Promise<void>
   /** How this deployment signs people in: Cloudflare Access, or NoteFlare itself (built-in). */
@@ -259,6 +263,16 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   }, [])
   const pendingDek = useRef<CryptoKey | null>(null)
 
+  /** "Stay unlocked when reloading": the key this tab kept before it reloaded, if still in time. */
+  const reopenAfterReload = useCallback(async () => {
+    if (import.meta.env.VITE_DEMO === '1' || !readStayUnlocked()) return false
+    const key = await takeKeptKey(reloadWindowMs(readAutoLock()))
+    if (!key) return false
+    setDek(key)
+    setStatus('unlocked')
+    return true
+  }, [])
+
   useEffect(() => {
     ;(async () => {
       const cached = await localStore.getMeta()
@@ -286,6 +300,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
           setDek(await unlockWithPassphrase(record.current, DEMO_PASSPHRASE))
           return setStatus('unlocked')
         }
+        if (await reopenAfterReload()) return
         setStatus('locked')
       } catch (e) {
         if (e instanceof ApiError) {
@@ -322,13 +337,14 @@ export function VaultProvider({ children }: { children: ReactNode }) {
           setPasskeys(vault.passkeys ?? [])
           setEmail(cached.email)
           setOffline(true)
+          if (await reopenAfterReload()) return
           setStatus('locked')
         } else {
           setStatus('offline-empty')
         }
       }
     })()
-  }, [keepRecord, applyMe, setLoginMode])
+  }, [keepRecord, applyMe, setLoginMode, reopenAfterReload])
 
   // Removed from the list while the app is open: every request now says so. Drop the key and say why.
   useEffect(() => {
@@ -361,6 +377,24 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     if (status !== 'unlocked' || autoLock === 0) return
     return watchIdle(autoLockMs(autoLock), lock)
   }, [status, lock, autoLock])
+  // Stay unlocked when reloading (src/lib/reloadKey.ts): kept while unlocked, forgotten once locked or
+  // signed out, or when the choice is turned off. "loading" is left alone: that's a reload finding it.
+  const [stayUnlocked, setStayUnlockedState] = useState(readStayUnlocked)
+  const setStayUnlocked = useCallback((on: boolean) => setStayUnlockedState(saveStayUnlocked(on)), [])
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => e.key === STAY_UNLOCKED_KEY && setStayUnlockedState(readStayUnlocked())
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
+  useEffect(() => {
+    if (status === 'loading') return
+    if (status === 'unlocked' && dek && stayUnlocked && !import.meta.env.VITE_DEMO) {
+      void keepForReload(dek).catch(() => {})
+      window.addEventListener('pagehide', markTabLeft)
+      return () => window.removeEventListener('pagehide', markTabLeft)
+    }
+    void forgetKeptKey()
+  }, [status, dek, stayUnlocked])
   // "Now opens offline" waits for the first unlock instead of showing over the passphrase screen.
   useEffect(() => {
     if (status === 'unlocked') announceOfflineReady()
@@ -783,6 +817,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
         lock,
         autoLock,
         setAutoLock,
+        stayUnlocked,
+        setStayUnlocked,
         signOut,
         login,
         signIn,
