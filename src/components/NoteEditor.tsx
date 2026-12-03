@@ -1,6 +1,6 @@
-import { useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { Bold, Camera, Code, CloudUpload, FileText, Globe, Heading2, Italic, LayoutTemplate, Printer, Share2, Link2, List, ListChecks, ListOrdered, Paperclip, Quote, TableOfContents } from 'lucide-react'
+import { Bold, Camera, Code, CloudUpload, FileText, Globe, Heading2, Italic, LayoutTemplate, Printer, Share2, Link2, List, ListChecks, ListOrdered, Maximize2, Minimize2, Paperclip, Quote, TableOfContents } from 'lucide-react'
 import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -50,6 +50,7 @@ import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { PHONE_QUERY } from '@/lib/phone'
 import { useAutoGrow } from '@/hooks/useAutoGrow'
 import { isMac } from '@/lib/platform'
+import { editFontNow, readEditorWide, saveEditorWide, subscribeEditFont } from '@/lib/desktopPrefs'
 import { FindBar, FindMarks, useFind } from './FindBar'
 
 interface Props {
@@ -176,6 +177,12 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   // Phones: the toolbar keeps the everyday buttons and puts the rest in a ⋯ menu, so nothing is cut off.
   const narrow = useMediaQuery(PHONE_QUERY)
   const coarse = useMediaQuery('(pointer: coarse)')
+  // Expanded: most of a desktop screen, the text in a readable column. Kept on this device; phones are full-screen already.
+  const [wideChoice, setWideChoice] = useState(readEditorWide)
+  const expanded = wideChoice && !narrow
+  const toggleExpanded = () => setWideChoice((wide) => saveEditorWide(!wide))
+  // Proportional or monospace (Settings → General); an open note follows a change there at once.
+  const editFont = useSyncExternalStore(subscribeEditFont, editFontNow)
   const fileInput = useRef<HTMLInputElement>(null)
   const cameraInput = useRef<HTMLInputElement>(null)
   const attachments = useAttachments()
@@ -433,11 +440,8 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
       }
     }
     const mod = e.metaKey || e.ctrlKey
-    if (mod && e.key === 'Enter') {
-      e.preventDefault()
-      if (draft) onClose(draft)
-      return
-    }
+    // Ctrl/⌘+Enter (save and close) and Ctrl/⌘+Shift+Enter (expand) are the editor's, wherever focus is in it (below).
+    if (mod && e.key === 'Enter') return
     // Ctrl/⌘+B, I, K, E, Shift+7, Shift+8, Shift+L: the format bar's buttons (ED-02).
     const action = formatShortcut(e)
     if (action) {
@@ -535,6 +539,23 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
   const findKeyRef = useRef<(e: globalThis.KeyboardEvent) => void>(() => {})
   findKeyRef.current = (e) => {
     if (e.defaultPrevented || e.isComposing) return
+    // Ctrl/⌘+Enter saves and closes from anywhere in the note, not only from its text: a toolbar button, the
+    // find bar, or nothing focused at all. Ctrl/⌘+Shift+Enter expands or shrinks it (desktop only). Its menus,
+    // the `[[` list and dialogs opened from it keep their keys.
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === 'Enter') {
+      const target = e.target instanceof Element ? e.target : document.activeElement
+      if (target?.closest('[role=menu], [role=listbox]')) return
+      if (target?.closest('[role=dialog], [role=alertdialog]') && !target.closest('[data-note-editor]')) return
+      if (e.shiftKey) {
+        if (narrow) return
+        e.preventDefault()
+        return toggleExpanded()
+      }
+      e.preventDefault()
+      const note = draftRef.current
+      if (note) onClose(note)
+      return
+    }
     // Ctrl/⌘+P prints the open note, not the page around it (docs/PLAN.md section 18).
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'p' && draftRef.current && isNote(draftRef.current)) {
       const target = e.target instanceof Element ? e.target : document.activeElement
@@ -973,7 +994,9 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
           // and show the backdrop down the edge (M-18). Clear of the notch on its side (M-03).
           'phone:left-0 phone:translate-x-0 phone:pr-[env(safe-area-inset-right)] phone:pl-[env(safe-area-inset-left)]',
           // Contents as a column: the dialog grows by its width, so the text keeps its own.
-          column && 'lg:max-w-[56rem]',
+          column && !expanded && 'lg:max-w-[56rem]',
+          // Expanded: a fixed size, whatever the length of the note; the text scrolls between the header and the toolbars.
+          expanded && 'desk:flex desk:h-[calc(100dvh-4rem)] desk:w-[min(calc(100vw-4rem),80rem)] desk:max-w-none desk:flex-col',
         )}
         overlayStyle={morph ? { viewTransitionName: 'editor-backdrop' } : undefined}
         style={{
@@ -1018,10 +1041,10 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
             onChange={(e) => change({ title: e.target.value.replace(/\r?\n/g, ' ') })}
             onSelect={(e) => selected('title', e.currentTarget)}
             onKeyDown={(e) => {
-              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+              // Ctrl/⌘+Enter is the editor's own (save and close, or expand with Shift).
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.metaKey || e.ctrlKey) return
               e.preventDefault()
-              if (e.metaKey || e.ctrlKey) onClose(draft)
-              else edit('edit')
+              edit('edit')
             }}
             placeholder={t('ed.title')}
             maxLength={300}
@@ -1034,6 +1057,20 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
             )}
           />
           <PinButton note={draft} onChange={(p) => change(p)} />
+          {/* Desktop: the note can take most of the screen. The button's name stays; whether it's pressed says which. */}
+          <Tooltip label={expanded ? t('ed.shrink') : t('ed.expand')}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="phone:hidden"
+              aria-label={t('ed.expand')}
+              aria-pressed={expanded}
+              aria-keyshortcuts="Control+Shift+Enter Meta+Shift+Enter"
+              onClick={toggleExpanded}
+            >
+              {expanded ? <Minimize2 /> : <Maximize2 />}
+            </Button>
+          </Tooltip>
           {/* Phones: Done sits at the top, where the thumb and the eye already are. */}
           {/* Editing a saved note, Done goes back to reading it (no Edit/Preview switch on phones); reading, it closes. */}
           <Button variant="ghost" size="sm" className="-mr-2 font-semibold desk:hidden" onClick={() => (narrow && !preview && !locked && !isNew && draft.body ? setPreview(true) : onClose(draft))}>
@@ -1115,7 +1152,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
         )}
 
         {/* Always here, so the scrolling box and the textarea are never remounted when Contents opens. Phones: not a box at all. */}
-        <div className="min-w-0 phone:contents desk:flex desk:min-h-0">
+        <div className={cn('min-w-0 phone:contents desk:flex desk:min-h-0', expanded && 'desk:flex-1')}>
         {column && (
           <NoteOutline
             id={outlineId}
@@ -1123,12 +1160,12 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
             marked={marked}
             onPick={(h) => goToHeading(h, false)}
             onToggle={toggleFold}
-            className="w-56 shrink-0 overflow-y-auto overscroll-contain border-r border-foreground/10 py-2 pr-2 pl-3 desk:max-h-[60vh]"
+            className={cn('w-56 shrink-0 overflow-y-auto overscroll-contain border-r border-foreground/10 py-2 pr-2 pl-3', !expanded && 'desk:max-h-[60vh]')}
           />
         )}
         <div
           ref={scrollRef}
-          className={cn('min-h-40 min-w-0 overflow-y-auto overscroll-contain px-5 py-2 phone:min-h-0 phone:flex-1 desk:max-h-[60vh] desk:flex-1', preview && !locked && 'cursor-text')}
+          className={cn('min-h-40 min-w-0 overflow-y-auto overscroll-contain px-5 py-2 phone:min-h-0 phone:flex-1 desk:flex-1', !expanded && 'desk:max-h-[60vh]', preview && !locked && 'cursor-text')}
           onClick={editBelow}
           onDragOver={(e) => {
             if (canAttach && Array.from(e.dataTransfer.types).includes('Files')) e.preventDefault()
@@ -1141,6 +1178,8 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
             void addFiles(files)
           }}
         >
+          {/* Expanded, the text keeps to a column a line can be read across; otherwise this box changes nothing. */}
+          <div className={cn(expanded && 'mx-auto max-w-[46rem]')}>
           {preview ? (
             <div
               key="preview"
@@ -1174,7 +1213,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
                 'aria-autocomplete': 'list' as const,
                 ...(picker && picker.active < pickerRows && { 'aria-activedescendant': pickerRowId(pickerId, picker.active) }),
               })}
-              aria-keyshortcuts="Control+Enter Meta+Enter Control+Shift+L Meta+Shift+L Control+B Meta+B Control+I Meta+I Control+K Meta+K Control+F Meta+F"
+              aria-keyshortcuts="Control+Enter Meta+Enter Control+Shift+Enter Meta+Shift+Enter Control+Shift+L Meta+Shift+L Control+B Meta+B Control+I Meta+I Control+K Meta+K Control+F Meta+F"
               value={draft.body}
               onChange={(e) => {
                 const el = e.currentTarget
@@ -1190,7 +1229,14 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               }}
               placeholder={t('ed.body')}
               spellCheck
-              className="field-sizing-content min-h-36 w-full resize-none bg-transparent font-mono text-[0.875rem] [@media(pointer:coarse)]:font-sans leading-[1.7] outline-none placeholder:font-sans placeholder:text-muted-foreground animate-in fade-in-0 duration-200"
+              className={cn(
+                'field-sizing-content min-h-36 w-full resize-none bg-transparent outline-none placeholder:font-sans placeholder:text-muted-foreground animate-in fade-in-0 duration-200',
+                // The UI font at 16px reads like Preview; monospace (Settings → General) lines up tables and code.
+                // Touch screens always edit in the UI font, at the 16px that keeps iOS from zooming in.
+                editFont === 'mono' ? 'font-mono text-[0.875rem] [@media(pointer:coarse)]:font-sans' : 'font-sans text-base',
+                // After the size, which would otherwise reset it.
+                'leading-[1.7]',
+              )}
             />
             {find.open && <FindMarks textarea={bodyRef} matches={finder.matches} current={finder.index} body={draft.body} />}
             {live.active && <LiveCarets textarea={bodyRef} cursors={live.cursors} self={live.self} />}
@@ -1248,6 +1294,7 @@ export function NoteEditor({ note, transitionName, allLabels, categories, onCrea
               onOpen={(n) => linking?.open({ notebook: links.notebook, id: n.id })}
             />
           )}
+          </div>
         </div>
         </div>
 
