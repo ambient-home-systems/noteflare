@@ -108,7 +108,8 @@ describe('foldMap', () => {
       }
       if (chunk.length) check()
     }
-  })
+    // Over two million code points, about 3 s here and more than the default 5 s on a slow CI runner.
+  }, 30_000)
 
   it('folds mixed text from many scripts exactly as searchText does', () => {
     let seed = 12345
