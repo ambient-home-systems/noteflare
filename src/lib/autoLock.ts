@@ -2,7 +2,7 @@
  * How long NoteFlare waits without activity before it locks, chosen in Settings and kept per device
  * (localStorage). Protected notes keep their own, shorter lock (src/lib/protected.tsx).
  */
-/** 0: only when the app closes (the key lives in memory only, so closing or reloading always locks). */
+/** 0: only when the app closes (the key lives in memory, so closing or reloading locks, unless "Stay unlocked" keeps it for a reload: src/lib/reloadKey.ts). */
 export const AUTO_LOCK_CHOICES = [1, 5, 15, 30, 60, 240, 0] as const
 export type AutoLockMinutes = (typeof AUTO_LOCK_CHOICES)[number]
 export const DEFAULT_AUTO_LOCK: AutoLockMinutes = 15
